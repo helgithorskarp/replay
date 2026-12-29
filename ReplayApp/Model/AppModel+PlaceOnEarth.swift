@@ -60,8 +60,10 @@ struct PlaceLight: Sendable {
         guard let first = inOrder.first, let last = inOrder.last,
               !records.contains(where: { MetadataPrefilter.isNoDate($0.creationDate) })
         else { return count }
-        let zone = first.timeZoneIdentifier.flatMap { TimeZone(identifier: $0) } ?? .current
-        return "\(count), \(SpokenDate.span(first.creationDate, last.creationDate, timeZone: zone))"
+        let days = SpokenDate.span(
+            first.creationDate, last.creationDate, timeZone: first.spokenTimeZone ?? .current
+        )
+        return "\(count), \(days)"
     }
 }
 

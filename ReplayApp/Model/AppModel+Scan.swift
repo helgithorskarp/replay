@@ -155,6 +155,7 @@ extension AppModel {
                           persisted.ioFailureReasons[result.assetID] == Self.deferredFetchReason {
                     noteFetch(of: result.assetID, came: true)
                 }
+                if let clock = result.clock { stagedClocks[result.assetID] = clock }
                 await keep(result, cameraMetadataUpdates: stagedCameraHeaders)
                 // The first, and every 64: enough to see the rate, and whether it falls as
                 // the phone heats up.
@@ -249,7 +250,8 @@ extension AppModel {
                 cropHint: persisted.cropHints[assetID],
                 failureReason: persisted.ioFailureReasons[assetID],
                 hasCameraMake: cameraMetadataUpdates[assetID],
-                origin: stagedOrigins[assetID]
+                origin: stagedOrigins[assetID],
+                clock: stagedClocks[assetID]
             )
         } catch {
             // Said now and not at the end: this is the progress being lost.

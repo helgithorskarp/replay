@@ -49,6 +49,15 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
     /// AirDropped and messaged photographs from friends lose their headers too.
     /// `nil` means not yet read; treat it as unknown, not as absent.
     public var hasCameraMetadata: Bool?
+    /// The clock the header names, in minutes east of Greenwich, where a camera wrote no
+    /// place. Only the words of a post read it (`ReplayMath.captionTimeZoneIdentifier`):
+    /// what is told together and where it stands does not depend on which files were read.
+    public var headerClock: Int?
+    /// The clock its day is said by, on every page and in every file it leaves in: where it
+    /// was taken, or as the camera's own clock stood. Nil is the phone's.
+    public var spokenTimeZone: TimeZone? {
+        ReplayMath.captionTimeZoneIdentifier(for: self).flatMap(TimeZone.init(identifier:))
+    }
     /// P(the original names a camera), estimated from what the Photos database can
     /// answer without the original (see `CameraHeaderPrior`). Filled once per pass
     /// for unread headers, and for the missing ones a library loses from its own
@@ -66,6 +75,7 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
         case stableID, creationDate, coordinate, timeZoneIdentifier, mediaType
         case duration, pixelWidth, pixelHeight, isFavorite, isScreenshot
         case burstID, sourceHints, hasCameraMetadata
+        case headerClock = "clock"
     }
 
     /// A field added here must never cost a user their index.
@@ -112,6 +122,7 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
         hasCameraMetadata = try container.decodeIfPresent(
             Bool.self, forKey: .hasCameraMetadata
         )
+        headerClock = try container.decodeIfPresent(Int.self, forKey: .headerClock)
         // Never persisted; see the property's own note.
         cameraHeaderLikelihood = nil
     }

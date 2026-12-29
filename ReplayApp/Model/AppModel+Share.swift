@@ -168,10 +168,9 @@ extension AppModel {
     func shareName(for items: [ShareItem]) -> String {
         guard let id = items.first?.assetIDs.first,
               let record = assetRecord(for: id) else { return ReplayMark.software }
-        let zone = record.timeZoneIdentifier
-            .flatMap { TimeZone(identifier: $0) } ?? .current
         let day = record.creationDate.formatted(
-            Date.ISO8601FormatStyle(timeZone: zone).year().month().day()
+            Date.ISO8601FormatStyle(timeZone: record.spokenTimeZone ?? .current)
+                .year().month().day()
         )
         return "\(ReplayMark.software) \(day)"
     }
@@ -182,9 +181,9 @@ extension AppModel {
         let records = items.flatMap(\.assetIDs).compactMap { assetRecord(for: $0) }
         let days = records.map(\.creationDate)
         guard let first = days.min(), let last = days.max() else { return ReplayMark.software }
-        let zone = records.first?.timeZoneIdentifier
-            .flatMap { TimeZone(identifier: $0) } ?? .current
-        let date = SpokenDate.span(first, last, timeZone: zone)
+        let date = SpokenDate.span(
+            first, last, timeZone: records.first?.spokenTimeZone ?? .current
+        )
         guard items.count > 1 else { return date }
         if case .post = items[0] { return "\(Self.counted(items.count, "picture")), \(date)" }
         let videos = records.count { $0.mediaType == .video }

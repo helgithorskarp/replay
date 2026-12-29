@@ -493,6 +493,7 @@ extension AppModel {
             if !hasMake, result.asked.words { picturesInDoubt.doubt(id) }
         }
         if result.fileWasFetched { noteFile(of: id, came: result.hasCameraMake != nil) }
+        if let clock = result.clock { stagedClocks[id] = clock }
         if let origin = result.origin {
             stagedOrigins[id] = origin
             clearedAssetIDs.remove(id)
@@ -559,7 +560,8 @@ extension AppModel {
             cropHint: persisted.cropHints[id],
             failureReason: persisted.ioFailureReasons[id],
             hasCameraMake: headers[id],
-            origin: stagedOrigins[id]
+            origin: stagedOrigins[id],
+            clock: stagedClocks[id]
         )
         return lesson
     }
@@ -567,7 +569,7 @@ extension AppModel {
     /// What has been sent for before it is a photograph's turn. Nil is not on its way.
     struct OnItsWay {
         var picture: Task<ReadablePicture?, Never>?
-        var file: Task<(hasMake: Bool?, origin: SourceHint?), Never>?
+        var file: Task<FileOrigin, Never>?
 
         func cancel() {
             picture?.cancel()
@@ -598,6 +600,7 @@ extension AppModel {
         let expression: FaceExpression?
         let hasCameraMake: Bool?
         let origin: SourceHint?
+        let clock: Int?
         /// iCloud was asked for its file, whatever came.
         var fileWasFetched = false
         /// Nobody was allowed to read it now, which says nothing about it.
@@ -623,7 +626,7 @@ extension AppModel {
         let isClip = record.mediaType == .video
         // Beside the reading, because the file may have to come out of iCloud.
         async let said = asked.header && !isClip
-            ? whatTheFileSays(of: id, onItsWay?.file, pictures) : (nil, nil)
+            ? whatTheFileSays(of: id, onItsWay?.file, pictures) : (nil, nil, nil)
         // The original when it is on the phone. Else it is fetched to be read, and is
         // only measured on the copy that was looked at. A clip is measured on the
         // poster that stands for it.
@@ -691,7 +694,7 @@ extension AppModel {
         }
         return ReadPhotograph(
             assetID: id, asked: asked, words: words, whole: whole, framing: measured,
-            expression: smile, hasCameraMake: probe.0, origin: probe.1,
+            expression: smile, hasCameraMake: probe.0, origin: probe.1, clock: probe.2,
             fileWasFetched: onItsWay?.file != nil,
             wasRefused: wasRefused, isAway: isAway, fetch: fetch
         )
@@ -710,9 +713,9 @@ extension AppModel {
 
     /// Who made it, off the file that was sent for or else off the one on the phone.
     nonisolated private static func whatTheFileSays(
-        of id: String, _ sent: Task<(hasMake: Bool?, origin: SourceHint?), Never>?,
+        of id: String, _ sent: Task<FileOrigin, Never>?,
         _ pictures: PicturesToRead
-    ) async -> (hasMake: Bool?, origin: SourceHint?) {
+    ) async -> FileOrigin {
         if let sent { return await hear(sent) }
         return await pictures.file(id, false)
     }

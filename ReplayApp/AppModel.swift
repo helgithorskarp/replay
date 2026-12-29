@@ -1534,6 +1534,7 @@ final class AppModel {
         shownUnmeasuredAssetIDs = []
         stagedCameraHeaders = [:]
         stagedOrigins = [:]
+        stagedClocks = [:]
         isArriving = false
         clearVisiblePostRequest()
         publishPersistedState()
@@ -1778,6 +1779,7 @@ final class AppModel {
             let probe = await photoLibrary.provenanceProbe(assetID: record.stableID)
             if let hasMake = probe.hasMake { updates[record.stableID] = hasMake }
             if let origin = probe.origin { stagedOrigins[record.stableID] = origin }
+            if let clock = probe.clock { stagedClocks[record.stableID] = clock }
         }
         persisted.checkpoint.cameraHeaderCursor = index
     }
@@ -1830,6 +1832,7 @@ final class AppModel {
         let wasCancelled: Bool
         let hasCameraMake: Bool?
         let origin: SourceHint?
+        var clock: Int?
         /// What this asset cost its own worker, for the fold to record.
         let visionDuration: Duration
         /// Only a small copy of it is on the phone, or of a clip its poster.
@@ -1863,12 +1866,14 @@ final class AppModel {
         let assetID = record.stableID
         var hasCameraMake: Bool?
         var origin: SourceHint?
+        var clock: Int?
         if probeProvenance {
             let probe = await photoLibrary.provenanceProbe(
                 assetID: assetID, readingHeader: readsHeader
             )
             hasCameraMake = probe.hasMake
             origin = probe.origin
+            clock = probe.clock
         }
         func outcome(
             signals: VisionSignals? = nil,
@@ -1891,6 +1896,7 @@ final class AppModel {
                 wasCancelled: wasCancelled,
                 hasCameraMake: hasCameraMake,
                 origin: origin,
+                clock: clock,
                 visionDuration: visionDuration,
                 isCopy: isCopy
             )
@@ -2011,10 +2017,12 @@ final class AppModel {
             guard header != nil || origin != nil else { continue }
             if let header { persisted.assets[at].hasCameraMetadata = header }
             if let origin { persisted.assets[at].sourceHints.insert(origin) }
+            persisted.assets[at].hear(clock: stagedClocks[id])
             assetsByStableID[id] = persisted.assets[at]
         }
         updates.removeAll()
         stagedOrigins.removeAll()
+        stagedClocks.removeAll()
     }
 
     func reconcile(with assets: [AssetRecord]) async {
@@ -2080,6 +2088,7 @@ final class AppModel {
                 if records[at].hasCameraMetadata == nil {
                     records[at].hasCameraMetadata = earlier.hasCameraMetadata
                 }
+                records[at].hear(clock: earlier.headerClock)
                 for origin in [SourceHint.savedFromWeb, .madeByReplay]
                 where earlier.sourceHints.contains(origin) {
                     records[at].sourceHints.insert(origin)
@@ -2635,6 +2644,8 @@ final class AppModel {
     /// Where files say they came from, awaiting the next batched record
     /// rewrite together with the camera headers below.
     @ObservationIgnored var stagedOrigins: [String: SourceHint] = [:]
+    /// The clocks that came with them. Only a file that answered about its camera has one.
+    @ObservationIgnored var stagedClocks: [String: Int] = [:]
     /// Camera headers read since the records were last rewritten.
     @ObservationIgnored var stagedCameraHeaders: [String: Bool] = [:]
 
@@ -2799,5 +2810,12 @@ private enum LocalMediaError: Error {
 private extension Collection {
     subscript(appSafe index: Index) -> Element? {
         indices.contains(index) ? self[index] : nil
+    }
+}
+
+extension AssetRecord {
+    /// The clock its file names, unless its place has named one, which is surer.
+    mutating func hear(clock: Int?) {
+        if timeZoneIdentifier == nil, let clock { headerClock = clock }
     }
 }

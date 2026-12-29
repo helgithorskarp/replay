@@ -381,7 +381,7 @@ import UniformTypeIdentifiers
         let told = library.feed(newYork)
         #expect(library.said(newYork) == ["New Year's Eve 2023"])
         let clock = try Self.clock([kCGImagePropertyExifOffsetTimeOriginal: "+09:00"])
-        for at in library.assets.indices { library.assets[at].timeZoneIdentifier = clock }
+        for at in library.assets.indices { library.assets[at].headerClock = clock }
         #expect(library.said(newYork) == ["New Year's Day 2024"])
 
         // A post that was told before the header was read keeps its day and its words, in
@@ -400,26 +400,58 @@ import UniformTypeIdentifiers
         #expect(left?.headline == "New Year's Eve 2023")
     }
 
+    /// The clock is for the words. What is told together, and in which order, does not
+    /// depend on which files have been read.
+    @Test func theClockOfAHeaderMovesNoPost() throws {
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        for (at, clock) in [("2024-01-01T00:00:00Z", 540), ("2024-07-01T03:30:00Z", -720), ("2024-12-31T22:00:00Z", 840)] {
+            var library = Library(at)
+            for shot in library.assets.indices {
+                library.assets[shot].coordinate = nil
+                library.assets[shot].timeZoneIdentifier = nil
+            }
+            library.varied()
+            let before = library.feed(newYork).map(\.orderedAssetIDs)
+            // Every other file has been read: two clocks on one day.
+            for shot in library.assets.indices where shot % 2 == 0 { library.assets[shot].headerClock = clock }
+            #expect(library.feed(newYork).map(\.orderedAssetIDs) == before)
+            for shot in library.assets.indices { library.assets[shot].headerClock = clock }
+            #expect(library.feed(newYork).map(\.orderedAssetIDs) == before)
+        }
+    }
+
+    /// An index from before the field, and what the field costs: 60,000 photographs, all
+    /// without a place, in less than a megabyte.
+    @Test func theClockIsKeptWithThePhotograph() throws {
+        var asset = AssetRecord(stableID: "a", creationDate: .now)
+        let old = try JSONEncoder().encode(asset)
+        #expect(try JSONDecoder().decode(AssetRecord.self, from: old).headerClock == nil)
+        asset.headerClock = -720
+        let new = try JSONEncoder().encode(asset)
+        #expect(try JSONDecoder().decode(AssetRecord.self, from: new).headerClock == -720)
+        #expect((new.count - old.count) * 60_000 < 1_000_000)
+    }
+
     @Test func theHeaderSaysOnWhichClock() throws {
         let original = kCGImagePropertyExifOffsetTimeOriginal
         let digitized = kCGImagePropertyExifOffsetTimeDigitized
         let written = kCGImagePropertyExifOffsetTime
-        #expect(try Self.clock([original: "+09:00", digitized: "-05:00"]) == "GMT+0900")
-        #expect(try Self.clock([digitized: "-03:30", written: "+01:00"]) == "GMT-0330")
-        #expect(try Self.clock([written: "+05:45"]) == "GMT+0545")
-        #expect(try Self.clock([original: "+00:00"]) == "GMT")
+        #expect(try Self.clock([original: "+09:00", digitized: "-05:00"]) == 540)
+        #expect(try Self.clock([digitized: "-03:30", written: "+01:00"]) == -210)
+        #expect(try Self.clock([written: "+05:45"]) == 345)
+        #expect(try Self.clock([original: "+00:00"]) == 0)
         // What is no clock is no answer, and the next one is asked.
-        for word in ["", "Z", "+9:00", "09:00", "+0900", "+14:30", "+19:00", "+09:60", " +09:00"] {
+        for word in ["", "Z", "+9:00", "09:00", "+0900", "+14:30", "+19:00", "+09:60", " +09:00", "-12:30", "+03:17", "-04:45"] {
             #expect(try Self.clock([original: word]) == nil, "\(word)")
         }
-        #expect(try Self.clock([original: "   :  ", digitized: "+09:00"]) == "GMT+0900")
+        #expect(try Self.clock([original: "   :  ", digitized: "+09:00"]) == 540)
         #expect(try Self.clock([:]) == nil)
-        let zone = try #require(TimeZone(identifier: "GMT-0330"))
+        let zone = try #require(HeaderClock.identifier(minutes: -210).flatMap(TimeZone.init(identifier:)))
         #expect(zone.secondsFromGMT() == -12_600)
     }
 
     /// What is read off a small photograph that a camera has signed with this.
-    private static func clock(_ exif: [CFString: Any]) throws -> String? {
+    private static func clock(_ exif: [CFString: Any]) throws -> Int? {
         let context = try #require(CGContext(
             data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(),
@@ -438,7 +470,7 @@ import UniformTypeIdentifiers
         let head = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
         let camera = head[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
         try #require(camera?[kCGImagePropertyTIFFMake] as? String == "Maker")
-        return HeaderClock.timeZoneIdentifier(
+        return HeaderClock.minutes(
             exif: head[kCGImagePropertyExifDictionary] as? [CFString: Any] ?? [:]
         )
     }

@@ -85,14 +85,13 @@ extension PostSpec {
     /// The head of a file may have been read since the post was told, and name a clock nobody
     /// knew of then. The day has been read, so the picture stays on the clock it was told by.
     private func asItWasTold(_ asset: AssetRecord) -> AssetRecord {
-        guard asset.coordinate == nil, asset.timeZoneIdentifier?.hasPrefix("GMT") == true,
-              let inputs = captionInputs,
+        guard let clock = asset.headerClock, let inputs = captionInputs,
               ![inputs.startTimeZoneIdentifier, inputs.endTimeZoneIdentifier]
-                .contains(where: { $0?.hasPrefix("GMT") == true }),
+                .contains(HeaderClock.identifier(minutes: clock)),
               !RuleSwitches.isDisabled("caption.offsetZone")
         else { return asset }
         var asset = asset
-        asset.timeZoneIdentifier = nil
+        asset.headerClock = nil
         return asset
     }
 

@@ -240,6 +240,10 @@ struct FetchesToRead {
     var connectionIsDead: Bool { failed >= Self.failedInARow }
 }
 
+/// What a file says of itself: whether a camera made it, where it came from, and the clock
+/// it was taken by.
+typealias FileOrigin = (hasMake: Bool?, origin: SourceHint?, clock: Int?)
+
 /// Where reading gets its pictures. A value, so that a test can be a phone whose
 /// photographs are in iCloud.
 struct PicturesToRead: Sendable {
@@ -250,7 +254,7 @@ struct PicturesToRead: Sendable {
     var copy: @Sendable (_ id: String, _ longestSide: CGFloat) async -> CGImage?
     /// What its file says about where it came from. Nil where it says nothing.
     var file: @Sendable (_ id: String, _ mayFetch: Bool) async
-        -> (hasMake: Bool?, origin: SourceHint?) = { _, _ in (nil, nil) }
+        -> FileOrigin = { _, _ in (nil, nil, nil) }
 
     /// Enough pixels for a sign across a street and for the strip at the foot
     /// of a passport. Twice this reads little more and takes far longer.

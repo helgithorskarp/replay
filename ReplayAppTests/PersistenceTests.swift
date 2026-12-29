@@ -399,6 +399,22 @@ final class PersistenceTests: XCTestCase {
         XCTAssertTrue(next.checkpoint.scoredAssetIDs.contains("just-read"))
     }
 
+    /// What the head of a file said about its clock is not asked again, so it has to be
+    /// there after a kill.
+    func testTheClockOfAFileIsThereAfterAKill() async throws {
+        let persistence = AppPersistence(root: root)
+        var state = stateWithChoices()
+        state.assets = [AssetRecord(stableID: "a", creationDate: .now)]
+        try await persistence.save(state)
+        try await persistence.appendVisionCheckpoint(
+            assetID: "a", signal: nil, cropHint: nil, failureReason: nil,
+            hasCameraMake: true, clock: 540
+        )
+        try await persistence.saveReader(ReaderPart(of: state))
+        let next = try await AppPersistence(root: root).load()
+        XCTAssertEqual(next.assets.first?.headerClock, 540)
+    }
+
     /// An index from before the file existed.
     func testTheFirstLaunchMovesTheChoicesOver() async throws {
         try await AppPersistence(root: root).save(stateWithChoices())

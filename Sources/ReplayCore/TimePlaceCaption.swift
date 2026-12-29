@@ -710,20 +710,29 @@ public struct MovedClock: Codable, Hashable, Sendable {
 public enum HeaderClock {
     /// The name of the zone the Exif part of a header gives, or nil where it gives none. The
     /// moment of the picture is asked first, then the moment it was stored, then the file.
-    public static func timeZoneIdentifier(exif: [CFString: Any]) -> String? {
+    public static func minutes(exif: [CFString: Any]) -> Int? {
         ["OffsetTimeOriginal", "OffsetTimeDigitized", "OffsetTime"].lazy
             .compactMap { exif[$0 as CFString] as? String }
-            .compactMap(identifier(of:)).first
+            .compactMap(minutes(of:)).first
     }
 
     /// "+09:00", and nothing else.
-    private static func identifier(of offset: String) -> String? {
+    private static func minutes(of offset: String) -> Int? {
         guard let parts = offset.wholeMatch(of: /([+-])([01][0-9]):([0-5][0-9])/)?.output,
               let hours = Int(parts.2), let minutes = Int(parts.3) else { return nil }
-        // No clock on earth is further from Greenwich than fourteen hours.
-        let seconds = (hours * 60 + minutes) * 60
-        guard seconds <= 14 * 3_600 else { return nil }
-        return TimeZone(secondsFromGMT: parts.1 == "-" ? -seconds : seconds)?.identifier
+        let east = (hours * 60 + minutes) * (parts.1 == "-" ? -1 : 1)
+        return isOnEarth(east) ? east : nil
+    }
+
+    static func identifier(minutes: Int) -> String? {
+        isOnEarth(minutes) ? TimeZone(secondsFromGMT: minutes * 60)?.identifier : nil
+    }
+
+    /// Clocks go from twelve hours behind Greenwich to fourteen ahead, by the hour, the half
+    /// hour and, east of Greenwich, the three quarters.
+    private static func isOnEarth(_ minutes: Int) -> Bool {
+        (-720...840).contains(minutes)
+            && (minutes % 30 == 0 || minutes > 0 && minutes % 60 == 45)
     }
 }
 

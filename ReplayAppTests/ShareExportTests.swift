@@ -914,6 +914,20 @@ final class ShareExportTests: XCTestCase {
             .photo(assetID: "a"), .photo(assetID: "b"),
             .clip(assetID: "clip"), .photo(assetID: "c"),
         ])
+        // Taken where it was the next day already, by a camera that writes its clock and no
+        // place: the file is called by the day its heading says.
+        model.persisted.assets[0].creationDate = Date(timeIntervalSince1970: 1_704_196_800)
+        model.persisted.assets[0].timeZoneIdentifier = nil
+        model.persisted.assets[0].headerClock = 840
+        model.rebuildAssetIndex()
+        XCTAssertEqual(model.shareName(for: items(0, .page)), "Manstu 2024-01-03")
+        XCTAssertEqual(
+            model.shareTitle(for: [.photo(assetID: "a")]),
+            SpokenDate.day(
+                Date(timeIntervalSince1970: 1_704_196_800),
+                timeZone: try XCTUnwrap(TimeZone(secondsFromGMT: 14 * 3_600))
+            )
+        )
         // One page: one picture, and the head of the sheet is its day, as it was.
         model.pagePlans[post] = [pages[2]]
         XCTAssertEqual(items(0, .post).count, 1)

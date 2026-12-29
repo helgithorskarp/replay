@@ -51,9 +51,9 @@ final class ReachTests: XCTestCase {
                 },
                 copy: { _, _ in VisionAdapter.blankPicture() },
                 file: { [self] id, mayFetch in
-                    guard mayFetch else { return (nil, nil) }
+                    guard mayFetch else { return (nil, nil, nil) }
                     askedForFiles.withLock { $0.append(id) }
-                    return (cameras[id], nil)
+                    return (cameras[id], nil, nil)
                 }
             )
         }

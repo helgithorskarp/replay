@@ -301,6 +301,27 @@ final class ComingBackTests: XCTestCase {
         )
     }
 
+    /// The clock a file names is kept as well, and gives way to the one of a place.
+    @MainActor
+    func testTheClockAFileNamedOutlivesANewListOfTheLibrary() async {
+        let model = finishedModel()
+        for at in model.persisted.assets.indices { model.persisted.assets[at].timeZoneIdentifier = nil }
+        model.persisted.assets[1].timeZoneIdentifier = "Europe/London"
+        let ids = model.persisted.assets.prefix(2).map(\.stableID)
+        let list = model.persisted.assets
+        model.rebuildAssetIndex()
+        var headers = [ids[0]: true, ids[1]: true]
+        model.stagedClocks = [ids[0]: 540, ids[1]: 540]
+        model.applyCameraMetadataUpdates(&headers)
+        XCTAssertTrue(model.stagedClocks.isEmpty)
+        for _ in 0..<2 {
+            XCTAssertEqual(model.assetsByStableID[ids[0]]?.headerClock, 540)
+            XCTAssertNil(model.assetsByStableID[ids[1]]?.headerClock)
+            XCTAssertEqual(model.assetsByStableID[ids[1]]?.timeZoneIdentifier, "Europe/London")
+            await model.reconcile(with: list)
+        }
+    }
+
     /// Whoever has read everything that may be shown is waited for with every lane.
     @MainActor
     func testAReaderAtTheLastReadPostIsWaitingAndOneBeforeItIsNot() {

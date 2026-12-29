@@ -437,10 +437,10 @@ final class PhotoLibraryAdapter: NSObject {
     ///   Never a film's: those are large, and name their camera at the end.
     nonisolated func provenanceProbe(
         assetID: String, readingHeader: Bool = true, mayFetch: Bool = false
-    ) async -> (hasMake: Bool?, origin: SourceHint?) {
-        guard let asset = fetchAsset(id: assetID) else { return (nil, nil) }
+    ) async -> FileOrigin {
+        guard let asset = fetchAsset(id: assetID) else { return (nil, nil, nil) }
         if asset.mediaType == .video {
-            guard readingHeader else { return (nil, nil) }
+            guard readingHeader else { return (nil, nil, nil) }
             let make = await videoHasCameraMake(assetID: assetID)
             // A clip carries no mark. A plain one keeps its camera and its
             // date, and is known as the clip it is a copy of. Slow motion has
@@ -448,9 +448,9 @@ final class PhotoLibraryAdapter: NSObject {
             let name = PHAssetResource.assetResources(for: asset)
                 .first { $0.type == .video }?.originalFilename ?? ""
             let isOurs = make == false && ReplayMark.isNamed(name)
-            return (make, isOurs ? .madeByReplay : nil)
+            return (make, isOurs ? .madeByReplay : nil, nil)
         }
-        guard asset.mediaType == .image else { return (nil, nil) }
+        guard asset.mediaType == .image else { return (nil, nil, nil) }
         let resources = PHAssetResource.assetResources(for: asset)
         // Cameras never write PNG, WebP, GIF or BMP stills. Screenshots and Live
         // Photos are exempt.
@@ -466,14 +466,14 @@ final class PhotoLibraryAdapter: NSObject {
                 origin = .savedFromWeb
             }
         }
-        guard readingHeader else { return (nil, origin) }
+        guard readingHeader else { return (nil, origin, nil) }
         let header = await stillHeader(resources, mayFetch: mayFetch)
         let name = resources.first { $0.type == .photo }?.originalFilename ?? ""
         if header?.madeByReplay == true
             || header?.hasMake == false && ReplayMark.isNamed(name) {
             origin = .madeByReplay
         }
-        return (header?.hasMake, origin)
+        return (header?.hasMake, origin, header?.clock)
     }
 
     /// What the head of a still's file says about who made it.
@@ -481,7 +481,7 @@ final class PhotoLibraryAdapter: NSObject {
         var hasMake = false
         var madeByReplay = false
         /// The clock it was taken by, which a camera without a place writes too.
-        var timeZoneIdentifier: String?
+        var clock: Int?
     }
 
     /// Out of iCloud the whole file has to come for it: iOS hands over nothing before it
@@ -549,7 +549,7 @@ final class PhotoLibraryAdapter: NSObject {
                 return StillHeader(
                     hasMake: make?.isEmpty == false,
                     madeByReplay: ReplayMark.isPresent(in: properties),
-                    timeZoneIdentifier: exif.flatMap(HeaderClock.timeZoneIdentifier(exif:))
+                    clock: exif.flatMap(HeaderClock.minutes(exif:))
                 )
             }
         }

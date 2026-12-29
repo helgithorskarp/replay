@@ -212,6 +212,7 @@ private struct VisionCheckpointDelta: Codable, Sendable {
     /// Written by versions before `origin`; still read from their journals.
     var savedFromWeb: Bool? = nil
     var origin: SourceHint? = nil
+    var clock: Int? = nil
 }
 
 enum PersistenceError: Error {
@@ -537,7 +538,8 @@ actor AppPersistence {
         cropHint: CropHint?,
         failureReason: String?,
         hasCameraMake: Bool? = nil,
-        origin: SourceHint? = nil
+        origin: SourceHint? = nil,
+        clock: Int? = nil
     ) throws {
         visionJournalBuffer.append(
             VisionCheckpointDelta(
@@ -546,7 +548,8 @@ actor AppPersistence {
                 cropHint: cropHint,
                 failureReason: failureReason,
                 hasCameraMake: hasCameraMake,
-                origin: origin
+                origin: origin,
+                clock: clock
             )
         )
         guard visionJournalBatch.isDue(visionJournalBuffer.count) else { return }
@@ -699,6 +702,7 @@ actor AppPersistence {
                 if let origin = delta.origin {
                     state.assets[index].sourceHints.insert(origin)
                 }
+                state.assets[index].hear(clock: delta.clock)
             }
             if let failureReason = delta.failureReason {
                 state.ioFailureReasons[delta.assetID] = failureReason

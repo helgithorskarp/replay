@@ -517,12 +517,12 @@ final class PhotoLibraryAdapter: NSObject {
     /// a copy and not the file, which has to be fetched for itself.
     nonisolated func provenanceProbe(
         assetID: String, readingHeader: Bool = true, mayFetch: Bool = false
-    ) async -> (hasMake: Bool?, origin: SourceHint?) {
-        guard readingHeader, let hasMake = Self.cameras[assetID] else { return (nil, nil) }
+    ) async -> FileOrigin {
+        guard readingHeader, let hasMake = Self.cameras[assetID] else { return (nil, nil, nil) }
         if Self.inICloud.contains(assetID) {
-            guard mayFetch, await Self.iCloudAnswers() else { return (nil, nil) }
+            guard mayFetch, await Self.iCloudAnswers() else { return (nil, nil, nil) }
         }
-        return (hasMake, nil)
+        return (hasMake, nil, nil)
     }
     nonisolated func hasCameraMake(assetID: String) async -> Bool? { nil }
     nonisolated func videoHasCameraMake(assetID: String) async -> Bool? { nil }

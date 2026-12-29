@@ -115,7 +115,7 @@ enum ReplayMath {
         if let coordinate = asset.coordinate, ReplayGeography.isValid(coordinate) {
             return CoreTimeZoneResolver.identifier(for: coordinate)
         }
-        return asset.timeZoneIdentifier
+        return asset.timeZoneIdentifier ?? asset.headerClock.flatMap(HeaderClock.identifier(minutes:))
     }
 
     /// NOAA's low-precision solar altitude, degrees above the horizon at a
