@@ -46,6 +46,36 @@ struct M2PipelineTests {
         }
     }
 
+    /// What was put away takes its own other takes along and not the takes of those. A minute
+    /// and a half later it is another picture, and nobody said that they never want to see it.
+    @Test func whatIsPutAwayTakesOnlyItsOwnTakesAlong() {
+        var roll = Roll()
+        for day in 0..<12 {
+            let morning = Double(day * 3 * 86_400)
+            for picture in 0..<6 {
+                roll.add("\(day) \(picture)", at: morning + Double(picture * 1_500),
+                         print: 6 * day + picture, faces: 1, camera: true)
+            }
+            roll.add("\(day) next", at: morning + 50, print: 6 * day, off: 0.6, faces: 1, camera: true)
+            roll.add("\(day) after", at: morning + 100, print: 6 * day, off: 1.2, faces: 1, camera: true)
+        }
+        var input = ReplayPipelineInput(
+            assets: roll.assets, signals: roll.signals, referenceDate: m2PRDate(2026, 1, 1),
+            deviceTimeZone: .gmt, namedPlaces: [:], musicTracks: [m2PRTrack()], seed: 7
+        )
+        func shown() -> Set<String> {
+            Set(ReplayPipeline.run(input).state.queue.flatMap(\.orderedAssetIDs))
+        }
+        let before = shown()
+        let days = (0..<12).filter { before.contains("\($0) after") }
+        #expect(days.count >= 2)
+        for day in days {
+            input.feedState.hiddenAssetIDs = ["\(day) 0"]
+            let after = shown()
+            #expect(!after.contains("\(day) next") && after.contains("\(day) after"))
+        }
+    }
+
     @Test
     func pipelineKeepsUnscoredAssetsPendingAndPublishesOnlyScoredMedia() {
         let start = m2PRDate(2023, 3, 1)
