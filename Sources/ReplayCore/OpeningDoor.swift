@@ -34,6 +34,13 @@ public struct OpeningDoor: Sendable {
     /// From here on even the first arrangement may open the feed.
     public var limit: TimeInterval { lessChoiceAfter.last ?? .infinity }
 
+    /// From here on nobody waits for more than the first few posts to be read, nor for
+    /// posts that are not among the best days of a library.
+    public var atTheLatest: TimeInterval = 90
+
+    /// The first so many of the opening are enough to begin with when the others take long.
+    public static let postsToBeginWith = 3
+
     /// A phone that looks quickly uses this long to look further, up to
     /// `DeviceFeedDefaults.chapterFrames`: more to choose from, at no price
     /// anybody notices. A slow one is past it when it has enough to open on. Three
@@ -101,6 +108,10 @@ public struct OpeningDoor: Sendable {
         isStandingStill: Bool = false
     ) -> Bool {
         if nothingIsLeft { return true }
+        // The best days were looked at first, and there is no more than this in them.
+        if posts > 0, looked >= DeviceFeedDefaults.chapterFrames, waited >= atTheLatest {
+            return true
+        }
         guard posts >= DeviceFeedDefaults.openingPosts else { return false }
         if isStandingStill { return true }
         guard looked >= firstArrangement else { return false }
@@ -113,7 +124,7 @@ public struct OpeningDoor: Sendable {
     /// When an arrangement that does not stand yet may stand by itself, because
     /// less is asked of it then. Nil when nothing is asked less any more.
     public func nextStep(after waited: TimeInterval) -> TimeInterval? {
-        ([patience] + lessChoiceAfter).filter { $0 > waited }.min()
+        ([patience, atTheLatest] + lessChoiceAfter).filter { $0 > waited }.min()
     }
 
     /// About how many photographs it will have taken when the door opens, for the
@@ -128,6 +139,10 @@ public struct OpeningDoor: Sendable {
         posts: Int, arranged: Int, looked: Int, pace: Double?, waited: TimeInterval
     ) -> Int {
         let chapter = DeviceFeedDefaults.chapterFrames
+        if arranged >= chapter, posts < DeviceFeedDefaults.openingPosts {
+            guard posts > 0 else { return .max }
+            return looked + Int((pace ?? 0) * max(0, atTheLatest - waited))
+        }
         // It opens at the first of these moments at which there are enough: when a
         // quick phone's patience is up, and whenever less is asked.
         let counts = ([patience] + lessChoiceAfter).map { moment in

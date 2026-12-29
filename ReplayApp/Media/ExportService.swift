@@ -290,7 +290,7 @@ actor ExportService {
         try await asset.load(.tracks).allSatisfy { [.video, .audio].contains($0.mediaType) }
     }
 
-    /// The clip without anything else that lies in it. The streams stay as they are.
+    /// Without anything else that lies in it. The streams stay as they are.
     private static func pictureAndSound(of asset: AVAsset) async throws -> AVAsset {
         if try await isPictureAndSound(asset) { return asset }
         if let edited = (asset as? AVComposition)?.mutableCopy() as? AVMutableComposition {

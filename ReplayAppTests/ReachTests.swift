@@ -271,6 +271,113 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.emptyFeed, .inICloud(most: true))
     }
 
+    /// A download may take the better part of a minute, and all lanes wait for one. What was
+    /// called off is no download that failed, and what is read here is read to the end.
+    @MainActor
+    func testNobodyWaitsForADownloadWhenThereIsEnough() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = makeModel(["a", "b", "c", "here"], copies: ["a", "b", "c"], cloud: Cloud())
+        let slow = OSAllocatedUnfairLock(initialState: 0)
+        model.picturesToRead = PicturesToRead(
+            photograph: { id, _ in
+                if id != "here" {
+                    slow.withLock { $0 += 1 }
+                    do { try await Task.sleep(for: .seconds(20)) } catch { return nil }
+                }
+                return VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: id != "here") }
+            },
+            film: { _, _ in nil }, copy: { _, _ in VisionAdapter.blankPicture() },
+            file: { _, _ in
+                try? await Task.sleep(for: .seconds(20))
+                return (nil, nil, nil)
+            }
+        )
+        // It is still being read when nobody waits any more.
+        model.vision = VisionAdapter(reader: WordReader { _, _ in
+            try await Task.sleep(for: .seconds(1.5))
+            return []
+        }, isInBackground: { false })
+        let start = ContinuousClock.now
+        _ = await model.read(
+            ["a", "b", "c", "here"], width: { 4 },
+            isOutdated: { ContinuousClock.now - start > .seconds(1) },
+            passGen: model.passGeneration
+        )
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(10))
+        XCTAssertGreaterThan(slow.withLock { $0 }, 0)
+        XCTAssertNotNil(model.persisted.signals["here"]?.textReadLongestSide)
+        for id in ["a", "b", "c"] {
+            XCTAssertTrue(model.needsWords(id), id)
+            XCTAssertNil(model.persisted.ioFailureReasons[id], id)
+            XCTAssertFalse(model.unmeasurableAssetIDs.contains(id), id)
+        }
+        XCTAssertTrue(model.askedForTheirFile.isEmpty)
+        XCTAssertEqual(model.lanesReading, 0)
+        XCTAssertTrue(model.mayFetchToRead)
+    }
+
+    /// Its words are read, and its file is still coming when nobody waits any more. That may
+    /// say that no camera took it, so it is not among what the feed opens with.
+    @MainActor
+    func testAPictureWhoseFileWasCalledOffIsNotShownUnasked() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let ids = ["a", "b", "c", "d"]
+        let model = makeModel(ids, copies: [], cloud: Cloud(), sent: ["d"])
+        model.waitIsFinishing = true
+        model.picturesToRead = Self.pictures(whoseFilesTake: .seconds(20))
+        let start = ContinuousClock.now
+        _ = await model.read(
+            ids, width: { 4 }, isOutdated: { ContinuousClock.now - start > .seconds(2) },
+            passGen: model.passGeneration
+        )
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(10))
+        XCTAssertEqual(model.clearedDepth(of: ids.map(Self.post), isNew: true), 3)
+        XCTAssertNil(model.persisted.ioFailureReasons["d"])
+
+        // Behind the feed it is asked again, and answers.
+        model.waitIsFinishing = false
+        model.picturesToRead = Self.pictures(whoseFilesTake: .zero)
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(camera(of: "d", in: model), false)
+        XCTAssertEqual(model.posts.map(\.id), ["post-a", "post-b", "post-c"])
+    }
+
+    /// Whether there is enough to begin with is asked while they are read, and the feed is only
+    /// arranged without somebody's papers after that.
+    @MainActor
+    func testWhatTurnedOutToBeNothingToShowHidesNoneOfThePostsBehindIt() {
+        DeferredFetchGate.shared.pretended = Self.home
+        let ids = ["a", "papers", "away", "b", "c", "unread", "d"]
+        let model = makeModel(ids, copies: ["away"], cloud: Cloud(), sent: ["c"])
+        for id in ids where id != "away" && id != "unread" {
+            model.persisted.signals[id]?.textReadLongestSide = 1_024
+            model.persisted.signals[id]?.framing = PhotoFraming()
+        }
+        model.persisted.signals["papers"]?.recognizedText = [Self.strip]
+        let opening = ids.map(Self.post)
+        XCTAssertEqual(model.clearedDepth(of: opening, isNew: true), 1)
+        XCTAssertEqual(model.depthInHand(of: opening[...]), 1, "it may still come")
+        model.persisted.ioFailureReasons["away"] = AppModel.failedFetchReason
+        XCTAssertEqual(model.depthInHand(of: opening[...]), 2, "nobody has heard who took c")
+        model.noteFile(of: "c", came: false)
+        XCTAssertEqual(model.depthInHand(of: opening[...]), 3)
+    }
+
+    /// Everything is on the phone but the files that say who took it. None names a camera.
+    private static func pictures(whoseFilesTake time: Duration) -> PicturesToRead {
+        PicturesToRead(
+            photograph: { _, _ in
+                VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: false) }
+            },
+            film: { _, _ in nil }, copy: { _, _ in VisionAdapter.blankPicture() },
+            file: { _, mayFetch in
+                guard mayFetch else { return (nil, nil, nil) }
+                do { try await Task.sleep(for: time) } catch { return (nil, nil, nil) }
+                return (false, nil, nil)
+            }
+        )
+    }
+
     /// Off its poster it was judged, and off its film it is read.
     @MainActor
     func testAClipWhoseFilmIsInICloudIsNotForgotten() async {
@@ -673,27 +780,7 @@ final class ReachTests: XCTestCase {
     func testNobodyWaitsForASecondLongArrangement() async throws {
         DeferredFetchGate.shared.pretended = Self.home
         func made(patience: Double) async throws -> (model: AppModel, feed: [PostSpec]) {
-            let ids = (0..<16).map { $0 == 3 ? "sent" : "own-\($0)" }
-            let model = makeModel(
-                ids, copies: [], cloud: Cloud(cameras: ["sent": false]), sent: ["sent"]
-            )
-            model.musicLibrary = try MusicLibrary.load()
-            for (index, id) in ids.enumerated() {
-                model.persisted.assets[index].creationDate
-                    = .now.addingTimeInterval(-(500 + 40 * Double(index)) * 24 * 3_600)
-                var signals = VisionSignals(
-                    assetID: id, aestheticScore: 0.8,
-                    featureVector: (0..<64).map { $0 == index ? 1 : 0 }
-                )
-                signals.textReadLongestSide = 1_024
-                signals.framing = PhotoFraming()
-                signals.sceneLabels = [
-                    SceneLabel("mountain", confidence: 0.9), SceneLabel("sky", confidence: 0.8),
-                ]
-                model.persisted.signals[id] = signals
-            }
-            model.persisted.feedState.queue = []
-            model.rebuildAssetIndex()
+            let model = try makeSixteenDays()
             let output = await model.rebuiltFeed(
                 readingThrough: 8, passGen: model.passGeneration,
                 // It would be the first thing they see.
@@ -717,6 +804,58 @@ final class ReachTests: XCTestCase {
 
     private static func isSent(_ post: PostSpec) -> Bool {
         post.orderedAssetIDs.contains("sent")
+    }
+
+    /// A photograph a month, all of them read. One was sent, and nobody has asked who took it.
+    @MainActor
+    private func makeSixteenDays() throws -> AppModel {
+        let ids = (0..<16).map { $0 == 3 ? "sent" : "own-\($0)" }
+        let model = makeModel(
+            ids, copies: [], cloud: Cloud(cameras: ["sent": false]), sent: ["sent"]
+        )
+        model.musicLibrary = try MusicLibrary.load()
+        for (index, id) in ids.enumerated() {
+            model.persisted.assets[index].creationDate
+                = .now.addingTimeInterval(-(500 + 40 * Double(index)) * 24 * 3_600)
+            var signals = VisionSignals(
+                assetID: id, aestheticScore: 0.8,
+                featureVector: (0..<64).map { $0 == index ? 1 : 0 }
+            )
+            signals.textReadLongestSide = 1_024
+            signals.framing = PhotoFraming()
+            signals.sceneLabels = [
+                SceneLabel("mountain", confidence: 0.9), SceneLabel("sky", confidence: 0.8),
+            ]
+            model.persisted.signals[id] = signals
+        }
+        model.persisted.feedState.queue = []
+        model.rebuildAssetIndex()
+        return model
+    }
+
+    /// Somebody came back to a wait: the words were read the last time, and the file has still
+    /// not come when nobody waits any more.
+    @MainActor
+    func testAPictureReadBeforeIsNotShownWhileItsFileIsComing() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = try makeSixteenDays()
+        model.waitIsFinishing = true
+        model.picturesToRead = Self.pictures(whoseFilesTake: .seconds(20))
+        let start = ContinuousClock.now
+        let output = await model.rebuiltFeed(
+            readingThrough: 8, passGen: model.passGeneration,
+            // It would be the sixth thing they see.
+            placing: { queue in
+                let own = queue.filter { !Self.isSent($0) }
+                return own.prefix(5) + queue.filter(Self.isSent) + own.dropFirst(5)
+            },
+            isEnough: { ContinuousClock.now - start > .seconds(2) }
+        )
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(15))
+        let queue = try XCTUnwrap(output).state.queue
+        XCTAssertGreaterThanOrEqual(queue.count, 11)
+        XCTAssertTrue(Self.isSent(queue[5]), "it keeps its place")
+        XCTAssertEqual(model.clearedDepth(of: queue), 5, "and is asked about first")
     }
 
     // MARK: What a feed is made of
@@ -846,6 +985,40 @@ final class ReachTests: XCTestCase {
         )
     }
 
+    /// Nothing is fetched for a phone that has no room, until somebody asks.
+    @MainActor
+    func testAFullPhoneIsNotPromisedThatTheRestComesByItself() {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = makeWaitingModel()
+        XCTAssertEqual(model.whatIsStillToCome, "The rest are still in iCloud and join on their own.")
+        model.storageIsFull = true
+        XCTAssertFalse(fetches(model))
+        XCTAssertEqual(model.whatIsStillToCome, "New ones join on their own.")
+        XCTAssertTrue(model.whenTheRestJoins.hasSuffix("your feed when you ask."), model.whenTheRestJoins)
+    }
+
+    /// The last arrangement reads the whole feed in one go. With all of its pictures in
+    /// memory at once, iOS would end the app on an old phone.
+    @MainActor
+    func testAFetchedPictureIsLetGoOfWhenItWasRead() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let ids = (0..<120).map { "away-\($0)" }
+        let model = makeModel(ids, copies: Set(ids), cloud: Cloud())
+        let pictures = PicturesInMemory()
+        model.picturesToRead = PicturesToRead(
+            photograph: { _, _ in
+                try? await Task.sleep(for: .milliseconds(5))
+                return pictures.picture().map { .init(image: $0, wasFetched: true) }
+            },
+            film: { _, _ in nil }, copy: { _, _ in VisionAdapter.blankPicture() },
+            file: { _, _ in (true, nil, nil) }
+        )
+        _ = await model.read(ids, width: { 4 }, passGen: model.passGeneration)
+        let count = pictures.count.withLock { $0 }
+        XCTAssertEqual(count.made, 120)
+        XCTAssertLessThan(count.most, 30)
+    }
+
     /// Those with no picture on the phone were asked for and are done with, but nobody
     /// has read them.
     @MainActor
@@ -913,6 +1086,39 @@ final class ReachTests: XCTestCase {
             assetID: "away", aestheticScore: 0.5, featureVector: [1]
         )
         XCTAssertTrue(fetches(tired))
+    }
+
+    /// Nothing that is learned of them can be written down, so every start would download
+    /// them again.
+    @MainActor
+    func testAFullPhoneFetchesNothingByItself() {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = makeWaitingModel()
+        model.storageIsFull = true
+        XCTAssertFalse(fetches(model))
+        for (reason, goesOn) in [
+            (IndexReason.libraryChange, false), (.background, false), (.manual, true),
+            (.fetchWaiting, true),
+        ] {
+            model.indexingAllowsNetworkFetch = true
+            model.passRunningReason = reason
+            XCTAssertEqual(model.mayStillFetch(Self.home, isOpen: true), goesOn, "\(reason)")
+        }
+        XCTAssertEqual(
+            model.whenTheRestJoins,
+            "1 photo is only in iCloud. It joins your feed when you ask."
+        )
+        model.passRunningReason = nil
+        XCTAssertTrue(model.mayFetchToRead, "what a post is about to be shown with")
+        // One that was in the middle of it when the room was gone has asked already.
+        model.askedICloudAtChange = DeferredFetchGate.shared.changes
+        model.storageIsFull = false
+        XCTAssertFalse(fetches(model))
+        model.photoAuthorization = .authorized
+        model.roomCameBack()
+        XCTAssertEqual(model.passLaunchInFlight, .libraryChange)
+        model.photoAuthorization = .denied
+        model.passLaunchInFlight = nil
     }
 
     /// A phone that kept nothing has a finished feed without a post. When the photographs
@@ -996,6 +1202,33 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(
             FetchOrder.sorted(pending, waiting: [], told: [], calendar: calendar).first?.stableID,
             "taken-just-now", "with nothing in iCloud it is simply the newest first"
+        )
+    }
+}
+
+/// Counts the pictures it made that are still in memory.
+private final class PicturesInMemory: @unchecked Sendable {
+    struct Count { var now = 0, most = 0, made = 0 }
+    let count = OSAllocatedUnfairLock(initialState: Count())
+    func picture() -> CGImage? {
+        let size = 1_024 * 768 * 4
+        let bytes = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
+        memset(bytes, 0x80, size)
+        count.withLock { $0.now += 1; $0.made += 1; $0.most = max($0.most, $0.now) }
+        guard let provider = CGDataProvider(
+            dataInfo: Unmanaged.passRetained(self).toOpaque(), data: bytes, size: size,
+            releaseData: { info, data, _ in
+                UnsafeMutableRawPointer(mutating: data).deallocate()
+                guard let info else { return }
+                let me = Unmanaged<PicturesInMemory>.fromOpaque(info).takeRetainedValue()
+                me.count.withLock { $0.now -= 1 }
+            }
+        ) else { return nil }
+        return CGImage(
+            width: 768, height: 1_024, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 768 * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
         )
     }
 }

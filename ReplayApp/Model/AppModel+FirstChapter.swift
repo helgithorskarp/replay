@@ -80,7 +80,6 @@ extension AppModel {
     /// What the feed opens with can take minutes to come out of iCloud, and nobody waits
     /// longer than this for it when there is something to begin with.
     private static let patienceWithICloud: Duration = .seconds(8)
-    private static let postsToBeginWith = 3
 
     /// What the arrangements have come to so far.
     @MainActor
@@ -143,7 +142,9 @@ extension AppModel {
                 left: WaitEstimate.leftToLook(
                     wanted: enough - known, looked: count,
                     failed: persisted.ioFailureReasons.count - failedBefore,
-                    untried: line.count
+                    // A chapter that makes too few posts is not the end of it.
+                    untried: enough > DeviceFeedDefaults.chapterFrames
+                        ? plan.readable - known : line.count
                 )
             )
             return nil
@@ -183,14 +184,20 @@ extension AppModel {
             if waitIsFinishing || nothingIsLeft || isStandingStill { return true }
             return door.missing.map { door.days.mayOpen(missing: $0) } ?? false
         }
-        // The others are still on their way out of iCloud, and while somebody looks at
-        // these there is time for that.
+        // The others, or files of any post, are still on their way out of iCloud, and while
+        // somebody looks at these there is time for that. For slow reading there is too.
         func isEnoughToBeginWith(_ queue: [PostSpec]) -> Bool {
+            // Asked every time: the clock leaves out what nobody asked it about.
+            let waited = door.waited
+            let opening = queue.prefix(DeviceFeedDefaults.openingPosts)
+            let read = clearedDepth(of: queue, isNew: true)
             guard waitIsFinishing, let since = door.isReadingSince,
-                  ContinuousClock.now - since > Self.patienceWithICloud,
-                  !queue.prefix(DeviceFeedDefaults.openingPosts).allSatisfy(isOnThePhone)
+                  depthInHand(of: opening) >= min(OpeningDoor.postsToBeginWith, opening.count)
             else { return false }
-            return clearedDepth(of: queue, isNew: true) >= Self.postsToBeginWith
+            if waited >= door.rules.atTheLatest { return true }
+            return ContinuousClock.now - since > Self.patienceWithICloud
+                && (read >= opening.count || !opening.allSatisfy(isOnThePhone)
+                    || opening.flatMap(\.orderedAssetIDs).contains(where: mayFetchItsFile))
         }
         // Whether what the feed would open with has been read, and nothing learned
         // since speaks against it.

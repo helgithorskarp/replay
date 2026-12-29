@@ -17,21 +17,24 @@ extension AppModel {
         waiting: Int,
         hasFinishedAPass: Bool,
         isOpen: Bool,
+        isFull: Bool = false,
         reading: DeferredFetchGate.Reading
     ) -> Bool {
         waiting > 0 && hasFinishedAPass
-            && mayFetch(reason: reason, isOpen: isOpen, reading: reading)
+            && mayFetch(reason: reason, isOpen: isOpen, isFull: isFull, reading: reading)
     }
 
     /// By itself only on a charger, or while Replay is open on a phone that can spare
-    /// it. Somebody who asks for it has decided that for themselves, but never which
-    /// network it is.
+    /// it, and never where there is no room to write down what is learned: every start
+    /// would download it again. Somebody who asks for it has decided that for themselves,
+    /// but never which network it is.
     nonisolated static func mayFetch(
-        reason: IndexReason?, isOpen: Bool, reading: DeferredFetchGate.Reading
+        reason: IndexReason?, isOpen: Bool, isFull: Bool = false,
+        reading: DeferredFetchGate.Reading
     ) -> Bool {
         guard reading.hasUnmeteredNetwork else { return false }
         return reason == .manual || reason == .fetchWaiting
-            || reading.hasExternalPower || (isOpen && reading.canSpareIt)
+            || !isFull && (reading.hasExternalPower || (isOpen && reading.canSpareIt))
     }
 
     /// Whether the running pass may go on downloading. Any of it can end in the middle
@@ -43,7 +46,8 @@ extension AppModel {
         isOpen: Bool? = nil
     ) -> Bool {
         if indexingAllowsNetworkFetch, !Self.mayFetch(
-            reason: passRunningReason, isOpen: isOpen ?? self.isOpen, reading: reading
+            reason: passRunningReason, isOpen: isOpen ?? self.isOpen,
+            isFull: storageIsFull, reading: reading
         ) {
             indexingAllowsNetworkFetch = false
         }
@@ -62,7 +66,7 @@ extension AppModel {
     /// not given out, and asking again at once would go on for as long as the app is
     /// open.
     func fetchWhatWaits() {
-        guard isOpen, persisted.checkpoint.lastCompletedAt != nil,
+        guard isOpen, !storageIsFull, persisted.checkpoint.lastCompletedAt != nil,
               photoAuthorization == .authorized || photoAuthorization == .limited,
               !isIndexing, passLaunchInFlight == nil, hasDeferredFetchWork,
               askedICloudAtChange != DeferredFetchGate.shared.changes,
@@ -71,11 +75,17 @@ extension AppModel {
         launchIndex(reason: .libraryChange)
     }
 
+    /// What is learned can be written down again, so what was given up for it is due.
+    func roomCameBack() {
+        askedICloudAtChange = nil
+        fetchWhatWaits()
+    }
+
     /// None of the library was on the phone, and now it may come. That is a first feed
     /// like any other, so it is made like one: of the best days there are, and not of the
     /// newest photographs.
     func beginAgainIfNothingWasHere() {
-        guard persisted.feedState.queue.isEmpty,
+        guard persisted.feedState.queue.isEmpty, !indexingAllowsNetworkFetch || mayStillFetch(),
               deferredAssetCount >= Self.worthAWaitScreen else { return }
         persisted.checkpoint.lastCompletedAt = nil
         persisted.feedState.streamingReveal = nil
@@ -89,14 +99,14 @@ extension AppModel {
             reason: .libraryChange,
             waiting: awaitedAssetCount,
             hasFinishedAPass: persisted.checkpoint.lastCompletedAt != nil,
-            isOpen: isOpen,
-            reading: reading
+            isOpen: isOpen, isFull: storageIsFull, reading: reading
         )
     }
 
     /// Whether they come as soon as there is Wi-Fi. A phone that has little battery left,
-    /// or saves it, waits for the charger.
+    /// or saves it, waits for the charger, and a full one until somebody asks.
     var joinByThemselves: Bool {
+        guard !storageIsFull else { return false }
         let reading = DeferredFetchGate.shared.lastKnownReading
         return reading.hasExternalPower || reading.canSpareIt
     }

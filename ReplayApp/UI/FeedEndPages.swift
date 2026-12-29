@@ -14,6 +14,17 @@ struct LoadingMorePageView: View {
                 + "New posts appear here by themselves.",
             earth: .feed
         )
+        // They come only while the phone is awake. Nobody says when the pager has come to
+        // rest here or the scan has ended, so they are asked.
+        .task {
+            while !Task.isCancelled {
+                UIApplication.shared.isIdleTimerDisabled = model.needsScreen
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        .onDisappear {
+            UIApplication.shared.isIdleTimerDisabled = model.isWaiting || model.sharing != nil
+        }
     }
 }
 

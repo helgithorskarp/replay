@@ -69,7 +69,8 @@ struct OpeningDoorTests {
         #expect(door.nextStep(after: 0) == door.patience)
         #expect(door.nextStep(after: door.patience) == door.lessChoiceAfter[0])
         #expect(door.nextStep(after: door.lessChoiceAfter[0]) == door.limit)
-        #expect(door.nextStep(after: door.limit) == nil)
+        #expect(door.nextStep(after: door.limit) == door.atTheLatest)
+        #expect(door.nextStep(after: door.atTheLatest) == nil)
     }
 
     @Test("A slow phone settles for less while a quick one still looks")
@@ -124,6 +125,33 @@ struct OpeningDoorTests {
         let promised = DeviceFeedDefaults.openingPosts
         #expect(door.stands(posts: promised, looked: far, waited: 60, nothingIsLeft: false))
         #expect(!door.stands(posts: promised - 1, looked: far, waited: 60, nothingIsLeft: false))
+    }
+
+    @Test("A library that makes fewer than eight posts opens on them, and not at its last photograph")
+    func fewPosts() {
+        let far = DeviceFeedDefaults.chapterFrames
+        func opens(on posts: Int, of looked: Int, after waited: TimeInterval) -> Bool {
+            door.stands(posts: posts, looked: looked, waited: waited, nothingIsLeft: false)
+        }
+        #expect(opens(on: 5, of: far, after: 90))
+        #expect(opens(on: 1, of: far * 2, after: 400))
+        // Its best days are looked at first, and there may be more on the next one.
+        #expect(!opens(on: 5, of: far - 1, after: 400))
+        #expect(!opens(on: 5, of: far, after: 89))
+        #expect(!opens(on: 0, of: far * 2, after: 400))
+    }
+
+    @Test("What is still to come is counted truly when a whole chapter made too few posts")
+    func enoughOfAThinLibrary() {
+        let far = DeviceFeedDefaults.chapterFrames
+        // As much as this phone looks at until nobody waits for a choice any more.
+        #expect(door.enoughToOpen(
+            posts: 5, arranged: far, looked: far + 100, pace: 10, waited: 60
+        ) == far + 400)
+        // Without a single post there is no end but the last photograph.
+        #expect(door.enoughToOpen(
+            posts: 0, arranged: far, looked: far + 100, pace: 10, waited: 60
+        ) > 100_000)
     }
 
     @Test("Arrangements are few, however slow the library is to fill a feed")

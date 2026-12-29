@@ -154,8 +154,12 @@ extension AppModel {
     }
 
     /// Whether the screen has to stay on: during the wait, and while files are
-    /// fetched. A phone that locks itself leaves the app, and that ends a share.
-    var needsScreen: Bool { isWaiting || sharing != nil }
+    /// fetched. A phone that locks itself leaves the app, and that ends a share. It also
+    /// ends the looking, for which somebody waits behind the last post.
+    var needsScreen: Bool {
+        isWaiting || sharing != nil || readerIsAtTheEnd && isSceneActive && phase == .ready
+            && lovedShelf == nil && isIndexing && !feedIsWhole
+    }
 
     private func updateShare(_ id: UUID, _ change: (inout ActiveShare) -> Void) {
         guard var share = sharing, share.id == id else { return }

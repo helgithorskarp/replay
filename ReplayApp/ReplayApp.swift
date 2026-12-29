@@ -134,5 +134,6 @@ private struct ReplayWindow: View {
             .onChange(of: model.isWaiting, initial: true) {
                 UIApplication.shared.isIdleTimerDisabled = model.needsScreen
             }
+            .onChange(of: model.storageIsFull) { if !model.storageIsFull { model.roomCameBack() } }
     }
 }

@@ -145,6 +145,8 @@ extension AppModel {
         var output = await arranged()
         var asked: Set<String> = []
         var depth = depth
+        // Nobody waits for the others any more. Those that are read are finished as always.
+        var isShortened = false
         for round in 0..<4 {
             guard !Task.isCancelled, passGen == passGeneration else { return nil }
             output.state.queue = output.state.queue.compactMap { post in
@@ -162,7 +164,8 @@ extension AppModel {
                     .flatMap(\.orderedAssetIDs)
             )
             // Those that were read before are shown as soon as this feed is up.
-            let unjudged = unjudged(among: (coming + longer).flatMap(\.orderedAssetIDs))
+            let unjudged = isShortened
+                ? [] : unjudged(among: (coming + longer).flatMap(\.orderedAssetIDs))
             // Also while somebody waits for their first feed: it costs them a second or
             // two, and what they see first is the take where people laugh.
             let first = coming.prefix(max(0, depth))
@@ -175,18 +178,20 @@ extension AppModel {
             asked.formUnion(unasked)
             guard !unread.isEmpty || !unasked.isEmpty || !unmeasured.isEmpty
                 || !unjudged.isEmpty else { break }
+            let mayStop = !isShortened || !unread.isEmpty
             let lesson = await read(
                 unread, smilesIn: unasked, framingOf: unmeasured, filesOf: unjudged,
                 width: {
                     isLookingAtChapter && !waitIsFinishing
                         ? DeviceFeedDefaults.readingWidthWhileLooking : scoringWidth
                 },
-                isOutdated: { isOutdated() || isEnough() }, passGen: passGen
+                isOutdated: { isOutdated() || mayStop && isEnough() }, passGen: passGen
             )
             if isOutdated() { return nil }
-            if isEnough() {
-                depth = clearedDepth(of: output.state.queue, isNew: true)
-                break
+            if mayStop, isEnough() {
+                depth = min(depth, depthInHand(of: output.state.queue.prefix(depth)))
+                isShortened = true
+                asked = asked.filter { persisted.signals[$0]?.expression != nil }
             }
             let happier = unasked.isEmpty ? [] : whereSomebodyIsHappier(in: takes)
             if lesson.isWorthArranging(inRound: round) || !happier.isEmpty
@@ -205,6 +210,13 @@ extension AppModel {
                 }
                 promised = promisedPostIDs
                 output = await arranged()
+            }
+            // Of these nobody has heard who took them. They count as unread, so they are
+            // asked again before they are shown.
+            for id in output.state.queue.prefix(DeviceFeedDefaults.openingPosts)
+                .flatMap(\.orderedAssetIDs) where isShortened && mayFetchItsFile(id) {
+                persisted.signals[id]?.textReadLongestSide = nil
+                clearedAssetIDs.remove(id)
             }
         }
         guard !Task.isCancelled, passGen == passGeneration else { return nil }
@@ -349,6 +361,20 @@ extension AppModel {
         )
     }
 
+    /// How many of these posts could be shown now, each without what has turned out to be
+    /// nothing to show, and as far as every file has been heard that is worth asking.
+    func depthInHand(of opening: ArraySlice<PostSpec>) -> Int {
+        let left = opening.compactMap { post in
+            without(post) {
+                needsWords($0) ? persisted.ioFailureReasons[$0] != nil
+                    : !needsFraming($0) && !isCleared($0, isNew: true)
+            }
+        }
+        return left.firstIndex {
+            !isCleared($0, isNew: true) || $0.orderedAssetIDs.contains(where: mayFetchItsFile)
+        } ?? left.count
+    }
+
     /// Whether a photograph was read and may not be shown, or nobody could read it.
     private func wasRefused(_ id: String) -> Bool {
         guard let signal = persisted.signals[id] else { return true }
@@ -428,7 +454,12 @@ extension AppModel {
             }
         }
         defer { coming.values.forEach { $0.cancel() } }
-        await withTaskGroup(of: ReadPhotograph.self) { group in
+        // What is on the phone is read to its end, unless the feed is about to open. Each is
+        // let go of as soon as it was heard: a task that is done still holds its picture.
+        var sent: [String: OnItsWay] = [:]
+        var films: [String: Task<ReadPhotograph, Never>] = [:]
+        var isCalledOff = false
+        await withTaskGroup(of: ReadPhotograph?.self) { group in
             @MainActor func dispatch() {
                 let wanted = width()
                 lanesReading += wanted - lanes
@@ -454,20 +485,40 @@ extension AppModel {
                         smile: takes.contains(id)
                     )
                     running += 1
-                    group.addTask(priority: isUrgent ? .userInitiated : nil) {
+                    let work = Task(priority: isUrgent ? .userInitiated : nil) {
                         await Self.read(
                             record, asked, mayFetch: mayFetch, onItsWay: onItsWay,
                             pictures: pictures, vision: reader
                         )
                     }
+                    sent[id] = onItsWay
+                    if record.mediaType == .video, isCopy(id) { films[id] = work }
+                    group.addTask { await Self.hear(work) }
+                }
+            }
+            /// Somebody looks at the clock while every lane waits for iCloud.
+            func tick() {
+                group.addTask {
+                    try? await Task.sleep(for: .milliseconds(250))
+                    return nil
                 }
             }
             dispatch()
-            while let result = await group.next() {
+            tick()
+            while running > 0, let answer = await group.next() {
                 guard !Task.isCancelled, passGen == passGeneration else {
                     group.cancelAll()
                     return
                 }
+                if !isCalledOff, isOutdated() {
+                    isCalledOff = true
+                    sent.values.forEach { $0.cancel() }
+                    if waitIsFinishing { group.cancelAll() } else { films.values.forEach { $0.cancel() } }
+                }
+                if answer == nil, !isCalledOff { tick() }
+                guard var result = answer else { continue }
+                sent[result.assetID] = nil
+                films[result.assetID] = nil
                 if result.wasRefused {
                     // iOS does not let the app read behind the lock screen. The
                     // photograph stays unread, and so do the others: the pass
@@ -477,6 +528,14 @@ extension AppModel {
                     return
                 }
                 running -= 1
+                // It stays unread, and is no download that failed. So does one of which its
+                // file was about to say who took it.
+                let isUnheard = result.fileWasFetched && result.hasCameraMake == nil
+                    && result.origin == nil
+                if isCalledOff, result.asked.words
+                    ? result.words == nil || isUnheard
+                    : result.asked.framing && result.framing == nil { continue }
+                if isCalledOff, result.hasCameraMake == nil { result.fileWasFetched = false }
                 count += 1
                 if result.fileWasFetched {
                     files += 1
@@ -485,8 +544,9 @@ extension AppModel {
                 lesson = max(lesson, await keep(result, headers: &headers))
                 showWhatWasJustRead()
                 if waitIsFinishing { updateWaitLine() }
-                dispatch()
+                if !isCalledOff { dispatch() }
             }
+            group.cancelAll()
         }
         lanesReading -= lanes
         let took = start.duration(to: .now)

@@ -1,4 +1,5 @@
 #if DEBUG
+import os
 import ReplayCore
 import SwiftUI
 import XCTest
@@ -114,6 +115,59 @@ final class PhoneStateTests: XCTestCase {
         try await phone.end()
     }
 
+    /// Five photographs looked at in a second, and one read in five seconds. The feed
+    /// opens on the first posts of its opening, and the others are read behind them.
+    func testASlowReaderKeepsNobodyWaitingForTheWholeOpening() async throws {
+        try await openOverASlowReader(papers: 0)
+    }
+
+    /// Somebody's papers are among the first of them. The posts behind those count.
+    func testPapersAmongTheFirstDoNotMakeASlowReaderLonger() async throws {
+        try await openOverASlowReader(papers: 4)
+    }
+
+    /// - Parameter papers: so many of the first questions once only words are missing.
+    private func openOverASlowReader(papers: Int) async throws {
+        try XCTSkipUnless(
+            ProcessInfo.processInfo.environment["REPLAY_SLOW_READER"] != nil, "takes minutes"
+        )
+        let phone = try await phone(with: 700)
+        PhoneState.tell(["REPLAY_PACE": "5"])
+        await phone.open()
+        let model = phone.model
+        // One picture at a time, first come, first served, and each is asked about twice.
+        let line = OSAllocatedUnfairLock(initialState: [UUID]())
+        let patience = WordReader.Patience(afterwards: .seconds(60))
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        model.vision = VisionAdapter(reader: WordReader(patience: patience) { [weak model] _, _ in
+            let turn = UUID()
+            line.withLock { $0.append(turn) }
+            defer { line.withLock { $0.removeAll { $0 == turn } } }
+            while line.withLock({ $0.first != turn }) { try await Task.sleep(for: .milliseconds(20)) }
+            try await Task.sleep(for: .seconds(2.4))
+            guard await model?.waitIsFinishing == true, asked.withLock({ $0 += 1; return $0 <= papers })
+            else { return [] }
+            return [RecognizedTextLine(
+                text: "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<", confidence: 0.9
+            )]
+        })
+        let began = ContinuousClock.now
+        await wait(200, for: "a feed") { model.phase == .ready }
+        let took = (ContinuousClock.now - began) / .seconds(1)
+        let first = model.posts.map(\.id), queue = model.persisted.feedState.queue.map(\.id)
+        print("SLOW READER, \(papers) papers: opened after \(took) s on \(first.count) posts of \(queue.count)")
+        // The clock ends it at 90 seconds. Behind papers other posts move up, and the first
+        // three of those are read as well. The whole opening takes two and a half minutes.
+        XCTAssertLessThan(took, papers == 0 ? 100 : 155)
+        XCTAssertTrue((3..<DeviceFeedDefaults.openingPosts).contains(first.count))
+        XCTAssertEqual(first, Array(queue.prefix(first.count)))
+        phone.look()
+        await wait(60, for: "the others are read behind it") { model.posts.count > first.count }
+        XCTAssertEqual(Array(model.posts.map(\.id).prefix(first.count)), first)
+        PhoneState.tell()
+        try await phone.end()
+    }
+
     /// The same work with the screen on for twice as long would save nothing.
     func testAPhoneThatSavesPowerUsesEveryLaneWhileSomebodyWaits() async throws {
         let phone = try await phone(with: 60)
@@ -134,6 +188,52 @@ final class PhoneStateTests: XCTestCase {
         XCTAssertEqual(model.scoringWidth, 1)
         PhoneState.tell(["REPLAY_HEAT": "fair", "REPLAY_LOW_POWER": "0"])
         XCTAssertEqual(model.scoringWidth, DeviceFeedDefaults.visionScoringWidthSettled)
+        try await phone.end()
+    }
+
+    // MARK: The end of what is ready
+
+    /// "New posts appear here by themselves", and a phone that locks itself ends the work.
+    func testThePhoneStaysAwakeBehindTheLastPostWhileItLooks() async throws {
+        let phone = try await phone(with: 700)
+        PhoneState.tell(["REPLAY_PACE": "40", "REPLAY_HEAT": "nominal,7:critical"])
+        await phone.open()
+        let model = phone.model
+        await wait(60, for: "a feed") { phone.look(); return model.phase == .ready }
+        XCTAssertTrue(model.isIndexing)
+        XCTAssertFalse(model.needsScreen, "somebody reads")
+        phone.swipe(by: 1_000)
+        XCTAssertTrue(phone.isAtTheEnd)
+        XCTAssertTrue(model.needsScreen)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: LoadingMorePageView().environment(model)
+        )
+        window.isHidden = false
+        defer { window.isHidden = true }
+        let screen = UIApplication.shared
+        await wait(5, for: "the page holds the screen") { screen.isIdleTimerDisabled }
+        model.setSceneActive(false)
+        XCTAssertFalse(model.needsScreen, "nobody is there")
+        await wait(5, for: "and lets go of it") { !screen.isIdleTimerDisabled }
+        model.setSceneActive(true)
+        await wait(5, for: "and takes it again") { screen.isIdleTimerDisabled }
+
+        // Another page, and the page goes.
+        phone.swipe(by: -1)
+        XCTAssertFalse(model.needsScreen)
+        phone.swipe(by: 1_000)
+        XCTAssertTrue(model.needsScreen)
+        window.rootViewController = UIViewController()
+        await wait(5, for: "without the page nothing holds it") { !screen.isIdleTimerDisabled }
+
+        PhoneState.tell()
+        let isResting = await phone.rest(within: 60)
+        XCTAssertTrue(isResting)
+        phone.swipe(by: 1_000)
+        XCTAssertFalse(model.needsScreen, "everything was looked at")
         try await phone.end()
     }
 

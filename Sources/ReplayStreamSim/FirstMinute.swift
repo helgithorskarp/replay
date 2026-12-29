@@ -88,6 +88,8 @@ struct FirstMinute {
         var isRead = false
         /// Arranged once more when reading its opening taught something.
         var isNamed = false
+        /// Nobody waits for more than the first few posts: so many had been read by then.
+        var depth = DeviceFeedDefaults.openingPosts
         /// By a photograph it shows: its other takes and itself, unasked.
         var takes: [String: [String]]
         /// By one that may leave ground around it: takes that may fill the phone.
@@ -194,7 +196,7 @@ struct FirstMinute {
         func first(
             _ takes: [String: [String]], of made: Making
         ) -> [String: [String]] {
-            let shown = Set(made.posts.prefix(smilingPosts).flatMap(\.orderedAssetIDs))
+            let shown = Set(made.posts.prefix(min(smilingPosts, made.depth)).flatMap(\.orderedAssetIDs))
             return takes.filter { shown.contains($0.key) }
         }
         func gladness(of id: String) -> Double {
@@ -306,7 +308,7 @@ struct FirstMinute {
                 }
             }
 
-            if let made = making, made.ready <= now {
+            if var made = making, made.ready <= now {
                 if !isOpen {
                     let opening = made.posts.prefix(DeviceFeedDefaults.openingPosts)
                     if !made.isRead {
@@ -335,11 +337,19 @@ struct FirstMinute {
                         outcome.finishing = now
                         line = []
                     }
+                    let inHand = cleared(made.posts)
+                    if isFinishing, now >= door.atTheLatest,
+                       (OpeningDoor.postsToBeginWith..<made.depth).contains(inHand) {
+                        made.depth = inHand
+                        making?.depth = inHand
+                        wordsAsked.subtract(toRead)
+                        toRead = []
+                    }
                     let isAsked = first(made.takes, of: made).values.joined()
                         .allSatisfy(smiled.contains)
                         && first(made.fuller, of: made).values.joined()
                         .allSatisfy(measured.contains)
-                    let isRead = cleared(made.posts) >= opening.count && isAsked
+                    let isRead = inHand >= min(opening.count, made.depth) && isAsked
                     let isHappier = isRead
                         && (first(made.takes, of: made).contains { shown, others in
                             guard let mine = known[shown]?.expression else { return false }
@@ -366,7 +376,7 @@ struct FirstMinute {
                             making?.posts = posts
                             making?.takes = [:]
                             making?.fuller = [:]
-                            read(posts.prefix(DeviceFeedDefaults.openingPosts))
+                            read(posts.prefix(made.depth))
                         }
                     } else if isRead {
                         // Not the copy from before it was read: that one does not know
