@@ -711,6 +711,66 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.emptyFeed, .inICloud(most: false))
     }
 
+    /// After a few posts somebody asks what became of the rest. After many nobody does.
+    @MainActor
+    func testTheLastPageOfAShortFeedSaysWhatStaysOut() {
+        let few = finishedModel(posts: 2)
+        few.photoAuthorization = .authorized
+        XCTAssertEqual(
+            few.whatIsBehindTheFeed,
+            "2 posts from 8 photos.\nScreenshots, saved pictures and near repeats stay out. "
+                + "Your feed grows with your photos."
+        )
+        few.photoAuthorization = .limited
+        XCTAssertEqual(
+            few.whatIsBehindTheFeed,
+            "2 posts from 8 photos you picked.\nScreenshots, saved pictures and near repeats "
+                + "stay out. Add more photos and Manstu will look for more posts."
+        )
+        let many = finishedModel(posts: 8)
+        many.photoAuthorization = .authorized
+        XCTAssertEqual(
+            many.whatIsBehindTheFeed,
+            "8 posts from 32 photos.\nManstu looks through new ones on its own."
+        )
+        many.photoAuthorization = .limited
+        XCTAssertEqual(
+            many.whatIsBehindTheFeed, "Add more photos and Manstu will look for more posts."
+        )
+    }
+
+    /// iOS starts the app at night and keeps it. In the morning its feed is not drawn
+    /// before the new visit has begun.
+    @MainActor
+    func testTheFirstPageOfTheMorningIsTheOneOfTheVisit() async {
+        let model = finishedModel(posts: 3)
+        _ = await model.prepareForBackgroundPass()
+        XCTAssertFalse(model.isSceneActive)
+        model.phase = .ready
+        XCTAssertFalse(model.showsTheFeed)
+        await model.openLibrary()
+        XCTAssertTrue(model.showsTheFeed)
+
+        // One that was open before has its order.
+        let open = finishedModel(posts: 3)
+        open.started = true
+        _ = await open.prepareForBackgroundPass()
+        open.phase = .ready
+        XCTAssertTrue(open.showsTheFeed)
+    }
+
+    /// Somebody opens the app while the night is still reading its state.
+    @MainActor
+    func testTheNightDoesNotTakeTheAppFromWhoeverOpenedIt() async {
+        let model = finishedModel(posts: 3)
+        model.setSceneActive(true)
+        _ = await model.prepareForBackgroundPass()
+        XCTAssertTrue(model.isSceneActive)
+        model.setSceneActive(false)
+        _ = await model.prepareForBackgroundPass()
+        XCTAssertFalse(model.isSceneActive)
+    }
+
     /// The index outlives the photographs, in case they come back. What Settings says
     /// is about the ones there are.
     @MainActor

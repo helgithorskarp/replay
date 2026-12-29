@@ -44,6 +44,7 @@ extension AppModel {
 
     /// Everything that happens once access to the library is known.
     func openLibrary() async {
+        defer { waitsForItsVisit = false }
         if !persisted.preferences.onboardingComplete {
             persisted.preferences.onboardingComplete = true
             saveSoon()

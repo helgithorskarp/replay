@@ -75,6 +75,13 @@ final class AppModel {
             if phase == .permissionDenied { playback.transitionMusic(to: nil) }
         }
     }
+    /// A night made the feed in a process that nobody had opened. It is drawn once the
+    /// visit has put it in its order, or the first page and its song would change by
+    /// themselves.
+    var waitsForItsVisit = false
+    var showsTheFeed: Bool {
+        !waitsForItsVisit && (phase == .ready || phase == .emptyLibrary)
+    }
     var photoAuthorization: PHAuthorizationStatus = .notDetermined
     private(set) var isIndexing = false
     /// How much of the first chapter has been looked at, for the wait screen;
@@ -668,6 +675,13 @@ final class AppModel {
         } catch {
             return false
         }
+        // A `BGProcessingTask` runs by definition while the app is not in
+        // front of anybody. Without this the "nothing recomputes while the
+        // user is looking at the feed" guard reads the launch default of
+        // `true` and defers the pass to a next launch that will do the same.
+        // Who opened the app while the state was being read is looking at it.
+        isSceneActive = visitIsOpen
+        if !started { waitsForItsVisit = true }
         if musicLibrary == nil { musicLibrary = try? MusicLibrary.load() }
         // `indexLibrary` gates on this, and in a process the UI never touched
         // nothing has read it — an unset `.notDetermined` would make every
@@ -679,11 +693,6 @@ final class AppModel {
         default:
             return false
         }
-        // A `BGProcessingTask` runs by definition while the app is not in
-        // front of anybody. Without this the "nothing recomputes while the
-        // user is looking at the feed" guard reads the launch default of
-        // `true` and defers the pass to a next launch that will do the same.
-        isSceneActive = false
         // See `BackgroundPassPolicy.admitsWindow`.
         guard BackgroundPassPolicy.admitsWindow(
             firstPassComplete: persisted.checkpoint.lastCompletedAt != nil,

@@ -38,7 +38,7 @@ struct ReplayRootView: View {
             }
             words
                 .transition(.opacity)
-            if isOpening || model.phase == .restoring {
+            if isOpening || model.phase == .restoring || model.waitsForItsVisit {
                 Color.clear
                     .overlay(alignment: .topLeading) { Wordmark() }
                     .ignoresSafeArea()
@@ -102,10 +102,7 @@ struct ReplayRootView: View {
 
     @ViewBuilder
     private var screen: some View {
-        switch model.phase {
-        case .ready, .emptyLibrary: FeedView()
-        default: EmptyView()
-        }
+        if model.showsTheFeed { FeedView() }
     }
 
     @ViewBuilder

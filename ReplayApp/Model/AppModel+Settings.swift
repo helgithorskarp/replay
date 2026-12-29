@@ -63,9 +63,27 @@ extension AppModel {
     /// The last line of the feed. One photograph in ten is worth a word there; fewer
     /// are missed by nobody. On a full phone none of them comes on its own.
     var whatIsStillToCome: String {
-        deferredAssetCount > 0 && !storageIsFull && deferredAssetCount * 10 >= librarySize
+        manyAreStillToCome
             ? "Manstu still has to look through the rest."
             : "Manstu looks through new ones on its own."
+    }
+
+    private var manyAreStillToCome: Bool {
+        deferredAssetCount > 0 && !storageIsFull && deferredAssetCount * 10 >= librarySize
+    }
+
+    /// Under the title of the last page. Who gets there after a few posts wonders what
+    /// became of the other photographs.
+    var whatIsBehindTheFeed: String {
+        let isShort = posts.count < 8
+        let whatStaysOut = "Screenshots, saved pictures and near repeats stay out."
+        guard photoAuthorization == .limited else {
+            return "\(feedSummary).\n" + (isShort && !manyAreStillToCome
+                ? "\(whatStaysOut) Your feed grows with your photos." : whatIsStillToCome)
+        }
+        let more = "Add more photos and Manstu will look for more posts."
+        guard isShort else { return more }
+        return "\(feedSummary)\(firstYear == nil ? " you picked" : "").\n\(whatStaysOut) \(more)"
     }
 
     private func libraryKinds(of assets: [AssetRecord]) -> (photos: Bool, videos: Bool) {

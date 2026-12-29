@@ -42,7 +42,7 @@ struct FinPageView: View {
         guard model.photoAuthorization == .limited else {
             return .init(
                 title: "Your life, so far",
-                detail: "\(model.feedSummary).\n\(model.whatIsStillToCome)",
+                detail: model.whatIsBehindTheFeed,
                 other: backToTop,
                 share: { model.shareTheEarth() }
             )
@@ -51,7 +51,7 @@ struct FinPageView: View {
         guard !model.isLookingAtPhotos else { return .looking(other: backToTop) }
         return .init(
             title: "That’s the last post",
-            detail: "Add more photos and Manstu will look for more posts.",
+            detail: model.whatIsBehindTheFeed,
             action: .init("Add more photos") { model.presentLimitedLibraryPicker() },
             other: backToTop
         )
