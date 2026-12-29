@@ -1822,6 +1822,33 @@ struct FullerFeedTests {
         #expect(left(three) == ["a", "b"])
     }
 
+    /// Whoever tidies up in Photos and keeps the best take still finds it in the feed. Of a
+    /// whole afternoon one picture is not the post it was.
+    @Test(arguments: [40.0, 9_000.0])
+    func theTakeThatWasKeptStillTellsItsMoment(seconds: Double) {
+        let assets = Dictionary(uniqueKeysWithValues: ["kept", "also"].enumerated().map {
+            ($1, AssetRecord(stableID: $1, creationDate: start.addingTimeInterval(Double($0) * seconds)))
+        })
+        for gone in ["kept", "also"] {
+            var post = Self.post("two", ["kept", "also"], at: start).spec
+            post.captionInputs = CaptionInputs(
+                startDate: start, endDate: start.addingTimeInterval(seconds), season: .summer,
+                assetCount: 2
+            )
+            func left(wereDeleted: Bool) -> PostSpec? {
+                post.removing(
+                    [gone], assets: assets, deviceTimeZone: .gmt, configuration: .default,
+                    wereDeleted: wereDeleted
+                )
+            }
+            #expect(left(wereDeleted: true)?.orderedAssetIDs
+                == (seconds < 60 ? ["kept", "also"].filter { $0 != gone } : nil))
+            #expect(left(wereDeleted: true)?.archetype == (seconds < 60 ? .heroShot : nil))
+            // What the app takes out itself says nothing about the one that stays.
+            #expect(left(wereDeleted: false) == nil)
+        }
+    }
+
     /// Two pictures a day are no bag, and neither was shown. And many hearts of one hour
     /// share a post as long as its pages have room.
     @Test func aDayWithHeartsIsNoFloodOfPosts() {

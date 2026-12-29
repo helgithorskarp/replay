@@ -117,7 +117,7 @@ extension AppModel {
             guard !gone.isEmpty, post.id != held else { return post }
             return post.removing(
                 gone, assets: known, deviceTimeZone: .current,
-                configuration: Self.pipelineConfiguration
+                configuration: Self.pipelineConfiguration, wereDeleted: true
             )
         }
         // Still among the promised ones it would keep a place, and the pages the

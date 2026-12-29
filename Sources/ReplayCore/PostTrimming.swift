@@ -6,17 +6,21 @@ extension PostSpec {
     ///
     /// The caption is written again from the photographs that remain, so a
     /// date range never covers a day the post has stopped showing.
+    ///
+    /// - Parameter wereDeleted: by the reader, in Photos. Whoever tidies up there deletes
+    ///   the lesser takes, and the one that is left still tells their moment.
     public func removing(
         _ gone: Set<String>,
         assets: [String: AssetRecord],
         deviceTimeZone: TimeZone,
-        configuration: TuningConfiguration
+        configuration: TuningConfiguration,
+        wereDeleted: Bool = false
     ) -> PostSpec? {
         guard !gone.isDisjoint(with: orderedAssetIDs) else { return self }
         if let madeOf {
             let left = whatIsLeft(
                 of: madeOf, without: gone, assets: assets, deviceTimeZone: deviceTimeZone,
-                configuration: configuration
+                configuration: configuration, wereDeleted: wereDeleted
             )
             // One that got pictures back may still be enough with those.
             if left != nil || madeOf.count > 1 { return left }
@@ -27,6 +31,8 @@ extension PostSpec {
         case .heroShot: minimum = 1
         case .thenAndNow: minimum = 2
         case .montage where !founders.isDisjoint(with: kept):
+            minimum = 1
+        case _ where wereDeleted && isOfOneMoment:
             minimum = 1
         default:
             // A post that was already smaller than this shipped whole, and
@@ -40,7 +46,7 @@ extension PostSpec {
 
         var post = self
         post.orderedAssetIDs = kept
-        if kept.count == 1, !founders.isEmpty { post.archetype = .heroShot }
+        if kept.count == 1 { post.archetype = .heroShot }
         for id in gone {
             post.cropRects.removeValue(forKey: id)
             post.videoTrims.removeValue(forKey: id)
@@ -145,6 +151,12 @@ extension PostSpec {
         return post
     }
 
+    /// All of it was taken in the few minutes of one sitting.
+    private var isOfOneMoment: Bool {
+        guard let inputs = captionInputs else { return false }
+        return inputs.endDate.timeIntervalSince(inputs.startDate) <= PostCandidateGenerator.sittingChainGap
+    }
+
     /// The pictures this post can stand on alone: none, unless it began as one good
     /// picture and was given others of its minute. The name it was made under says so.
     ///
@@ -180,13 +192,14 @@ extension PostSpec {
     /// have stayed alone, and what is left of the others stays with that one.
     private func whatIsLeft(
         of parts: [PostSpec], without gone: Set<String>, assets: [String: AssetRecord],
-        deviceTimeZone: TimeZone, configuration: TuningConfiguration
+        deviceTimeZone: TimeZone, configuration: TuningConfiguration, wereDeleted: Bool
     ) -> PostSpec? {
         let kept = Set(orderedAssetIDs).subtracting(gone)
         func alone(_ part: PostSpec) -> PostSpec? {
             part.removing(
                 Set(part.orderedAssetIDs).subtracting(kept), assets: assets,
-                deviceTimeZone: deviceTimeZone, configuration: configuration
+                deviceTimeZone: deviceTimeZone, configuration: configuration,
+                wereDeleted: wereDeleted
             )
         }
         guard let rest = keepingOnly(kept.contains),
