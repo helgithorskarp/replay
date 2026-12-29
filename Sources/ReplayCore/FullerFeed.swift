@@ -43,6 +43,8 @@ extension FeedRanker {
     private static let shortFeed = 40
     /// One post in this many is about the animal of the house.
     private static let postsPerPet = 15
+    /// One post in this many may be an occasion that somebody only filmed.
+    private static let postsPerFilm = 8
     /// Shorter than this a clip is a thumb on the wrong button.
     private static let shortestClip: TimeInterval = 2.5
     /// So many photographs before and behind one that was sent are asked for another take
@@ -105,6 +107,10 @@ extension FeedRanker {
         /// Most clips a post may show say where or with what they were filmed, so one
         /// that says neither came from somewhere else.
         let clipsAreWitnessed: Bool
+        /// Every clip, by date.
+        let clips: [AssetRecord]
+        /// The clips that do say so.
+        let witnessedClips: [AssetRecord]
         /// Clips of a show, a game or a party.
         private(set) var isOn: Set<String> = []
         /// Those, and clips that cannot be anything saved or filmed off a screen.
@@ -172,6 +178,9 @@ extension FeedRanker {
             self.moments = context.assets.filter {
                 context.offered.contains($0.stableID) && context.signals[$0.stableID] != nil
             }.map { ($0.creationDate, $0.stableID) }.sorted { $0.date < $1.date }
+            self.clips = context.assets.filter { $0.mediaType == .video }
+                .sorted { $0.creationDate < $1.creationDate }
+            self.witnessedClips = context.assets.filter { $0.mediaType == .video && $0.provenance.isWitnessed }
             self.clipsAreWitnessed = clips.count(where: \.provenance.isWitnessed) * 2
                 > clips.count
             for clip in clips {
@@ -522,6 +531,93 @@ extension FeedRanker {
             return look <= (time <= sitting / 6 ? 1 : time <= oneThing ? 0.85 : 0.72)
         }
 
+        /// Whether a clip says something new about what a photograph shows. It moves, and
+        /// that is why somebody took it. Only the very same shot is a repeat.
+        func isNews(_ id: String, beside other: String) -> Bool {
+            desk.isClip(id) && !desk.isClip(other) && distance(id, other) >= SameShot.retakeDistance
+        }
+
+        /// A clip that is a post although no photograph of its occasion is one. It has to
+        /// be their own: what others sent or an app saved tells nobody's day. And it has
+        /// the page to itself, so as much is asked of it as of a photograph.
+        func carriesAFilmPost(_ id: String) -> Bool {
+            desk.isClip(id) && !hasArrived(id) && !isFromElsewhere(id)
+                && desk.appeal(id) >= plain && merit(id) >= least && junk(id) <= 0.25
+                && desk.signals[id]?.aestheticScore ?? 0 >= 0.3
+                && hasSomethingGoingOn(id) && wasFilmedHere(id)
+        }
+
+        /// Out of doors, a party, a game, a small child or an animal, or it has a heart.
+        /// Somebody in a room is none of that, and such a clip has to be as good as three in
+        /// four of the feed's photographs. A teenager is a child to Vision as well, but not
+        /// as surely. Read off the films of the test libraries: a tenth lower or higher moves
+        /// one of them at most.
+        private func hasSomethingGoingOn(_ id: String) -> Bool {
+            isLoved(id) || isOn.contains(id) || merit(id) >= strong || desk.signals[id]?.sceneLabels.contains {
+                switch $0.label.lowercased() {
+                case "outdoor", "baby", "animal", "recreation": $0.confidence >= 0.5
+                case "child": $0.confidence >= 0.7
+                default: false
+                }
+            } ?? false
+        }
+
+        /// Its place or its camera says so. For one that nobody has read yet its size does,
+        /// when it is that of clips which say so and larger than what apps save.
+        func wasFilmedHere(_ id: String) -> Bool {
+            guard let asset = desk.assetsByID[id] else { return false }
+            if asset.provenance.isWitnessed { return true }
+            guard !asset.provenance.headerProvenAbsent,
+                  min(asset.pixelWidth, asset.pixelHeight) >= Self.largerThanAppsSave
+            else { return false }
+            let alike = witnessedClips.count { CaptureShapes.isSameFormat($0, asset) }
+            return alike > 0
+                && Double(alike) >= CaptureShapes.rareShare * Double(witnessedClips.count)
+        }
+
+        /// Apps save clips of up to 1080 lines, and phones film those as well.
+        private static let largerThanAppsSave = 1440
+
+        /// One film in two files: the later one begins while the earlier is still running,
+        /// and nobody films twice at once. What an app saved has the date of the saving, and
+        /// so has a library that came over in one go.
+        func isOneFilm(_ id: String, _ other: String) -> Bool {
+            guard desk.isClip(id), desk.isClip(other), !RuleSwitches.isDisabled("full.oneFilmOnce"),
+                  let one = desk.assetsByID[id], let two = desk.assetsByID[other]
+            else { return false }
+            let (first, second) = one.creationDate <= two.creationDate ? (one, two) : (two, one)
+            return second.creationDate.timeIntervalSince(first.creationDate) < first.duration
+                && wasFilmedHere(id) && wasFilmedHere(other) && !isDateOfSaving(one, two)
+        }
+
+        /// Whether a third film of another length runs at the moment these two share. A film
+        /// and its cut are two. Of more the clock says when they were saved.
+        private func isDateOfSaving(_ one: AssetRecord, _ two: AssetRecord) -> Bool {
+            func end(_ clip: AssetRecord) -> Date { clip.creationDate.addingTimeInterval(clip.duration) }
+            let from = max(one.creationDate, two.creationDate), until = min(end(one), end(two))
+            guard abs(one.duration - two.duration) >= 0.05 else { return false }
+            func isThird(_ clip: AssetRecord) -> Bool {
+                end(clip) > from && wasFilmedHere(clip.stableID)
+                    && [one, two].allSatisfy { abs($0.duration - clip.duration) >= 0.05 }
+            }
+            let at = clips.partitioningIndex { $0.creationDate >= from }
+            return clips[at...].prefix { $0.creationDate < until }.contains(where: isThird)
+                || clips[..<at].contains(where: isThird)
+        }
+
+        /// What the reader put away is not to come back as a lookalike or as its own cut.
+        func isLikeOne(of hidden: Set<String>, _ id: String) -> Bool {
+            hidden.contains { isSecondLook(id, at: $0) || isOneFilm(id, $0) }
+        }
+
+        /// Two clips of one minute that are as long as each other are one film as well.
+        private func areAsLong(_ id: String, _ other: String) -> Bool {
+            guard desk.isClip(id), desk.isClip(other), !RuleSwitches.isDisabled("full.oneFilmOnce"),
+                  let one = desk.assetsByID[id], let two = desk.assetsByID[other]
+            else { return false }
+            return abs(one.duration - two.duration) < 0.05
+        }
+
         /// The last look took this out, or another take of it. Whoever marked it wants to see it.
         /// A child at the table looks alike a year later, so what is no more than alike has to be
         /// of these days. The animal of the house looks alike on every one, and its seats ask for
@@ -574,15 +670,18 @@ extension FeedRanker {
         /// same occasion that other posts show.
         func choose(
             from pool: [String], joining start: [String], beside others: [String],
-            shown: Set<String>, asFilm: Bool = false
+            shown: Set<String>, asFilm: Bool = false, whatMoves: Bool = false
         ) -> [String] {
             var post = start
             func fits(_ id: String) -> Bool {
                 (desk.isClip(id) || hasArrived(id) || sitting(of: id, among: post) <= ofOneThing)
                     && alreadyTold(id, in: post) < ofOneThing
-                    && !(post + others).contains { isSecondLook(id, at: $0, inFilm: asFilm) }
+                    && !(post + others).contains {
+                        isSecondLook(id, at: $0, inFilm: asFilm) && !(whatMoves && isNews(id, beside: $0))
+                    }
                     && !post.contains { SameShot.isSame(id, $0, in: context.sameShot) }
                     && !shown.contains { SameShot.isSame(id, $0, in: context.sameShot) }
+                    && !post.contains { isOneFilm(id, $0) }
             }
             let best = pool.sorted(by: isBetter)
             for id in best.filter({ !desk.isClip($0) }) + best.filter(desk.isClip)
@@ -613,14 +712,16 @@ extension FeedRanker {
                     && !isFromElsewhere(id) && isWelcome(id)
                     && desk.assetsByID[id].map(isFit) == true
                     && (desk.signals[id]?.expression?.shut ?? 0) == 0
-                    && !hidden.contains { isSecondLook(id, at: $0) } && !isARepeat(id, beside: own)
+                    && !isLikeOne(of: hidden, id) && !isARepeat(id, beside: own)
             }
             minute.sort(by: isBetter)
             let elsewhere = shown.subtracting(own)
             // Another post may have the best of the minute. Its second best is no company.
             while post.count < ofOneThing,
                   let next = minute.first(where: { id in
-                      post.allSatisfy { isAnotherTake(id, of: $0) }
+                      post.allSatisfy {
+                          isAnotherTake(id, of: $0) && !isOneFilm(id, $0) && !areAsLong(id, $0)
+                      }
                   }),
                   !elsewhere.contains(where: {
                       SameShot.isSame(next, $0, in: context.sameShot)
@@ -817,7 +918,7 @@ extension FeedRanker {
             let isWelcome = left.isWelcome(id)
             guard isWelcome || told[event] == nil && !desk.isClip(id),
                   left.isFit(asset, beside: visible[event] ?? []),
-                  !hidden.contains(where: { left.isSecondLook(id, at: $0) }), !left.isARepeat(id)
+                  !left.isLikeOne(of: hidden, id), !left.isARepeat(id)
             else { continue }
             if left.wild.contains(id) { wild[event, default: []].append(id) }
             switch (isWelcome, left.isCompanion(id)) {
@@ -1017,7 +1118,7 @@ extension FeedRanker {
         /// was taken in the middle of, as long as that one has room. What a new post left
         /// over it left for a reason, and no other post is about it, unless both are about
         /// one show.
-        func takeIn(_ isWanted: (String) -> Bool, ofAShow: Bool = false) {
+        func takeIn(_ isWanted: (String) -> Bool, ofAShow: Bool = false, whatMoves: Bool = false) {
             var joining: [Int: [String]] = [:]
             for (event, pool) in pools {
                 let homes = (hosts[event] ?? []).filter {
@@ -1052,7 +1153,8 @@ extension FeedRanker {
                 let events = Set(own.compactMap { context.eventOfAsset[$0] })
                 var more = left.choose(
                     from: pool, joining: own,
-                    beside: events.flatMap { pictures(of: $0, except: own) }, shown: shown
+                    beside: events.flatMap { pictures(of: $0, except: own) }, shown: shown,
+                    whatMoves: whatMoves
                 )
                 let before = room(prepared[index].spec)
                 while !more.isEmpty,
@@ -1227,6 +1329,55 @@ extension FeedRanker {
             (pools, reach) = (everyPool, everyReach)
         }
 
+        // From here on everything has its pictures and its place, so what comes in now
+        // moves nothing and takes nobody's seat. What was told as often as one occasion
+        // may be shows enough of itself.
+        if !RuleSwitches.isDisabled("full.filmIsNoRepeat") {
+            takeIn({ id in
+                desk.isClip(id) && left.wasFilmedHere(id)
+                    && (left.isWorthWatching.contains(id) || left.merit(id) >= left.fair)
+                    && context.eventOfAsset[id].flatMap { tellings[$0] } ?? 0 < tellingsOfAnOccasion
+            }, whatMoves: true)
+        }
+        /// How many more posts may open on a clip because nobody told their occasion.
+        func filmSeats() -> Int {
+            let feed = context.postsCounted + selected.map { prepared[$0].spec }
+            let films = feed.count {
+                $0.provenance.clusterID.contains(toldLast)
+                    && $0.orderedAssetIDs.first.map(desk.isClip) == true
+            }
+            return max(shortFeed - feed.count, feed.count / postsPerFilm - films)
+        }
+        /// An occasion somebody only filmed is a post about its best clip, with a count of
+        /// its own beside the single photographs.
+        func tellWhatWasOnlyFilmed() -> [Int] {
+            guard isComplete, !RuleSwitches.isDisabled("full.filmAlone") else { return [] }
+            var seats = filmSeats()
+            let before = new.count
+            let clips = pools.flatMap { event, pool in
+                told[event] != nil ? [] : pool.filter(left.carriesAFilmPost).map { (event: event, id: $0) }
+            }.sorted { left.isBetter($0.id, $1.id) }
+            for (event, id) in clips
+            where seats > 0 && told[event] == nil
+                && !left.isKnown(id, among: shown) {
+                let count = new.count
+                tell(event, [id])
+                seats -= new.count - count
+            }
+            let born = new[before...].map(\.index)
+            for index in born {
+                let more = company(for: prepared[index].spec)
+                if !more.isEmpty { grow(index, by: more) }
+            }
+            return born
+        }
+        let films = tellWhatWasOnlyFilmed()
+        weave(
+            films, into: &selected,
+            prepared: prepared, assetsByID: assetsByID, context: context,
+            isAboutCompanion: left.isAboutCompanion
+        )
+        outcome.told += films
         return outcome
     }
 

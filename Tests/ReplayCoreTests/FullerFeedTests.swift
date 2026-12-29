@@ -479,8 +479,12 @@ struct FullerFeedTests {
             id: "clip", day: 0, minute: 0.7, axis: 0, turned: off(0.6), clip: true, seen: 4
         )
         #expect(after(clip) == ["a", "clip", "c"])
-        #expect(feed([told + [Frame(id: "d", day: 0, minute: 90, axis: 8)]] + others, leaving: [clip])[0]
-            == ["a", "c", "d"])
+        // A story takes in what moves too, but not the very same shot.
+        let story = [told + [Frame(id: "d", day: 0, minute: 90, axis: 8)]] + others
+        #expect(feed(story, leaving: [clip])[0] == ["a", "clip", "c", "d"])
+        var same = clip
+        same.turned = off(0.5)
+        #expect(feed(story, leaving: [same])[0] == ["a", "c", "d"])
     }
 
     @Test func whatTheReaderDecidedHoldsForCompanyToo() {
@@ -907,8 +911,8 @@ struct FullerFeedTests {
         ]
         #expect(feed([told] + others, leaving: plain).count == 21)
         let film = [
-            Frame(id: "x", day: 100, axis: 40, worth: 0.6, junk: 0.1, clip: true),
-            Frame(id: "y", day: 100, minute: 30, axis: 44, worth: 0.6, junk: 0.1, clip: true),
+            Frame(id: "x", day: 100, axis: 40, worth: 0.45, junk: 0.1, clip: true),
+            Frame(id: "y", day: 100, minute: 30, axis: 44, worth: 0.45, junk: 0.1, clip: true),
         ]
         #expect(feed([told] + others, leaving: film).count == 21)
     }
