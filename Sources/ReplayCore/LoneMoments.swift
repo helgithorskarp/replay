@@ -76,7 +76,8 @@ extension FeedRanker {
         var pairs: [(gap: TimeInterval, lone: Int, host: Int)] = []
         for lone in open where isAlone(lone) {
             let id = prepared[lone].spec.orderedAssetIDs[0]
-            for host in open where host != lone && (!isAlone(host) || lone < host) {
+            for host in open where host != lone && (!isAlone(host) || lone < host)
+                && context.phone(of: prepared[lone].spec) == context.phone(of: prepared[host].spec) {
                 if let gap = gap(id, host) { pairs.append((gap, lone, host)) }
             }
         }

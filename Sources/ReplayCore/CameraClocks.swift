@@ -29,6 +29,7 @@ enum CameraClocks {
     static func corrected(
         _ assets: [AssetRecord], signals: [String: VisionSignals]
     ) -> [AssetRecord] {
+        let assets = ReplayGeography.withoutNowhere(assets)
         guard !RuleSwitches.isDisabled("shot.twoCameraClocks") else { return assets }
         let shifts = shifts(for: assets, signals: signals)
         guard !shifts.isEmpty else { return assets }

@@ -122,6 +122,7 @@ extension FeedRanker {
                           && !usual.contains(here.placeName),
                   // The clock of an old print tells when it was scanned.
                   context.prints.contains(id) == context.isOfPrints(prepared[host].spec),
+                  context.phone(of: guest) == context.phone(of: prepared[host].spec),
                   its.contains(where: { belong(id, $0) }),
                   !its.contains(where: { SameShot.isSame(id, $0, in: context.sameShot) })
             else { return nil }

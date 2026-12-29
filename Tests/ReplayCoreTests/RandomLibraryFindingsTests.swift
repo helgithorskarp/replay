@@ -11,7 +11,7 @@ struct RandomLibraryFindingsTests {
     /// clusters of one name ended the app.
     @Test func twoTripsOverTheSameDaysAreTwoTrips() {
         let start = Date(timeIntervalSince1970: 1_717_200_000)
-        let home = Coordinate(latitude: 0, longitude: 0)
+        let home = Coordinate(latitude: 0, longitude: 1)
         func event(_ name: String, _ hour: Double, _ day: String, _ at: Coordinate) -> CaptureEvent {
             CaptureEvent(
                 id: name, assetIDs: ["\(name)-1", "\(name)-2"],

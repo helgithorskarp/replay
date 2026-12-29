@@ -230,37 +230,41 @@ public struct EventTripLens: ReplayLens {
             }
         }
 
-        var run: [CaptureEvent] = []
-        for (index, event) in ordered.enumerated() {
-            if isRemote(event) {
-                if let previous = run.last,
-                   event.startDate.timeIntervalSince(previous.endDate) > maximumGap {
+        // Each phone has its own way through the days, and what may be of either has none.
+        for phone in ["", SessionClusterer.otherPhoneMark] {
+            let ordered = ordered.filter { SessionClusterer.mark(of: $0.id) == phone }
+            var run: [CaptureEvent] = []
+            for (index, event) in ordered.enumerated() {
+                if isRemote(event) {
+                    if let previous = run.last,
+                       event.startDate.timeIntervalSince(previous.endDate) > maximumGap {
+                        flush(run)
+                        run.removeAll(keepingCapacity: true)
+                    }
+                    run.append(event)
+                    continue
+                }
+                // Tolerate one tiny located home-import event bridging two away
+                // events; anything larger ends the trip.
+                let next = index + 1 < ordered.count ? ordered[index + 1] : nil
+                let bridges: Bool
+                if event.assetCount == 1,
+                   distanceFromHome(event) != nil,
+                   let previous = run.last,
+                   let next,
+                   isRemote(next),
+                   next.startDate.timeIntervalSince(previous.endDate) <= maximumGap {
+                    bridges = true
+                } else {
+                    bridges = false
+                }
+                if !bridges {
                     flush(run)
                     run.removeAll(keepingCapacity: true)
                 }
-                run.append(event)
-                continue
             }
-            // Tolerate one tiny located home-import event bridging two away
-            // events; anything larger ends the trip.
-            let next = index + 1 < ordered.count ? ordered[index + 1] : nil
-            let bridges: Bool
-            if event.assetCount == 1,
-               distanceFromHome(event) != nil,
-               let previous = run.last,
-               let next,
-               isRemote(next),
-               next.startDate.timeIntervalSince(previous.endDate) <= maximumGap {
-                bridges = true
-            } else {
-                bridges = false
-            }
-            if !bridges {
-                flush(run)
-                run.removeAll(keepingCapacity: true)
-            }
+            flush(run)
         }
-        flush(run)
         return results
     }
 }

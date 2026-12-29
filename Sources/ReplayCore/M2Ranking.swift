@@ -251,6 +251,12 @@ public struct RankingContext: Sendable {
         )
     }
 
+    /// Which of two phones in two towns took it: the mark of its sittings.
+    func phone(of post: PostSpec) -> String {
+        let phones = Set((post.provenance.eventIDs ?? []).map(SessionClusterer.mark))
+        return phones.count == 1 ? phones.first ?? "" : ""
+    }
+
     func isOfPrints(_ post: PostSpec) -> Bool {
         post.orderedAssetIDs.first.map(prints.contains) ?? false
     }
@@ -3906,12 +3912,12 @@ public enum FeedRanker {
                 parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
             ) + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
         }
+        /// Two phones in two towns have a day each.
         func days(_ position: Int) -> Set<String> {
-            Set(
-                prepared[selected[position]].spec.orderedAssetIDs
-                    .compactMap { assetsByID[$0] }
-                    .map(dayKey)
-            )
+            let spec = prepared[selected[position]].spec
+            return Set(spec.orderedAssetIDs.compactMap { assetsByID[$0] }.map {
+                dayKey($0) + context.phone(of: spec)
+            })
         }
         func anchor(_ position: Int) -> Date {
             prepared[selected[position]].spec.orderedAssetIDs

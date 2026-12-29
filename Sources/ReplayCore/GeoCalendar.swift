@@ -86,6 +86,29 @@ public enum ReplayGeography {
             && coordinate.longitude.isFinite
             && (-90...90).contains(coordinate.latitude)
             && (-180...180).contains(coordinate.longitude)
+            && !isNowhere(coordinate)
+    }
+
+    /// Two zeros are what cameras and apps write that do not know where they are. The place
+    /// itself is open sea.
+    static func isNowhere(_ coordinate: Coordinate) -> Bool {
+        coordinate.latitude == 0 && coordinate.longitude == 0
+            && !RuleSwitches.isDisabled("places.zeroIsNone")
+    }
+
+    /// These pictures, and none of them was taken nowhere. The zone it had was the one of
+    /// that sea.
+    static func withoutNowhere(_ assets: [AssetRecord]) -> [AssetRecord] {
+        guard assets.contains(where: { $0.coordinate.map(isNowhere) == true }) else { return assets }
+        return assets.map { asset in
+            guard let coordinate = asset.coordinate, isNowhere(coordinate) else { return asset }
+            var asset = asset
+            asset.coordinate = nil
+            if asset.timeZoneIdentifier == CoreTimeZoneResolver.identifier(for: coordinate) {
+                asset.timeZoneIdentifier = nil
+            }
+            return asset
+        }
     }
 
     private static func degreesToRadians(_ degrees: Double) -> Double {

@@ -50,7 +50,10 @@ public enum EventSegmenter {
             }
         }
 
-        var events: [CaptureEvent] = []
+        let sessions = sessions.contains { $0.isOfTheOtherPhone }
+            ? withTheirOwnKind(sessions, assetsByID: assetsByID, signals: signals, configuration: configuration)
+            : sessions
+        var events: [String: [CaptureEvent]] = [:]
         for session in sessions.sorted(by: {
             $0.startDate == $1.startDate ? $0.id < $1.id : $0.startDate < $1.startDate
         }) {
@@ -63,26 +66,27 @@ public enum EventSegmenter {
                 configuration: configuration,
                 deviceTimeZone: deviceTimeZone
             )
-            for segment in segments {
-                events.append(
-                    makeEvent(
-                        from: segment,
-                        signals: signals,
-                        deviceTimeZone: deviceTimeZone
-                    )
-                )
+            events[session.mark, default: []] += segments.map {
+                makeEvent(from: $0, signals: signals, deviceTimeZone: deviceTimeZone)
             }
         }
-        let ordered = events.sorted {
-            $0.startDate == $1.startDate ? $0.id < $1.id : $0.startDate < $1.startDate
+        // Each phone goes through its day as if the other were not there.
+        let coalesced = ["", SessionClusterer.otherPhoneMark, nobodysMark].flatMap { mark in
+            coalesceOccasions(
+                events[mark, default: []].sorted {
+                    $0.startDate == $1.startDate ? $0.id < $1.id : $0.startDate < $1.startDate
+                },
+                assetsByID: assetsByID,
+                signals: signals,
+                configuration: configuration,
+                deviceTimeZone: deviceTimeZone
+            ).map {
+                var event = $0
+                event.id += mark
+                event.localDayKey += mark
+                return event
+            }
         }
-        let coalesced = coalesceOccasions(
-            ordered,
-            assetsByID: assetsByID,
-            signals: signals,
-            configuration: configuration,
-            deviceTimeZone: deviceTimeZone
-        )
         // Anchor IDs can collide when two short events share a half-hour
         // median bucket; suffix later twins chronologically so identity
         // stays deterministic and unique.
@@ -97,6 +101,70 @@ public enum EventSegmenter {
             renamed.id = "\(event.id)-\(count)"
             return renamed
         }
+    }
+
+    /// Stands behind what may be of either phone, wherever days are told apart.
+    static let nobodysMark = "-somewhere"
+
+    /// These sittings, and what has no place is with the phone whose pictures it looks like.
+    /// The clock put it with the nearest in time, which says little while both take pictures.
+    /// Where it looks like neither it is told by itself, under no town.
+    private static func withTheirOwnKind(
+        _ sessions: [Session],
+        assetsByID: [String: AssetRecord],
+        signals: [String: VisionSignals],
+        configuration: TuningConfiguration
+    ) -> [Session] {
+        func looks(_ session: Session) -> [[Double]] {
+            session.assetIDs.compactMap { assetsByID[$0] }
+                .filter { validCoordinate($0) != nil }
+                .flatMap { collectVector($0, signals: signals) }
+        }
+        func isNear(_ asset: AssetRecord, _ session: Session) -> Bool {
+            let pause = configuration.occasionMergeMaximumGap
+            return asset.creationDate >= session.startDate - pause
+                && asset.creationDate <= session.endDate + pause
+        }
+        var sessions = sessions
+        let before = sessions
+        let others = before.indices.filter { before[$0].isOfTheOtherPhone }
+        var meanwhile: [Int: [Int]] = [:]
+        for at in before.indices where !others.contains(at) {
+            for other in others where before[at].startDate <= before[other].endDate
+                && before[other].startDate <= before[at].endDate {
+                meanwhile[at, default: []].append(other)
+                meanwhile[other, default: []].append(at)
+            }
+        }
+        for (at, session) in before.enumerated() {
+            guard let beside = meanwhile[at] else { continue }
+            let own = looks(session), others = beside.map { ($0, looks(before[$0])) }
+            var nobodys = session
+            nobodys.id += nobodysMark
+            nobodys.assetIDs = []
+            for id in session.assetIDs {
+                guard let asset = assetsByID[id], validCoordinate(asset) == nil,
+                      let look = collectVector(asset, signals: signals).first else { continue }
+                func away(_ looks: [[Double]]) -> Double {
+                    looks.compactMap { ReplayMath.vectorDistance(look, $0) }.min() ?? .infinity
+                }
+                guard let (nearest, distance) = others.map({ ($0.0, away($0.1)) }).min(by: { $0.1 < $1.1 })
+                else { continue }
+                let mine = away(own)
+                if min(mine, distance) > configuration.eventEmbeddingSplitDistance {
+                    // Long after the other phone rested the clock does say whose it is.
+                    guard beside.contains(where: { isNear(asset, before[$0]) }) else { continue }
+                    nobodys.assetIDs.append(id)
+                } else if distance < mine {
+                    sessions[nearest].assetIDs.append(id)
+                } else {
+                    continue
+                }
+                sessions[at].assetIDs.removeAll { $0 == id }
+            }
+            if !nobodys.assetIDs.isEmpty { sessions.append(nobodys) }
+        }
+        return sessions
     }
 
     /// One evening is one occasion. Segmentation cuts aggressively (adaptive gap,
