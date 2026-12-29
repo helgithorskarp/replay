@@ -195,6 +195,9 @@ actor VisionAdapter {
         #endif
     }
 
+    /// No reader has answered for a while, so nobody has looked at what has no words now.
+    var nobodyReads: Bool { get async { await reader.hasGivenUp } }
+
     /// Reads a clip that is about to be shown, and first looks at the whole of it
     /// where only a moment was looked at before. No words when either could not be
     /// done: then nobody knows enough about it to show it. Throws only when it was

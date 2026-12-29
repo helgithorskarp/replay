@@ -9,7 +9,8 @@ import ReplayCore
 /// misread, and it stands in where the careful one gives no answer.
 ///
 /// On some phones a reader neither answers nor fails. One picture waits for it, and
-/// the ones after that do without. Later one of them asks again.
+/// the ones after that do without. Later one of them asks again. When neither answers,
+/// nobody has looked at the picture, so it waits until one of them does.
 actor WordReader {
     typealias Ask = @Sendable (CGImage, TextReader) async throws -> [RecognizedTextLine]
 
@@ -20,6 +21,9 @@ actor WordReader {
         var afterwards = Duration.seconds(8)
         /// How long a silent reader is left alone.
         var again = Duration.seconds(60)
+        /// How long a picture waits for one of them when neither answers. A pass that is
+        /// silent for two minutes counts as hung.
+        var altogether = Duration.seconds(60)
     }
 
     private struct Memory {
@@ -30,6 +34,8 @@ actor WordReader {
         var leftAloneUntil: ContinuousClock.Instant?
         /// Questions it has not come back from.
         var open = 0
+        /// How often it has come back from one.
+        var returns = 0
     }
 
     private enum Answer { case words([RecognizedTextLine]), refusal, silence }
@@ -39,6 +45,11 @@ actor WordReader {
     private var memories: [TextReader: Memory] = [
         .careful: Memory(), .quick: Memory(), .apart: Memory(),
     ]
+
+    /// Both have been silent for longer than a picture waits. Until one of them answers,
+    /// a picture without words is one that nobody has looked at.
+    private(set) var hasGivenUp = false
+    private var givingUp: Task<Void, Never>?
 
     init(
         patience: Patience = Patience(),
@@ -53,12 +64,36 @@ actor WordReader {
         let careful = await words(in: image, from: .careful)
         let quick = await words(in: image, from: careful == nil ? .apart : .quick)
         guard !Task.isCancelled else { return nil }
+        if careful == nil, quick == nil, await oneMayAnswerSoon() {
+            return await words(in: image)
+        }
         if let quick, PersonalDocument.isWritten(in: quick) {
             return (careful ?? []) + quick
         }
         return careful ?? quick?.filter {
             $0.confidence >= RecognizedTextReadings.minimumConfidence
         }
+    }
+
+    private var bothAreSilent: Bool {
+        [.careful, .apart].allSatisfy { memories[$0]?.leftAloneUntil != nil }
+    }
+
+    /// False when it was no silence, or has been one for too long.
+    private func oneMayAnswerSoon() async -> Bool {
+        guard bothAreSilent, !hasGivenUp else { return false }
+        if givingUp == nil {
+            givingUp = Task {
+                try? await RunningTime.pass(patience.altogether)
+                guard !Task.isCancelled else { return }
+                hasGivenUp = true
+                for reader in [TextReader.careful, .apart] {
+                    memories[reader]?.leftAloneUntil = .now + patience.again
+                }
+            }
+        }
+        try? await Task.sleep(for: .milliseconds(50))
+        return true
     }
 
     private func words(
@@ -76,14 +111,24 @@ actor WordReader {
         switch answer {
         case .words(let lines):
             memories[reader]?.hasAnswered = true
-            memories[reader]?.leftAloneUntil = nil
+            isBack(reader)
             return lines
         case .silence:
             memories[reader]?.leftAloneUntil = .now + patience.again
             return nil
-        case .refusal, nil:
+        case .refusal:
+            isBack(reader)
+            return nil
+        case nil:
             return nil
         }
+    }
+
+    private func isBack(_ reader: TextReader) {
+        memories[reader]?.leftAloneUntil = nil
+        givingUp?.cancel()
+        givingUp = nil
+        hasGivenUp = false
     }
 
     /// How long this picture waits for the reader, or nil when it does not ask.
@@ -91,14 +136,18 @@ actor WordReader {
         guard var memory = memories[reader] else { return nil }
         let now = ContinuousClock.now
         if let until = memory.leftAloneUntil {
-            guard now >= until, memory.open < 2 else { return nil }
+            // Where the careful one is silent too, the others wait for this one, and one
+            // after another asks it.
+            let isWaitedFor = reader == .apart && bothAreSilent && !hasGivenUp
+                && !memory.isAwaited
+            guard now >= until || isWaitedFor, memory.open < 2 else { return nil }
             // This picture finds out. The others go on without.
             memory.leftAloneUntil = now + patience.again
-            memory.firstAsked = now
+            if now >= until { memory.firstAsked = now }
         }
         let asked = memory.firstAsked ?? now
         memory.firstAsked = asked
-        memory.isAwaited = !memory.hasAnswered
+        memory.isAwaited = !memory.hasAnswered || memory.leftAloneUntil != nil
         memories[reader] = memory
         return memory.hasAnswered
             ? patience.afterwards
@@ -117,12 +166,13 @@ actor WordReader {
             let answer: Answer
             do { answer = .words(try await ask(image, reader)) } catch { answer = .refusal }
             memories[reader]?.open -= 1
+            memories[reader]?.returns += 1
             first.yield(answer)
         }
-        // In steps: iOS can stop the app in between, and that is not the reader's
-        // silence.
+        // It takes one picture after another. While it comes back from those before this
+        // one it is not silent, and this one's time begins when its turn has come.
         let clock = Task {
-            for _ in 0..<10 { try? await Task.sleep(for: limit / 10) }
+            try? await RunningTime.pass(limit) { await self.memories[reader]?.returns ?? 0 }
             first.yield(.silence)
         }
         defer {

@@ -1,6 +1,28 @@
 import Foundation
 import os
 
+/// Time that passes while the app is running.
+///
+/// iOS can stop the app for a minute in between, and what was due meanwhile is not late.
+/// No clock of the system leaves that out: `SuspendingClock` stands still only while the
+/// phone itself sleeps. So it is counted in steps, and being stopped costs one of them.
+enum RunningTime {
+    /// - Parameter sign: a number that changes with every sign of life. Then the time
+    ///   begins again.
+    static func pass(
+        _ time: Duration, since sign: @Sendable () async -> Int = { 0 }
+    ) async throws {
+        var last = await sign()
+        var steps = 0
+        while steps < 10 {
+            try await Task.sleep(for: time / 10)
+            let now = await sign()
+            steps = now == last ? steps + 1 : 0
+            last = now
+        }
+    }
+}
+
 /// One question to the photo library, heard to its end.
 ///
 /// PhotoKit may answer several times: with the small picture it has at hand, then
@@ -117,7 +139,7 @@ final class LibraryRequest<Value: Sendable>: Sendable {
 
     private func stop(after limit: Duration) -> Task<Void, Never> {
         Task {
-            guard (try? await Task.sleep(for: limit)) != nil else { return }
+            guard (try? await RunningTime.pass(limit)) != nil else { return }
             stop(gaveUp: true)
         }
     }

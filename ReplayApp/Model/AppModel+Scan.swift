@@ -173,6 +173,7 @@ extension AppModel {
                 return await afterEach(completed)
             }
 
+            if !mayStillFetch(), indexingAllowsNetworkFetch { await waitToBeInFront() }
             while inFlight < lookingWidth, dispatchNext() {}
             while inFlight > 0 {
                 if waitsForTheHeat { await coolDownIfNeeded(until: { line.isClosed }) }
@@ -192,6 +193,7 @@ extension AppModel {
                     group.cancelAll()
                     break
                 }
+                if !mayStillFetch(), indexingAllowsNetworkFetch { await waitToBeInFront() }
                 while inFlight < lookingWidth,
                       buffer.count < 2 * scoringWidth,
                       dispatchNext() {}
@@ -287,7 +289,7 @@ extension AppModel {
             passGen: passGen
         ) { _ in
             behind.looked += 1
-            return nil
+            return behind.isAlone ? .atBoundary : nil
         }
         if stop == nil {
             // Of a clip whose film is in iCloud there is no more to see before it is
@@ -299,7 +301,7 @@ extension AppModel {
                 at: LookLine(glanced), readsHeaders: true, passGen: passGen
             ) { _ in
                 behind.looked += 1
-                return nil
+                return behind.isAlone ? .atBoundary : nil
             }
         }
         if stop == nil {
@@ -317,7 +319,7 @@ extension AppModel {
             ) { count in
                 noteLooked(done: count, of: pending.count)
                 behind.looked += 1
-                return nil
+                return behind.isAlone ? .atBoundary : nil
             }
         }
         behind.isDone = true
@@ -333,6 +335,9 @@ extension AppModel {
         /// How many there were at the last rebuild.
         var lookedAtRebuild = 0
         var isDone = false
+        /// iOS has refused the reading ahead, which ends only that. Nobody would read on
+        /// or lengthen the feed, so the scan ends as well, and both begin again.
+        var isAlone = false
     }
 
     /// Reads the posts ahead of the reader, nearest first, and rebuilds the feed
@@ -378,6 +383,7 @@ extension AppModel {
                ) { continue }
             try? await Task.sleep(for: .milliseconds(150))
         }
+        scan.isAlone = Task.isCancelled
     }
 
     /// Posts ahead of the reader that leave time for other work.
@@ -422,7 +428,11 @@ extension AppModel {
         // A pass that was replaced must not write over its replacement.
         guard passGen == passGeneration else { return }
         await savePersisted()
-        // The same work, from the same place, at a lower priority.
-        if stop == .demoteAfterReveal { retainPendingIndexReason(.initial) }
+        // The same work, from the same place, at a lower priority. Or what was refused
+        // behind another app, when somebody is back already: whoever comes later begins it
+        // again themselves (`ensurePassAlive`).
+        if stop == .demoteAfterReveal || isSceneActive && !Task.isCancelled {
+            retainPendingIndexReason(.initial)
+        }
     }
 }

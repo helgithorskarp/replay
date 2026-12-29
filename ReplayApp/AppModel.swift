@@ -170,6 +170,16 @@ final class AppModel {
     /// Which change of the network or the battery had come when the last pass began, if
     /// that pass could ask iCloud. See `fetchWhatWaits`.
     @ObservationIgnored var askedICloudAtChange: Int?
+    /// Posts of a finished feed as they were before pictures were cut from them that only
+    /// did not come, or that nobody read. See `putBackWhatWasAway`.
+    @ObservationIgnored var wholePosts: [String: PostSpec] = [:]
+    /// For the tests: a test is always on screen.
+    @ObservationIgnored var isInBackground: () -> Bool = {
+        UIApplication.shared.applicationState == .background
+    }
+    /// How long a clip that is only in iCloud may take to come and be read. Less than the
+    /// two minutes of silence after which a pass counts as hung (`ensurePassAlive`).
+    @ObservationIgnored var patienceWithAFilm = Duration.seconds(100)
     /// When the app came back from being away. See `wasJustAsleep`.
     @ObservationIgnored var wokeUpAt: ContinuousClock.Instant?
     /// See `tellHowPicturesCame`.
@@ -996,9 +1006,12 @@ final class AppModel {
             // it, or two dozen files that never open would keep the others waiting.
             var retried = 0
             // One that is on the phone asks nothing of the network, and what went
-            // wrong with it may have been the moment.
+            // wrong with it may have been the moment. So may one that no reader
+            // answered about.
             let onThePhone = retryableFailureIDs.filter {
                 persisted.ioFailureReasons[$0] == Self.failedLookReason
+                    || persisted.ioFailureReasons[$0] == Self.failedReadingReason
+                    && persisted.signals[$0] != nil
             }
             for assetID in retryableFailureIDs.shuffled().prefix(24)
                 + onThePhone.shuffled().prefix(240) {
@@ -1294,13 +1307,39 @@ final class AppModel {
 
     /// The pass of a night, which has to know when it is over. Kept like every other, so
     /// that whoever opens the app meanwhile can call it off.
+    ///
+    /// One that was left half way is still in memory and only stood still. iOS would take
+    /// the night back while it runs, so it ends, and this one goes on from where it was.
     func nightPass() -> Task<Void, Never> {
+        let standing = isIndexing ? abandonPass() : nil
         let pass = Task { [weak self] in
-            guard let self else { return }
+            if let standing {
+                _ = await Self.answer(within: .seconds(Self.passDrainCeilingSeconds)) {
+                    await standing.value
+                }
+            }
+            guard let self, !Task.isCancelled else { return }
             await self.indexLibrary(reason: .background)
         }
-        if !isIndexing, passLaunchInFlight == nil { indexTask = pass }
+        if passLaunchInFlight == nil { indexTask = pass }
         return pass
+    }
+
+    /// Ends the running pass. Cancellation is only a request: it may keep running and
+    /// writing shared state, so the generation is bumped to stop it touching anything. It
+    /// will not clean up after itself, so its claims are released here; a stale one would
+    /// have the gate drop its replacement as a duplicate.
+    ///
+    /// - Returns: what the replacement has to wait for.
+    private func abandonPass() -> Task<Void, Never>? {
+        passGeneration &+= 1
+        let abandoned = indexTask
+        indexTask = nil
+        abandoned?.cancel()
+        isIndexing = false
+        passRunningReason = nil
+        passHasReadTheLibrary = false
+        return abandoned
     }
 
     /// Called on every `.active` transition and every 30 s while an unfinished
@@ -1351,21 +1390,10 @@ final class AppModel {
         } else if let heartbeat = lastPassHeartbeat,
                   ContinuousClock.Instant.now - heartbeat > .seconds(120) {
             // Every long stage calls `notePassHeartbeat`, so two minutes of silence is a
-            // hang. Cancellation is only a request: the old pass may keep running and
-            // writing shared state. So the generation is bumped to stop it touching
-            // anything, its handle is taken, and the replacement is launched only after
-            // `await`ing it, as `startOverFromScratch` does.
-            passGeneration &+= 1
-            let abandoned = indexTask
-            indexTask = nil
-            abandoned?.cancel()
-            // Cleared here so that the ordinary relaunch can take over if the handoff
-            // never returns. The cause-8 check above holds it off until then.
-            isIndexing = false
-            // The abandoned pass will not clean up after itself, so its claim is released
-            // here; a stale one would have the gate drop the replacement as a duplicate.
-            passRunningReason = nil
-            passHasReadTheLibrary = false
+            // hang. The replacement is launched only after `await`ing the old pass, as
+            // `startOverFromScratch` does. If that never returns, the ordinary relaunch can
+            // take over, and the cause-8 check above holds it off until then.
+            let abandoned = abandonPass()
             let abandonedAt = ContinuousClock.now
             passHandoffStartedAt = abandonedAt
             passHandoffTask = Task { [weak self] in
@@ -1535,6 +1563,7 @@ final class AppModel {
         plates.removeAll()
         goneWhileReading.removeAll()
         askedICloudAtChange = nil
+        wholePosts = [:]
         hasStableFirstFeed = false
         visionPassAttemptedAll = false
         calibrationSampleIDs = []

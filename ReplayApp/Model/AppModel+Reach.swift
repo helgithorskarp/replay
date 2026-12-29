@@ -137,7 +137,8 @@ extension AppModel {
     /// - Returns: which.
     @discardableResult
     func takeBackWhatWaited() -> Set<String> {
-        guard mayFetchToRead else { return [] }
+        guard mayFetchToRead,
+              mayTakeBack(over: DeferredFetchGate.shared.lastKnownReading) else { return [] }
         let back = Set(persisted.ioFailureReasons.lazy
             .filter { $0.value == Self.deferredFetchReason && self.waitsToBeRead($0.key) }
             .map(\.key))
@@ -153,9 +154,22 @@ extension AppModel {
             ids.union(persisted.checkpoint.unrankedAssetIDs ?? [])
     }
 
+    /// Behind a finished feed they wait for a phone that can spare it, for the charger or
+    /// for somebody who asks, as Settings says. A feed that is being made, or made anew,
+    /// takes what it can get.
+    private func mayTakeBack(over reading: DeferredFetchGate.Reading) -> Bool {
+        let isFinished = persisted.checkpoint.lastCompletedAt != nil && !savedFeedIsRetired
+            && passRunningReason != .exclusionsChanged
+        return isFinished
+            ? Self.mayFetch(
+                reason: passRunningReason, isOpen: true, isFull: storageIsFull, reading: reading
+            )
+            : reading.hasUnmeteredNetwork
+    }
+
     /// Whether a pass could take some back.
     func someCanBeRead(over network: DeferredFetchGate.Reading) -> Bool {
-        network.hasUnmeteredNetwork && persisted.ioFailureReasons.contains {
+        mayTakeBack(over: network) && persisted.ioFailureReasons.contains {
             $0.value == Self.deferredFetchReason && waitsToBeRead($0.key)
         }
     }

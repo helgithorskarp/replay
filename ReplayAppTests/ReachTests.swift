@@ -1006,6 +1006,7 @@ final class ReachTests: XCTestCase {
     /// as those of new ones do.
     @MainActor
     func testWhatWaitedIsTakenBack() {
+        DeferredFetchGate.shared.pretended = Self.home
         let model = makeModel(["a", "b", "c"], copies: ["a", "b"], cloud: Cloud())
         model.persisted.ioFailureReasons = [
             "a": AppModel.deferredFetchReason, "never-seen": AppModel.deferredFetchReason,
@@ -1076,15 +1077,15 @@ final class ReachTests: XCTestCase {
     @MainActor
     func testWhatIsSaidAboutTheRestIsTrueNow() {
         let model = makeModel((0..<20).map(String.init), copies: [], cloud: Cloud())
-        XCTAssertEqual(model.whatIsStillToCome, "New ones join on their own.")
+        XCTAssertEqual(model.whatIsStillToCome, "Manstu looks through new ones on its own.")
 
         DeferredFetchGate.shared.pretended = Self.underground
         model.persisted.ioFailureReasons["0"] = AppModel.deferredFetchReason
         XCTAssertEqual(
             model.whenTheRestJoins,
-            "1 photo is only in iCloud. It joins your feed by itself when you’re on Wi‑Fi."
+            "1 photo is only in iCloud. Manstu looks through it when you’re on Wi‑Fi."
         )
-        XCTAssertEqual(model.whatIsStillToCome, "New ones join on their own.", "nobody misses one")
+        XCTAssertEqual(model.whatIsStillToCome, "Manstu looks through new ones on its own.", "nobody misses one")
 
         var low = Self.home
         low.isSavingPower = true
@@ -1092,10 +1093,10 @@ final class ReachTests: XCTestCase {
         model.persisted.ioFailureReasons["1"] = AppModel.deferredFetchReason
         XCTAssertEqual(
             model.whenTheRestJoins,
-            "2 photos are only in iCloud. They join your feed on Wi‑Fi while your iPhone charges, or when you ask."
+            "2 photos are only in iCloud. Manstu looks through them on Wi‑Fi while your iPhone charges, or when you ask."
         )
         XCTAssertEqual(
-            model.whatIsStillToCome, "The rest are still in iCloud and join on their own."
+            model.whatIsStillToCome, "Manstu still has to look through the rest."
         )
     }
 
@@ -1104,11 +1105,11 @@ final class ReachTests: XCTestCase {
     func testAFullPhoneIsNotPromisedThatTheRestComesByItself() {
         DeferredFetchGate.shared.pretended = Self.home
         let model = makeWaitingModel()
-        XCTAssertEqual(model.whatIsStillToCome, "The rest are still in iCloud and join on their own.")
+        XCTAssertEqual(model.whatIsStillToCome, "Manstu still has to look through the rest.")
         model.storageIsFull = true
         XCTAssertFalse(fetches(model))
-        XCTAssertEqual(model.whatIsStillToCome, "New ones join on their own.")
-        XCTAssertTrue(model.whenTheRestJoins.hasSuffix("your feed when you ask."), model.whenTheRestJoins)
+        XCTAssertEqual(model.whatIsStillToCome, "Manstu looks through new ones on its own.")
+        XCTAssertTrue(model.whenTheRestJoins.hasSuffix("looks through it when you ask."), model.whenTheRestJoins)
     }
 
     /// The last arrangement reads the whole feed in one go. With all of its pictures in
@@ -1194,11 +1195,13 @@ final class ReachTests: XCTestCase {
         DeferredFetchGate.shared.pretended = low
         let tired = makeWaitingModel()
         XCTAssertFalse(fetches(tired))
-        // Nobody has looked at that one. This one was judged, and only its words are
-        // missing, which is a single picture.
+        // Nobody has looked at that one. This one was judged, and only its words are missing.
         tired.persisted.signals["away"] = VisionSignals(
             assetID: "away", aestheticScore: 0.5, featureVector: [1]
         )
+        XCTAssertFalse(fetches(tired), "Settings says that it waits for the charger")
+        low.hasExternalPower = true
+        DeferredFetchGate.shared.pretended = low
         XCTAssertTrue(fetches(tired))
     }
 
@@ -1220,7 +1223,7 @@ final class ReachTests: XCTestCase {
         }
         XCTAssertEqual(
             model.whenTheRestJoins,
-            "1 photo is only in iCloud. It joins your feed when you ask."
+            "1 photo is only in iCloud. Manstu looks through it when you ask."
         )
         model.passRunningReason = nil
         XCTAssertTrue(model.mayFetchToRead, "what a post is about to be shown with")

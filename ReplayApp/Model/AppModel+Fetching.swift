@@ -38,24 +38,42 @@ extension AppModel {
     }
 
     /// Whether the running pass may go on downloading. Any of it can end in the middle
-    /// of one: Wi-Fi, the charger, the battery, or the reader leaves. What was left then
-    /// waits for the next pass: a permission that came back halfway would count the
-    /// photos skipped meanwhile as broken.
+    /// of one: Wi-Fi, the charger or the battery. What was left then waits for the next
+    /// pass: a permission that came back halfway would count the photos skipped meanwhile
+    /// as broken. Nobody is skipped while the reader looks at another app
+    /// (`waitToBeInFront`).
     func mayStillFetch(
         _ reading: DeferredFetchGate.Reading = DeferredFetchGate.shared.lastKnownReading,
         isOpen: Bool? = nil
     ) -> Bool {
-        if indexingAllowsNetworkFetch, !Self.mayFetch(
-            reason: passRunningReason, isOpen: isOpen ?? self.isOpen,
-            isFull: storageIsFull, reading: reading
-        ) {
+        func may(isOpen: Bool) -> Bool {
+            Self.mayFetch(
+                reason: passRunningReason, isOpen: isOpen, isFull: storageIsFull,
+                reading: reading
+            )
+        }
+        let isOpen = isOpen ?? self.isOpen
+        // Nobody comes back in the night.
+        if indexingAllowsNetworkFetch, !may(isOpen: isOpen || passRunningReason != .background) {
             indexingAllowsNetworkFetch = false
         }
-        return indexingAllowsNetworkFetch
+        return indexingAllowsNetworkFetch && may(isOpen: isOpen)
+    }
+
+    /// A pass that may only download while the app is in front stands still behind another
+    /// one. It would run through the rest of the library without a network, and all of that
+    /// would wait for another pass.
+    func waitToBeInFront() async {
+        while !mayStillFetch(), indexingAllowsNetworkFetch, !Task.isCancelled {
+            // What was on its way when they left is asked for once more after this pass.
+            askedICloudAtChange = nil
+            notePassHeartbeat()
+            try? await Task.sleep(for: .milliseconds(200))
+        }
     }
 
     /// On screen, or under a message that covers it for a moment.
-    var isOpen: Bool { UIApplication.shared.applicationState != .background }
+    var isOpen: Bool { !isInBackground() }
 
     // MARK: By itself
 

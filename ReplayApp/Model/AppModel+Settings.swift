@@ -54,18 +54,18 @@ extension AppModel {
     var whenTheRestJoins: String {
         let isOne = deferredAssetCount == 1
         let when = joinByThemselves
-            ? "by \(isOne ? "itself" : "themselves") when you’re on Wi‑Fi"
+            ? "when you’re on Wi‑Fi"
             : storageIsFull ? "when you ask" : "on Wi‑Fi while your iPhone charges, or when you ask"
         return "\(waitingInICloud) \(isOne ? "is" : "are") only in iCloud. "
-            + "\(isOne ? "It joins" : "They join") your feed \(when)."
+            + "Manstu looks through \(isOne ? "it" : "them") \(when)."
     }
 
     /// The last line of the feed. One photograph in ten is worth a word there; fewer
     /// are missed by nobody. On a full phone none of them comes on its own.
     var whatIsStillToCome: String {
         deferredAssetCount > 0 && !storageIsFull && deferredAssetCount * 10 >= librarySize
-            ? "The rest are still in iCloud and join on their own."
-            : "New ones join on their own."
+            ? "Manstu still has to look through the rest."
+            : "Manstu looks through new ones on its own."
     }
 
     private func libraryKinds(of assets: [AssetRecord]) -> (photos: Bool, videos: Bool) {

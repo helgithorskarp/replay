@@ -94,7 +94,7 @@ extension AppModel {
         let (answers, first) = AsyncStream.makeStream(of: Value?.self)
         let asking = Task { first.yield(await question()) }
         let clock = Task {
-            try? await Task.sleep(for: limit)
+            try? await RunningTime.pass(limit)
             first.yield(nil)
         }
         defer {
@@ -205,6 +205,7 @@ extension AppModel {
             owesTheWalls = false
         }
         await readTheRestOfTheFeed(passGen: passGen)
+        await putBackWhatWasAway(passGen: passGen)
         let pending = await photographsToRead()
         if await passShouldLeave(passGen: passGen, at: "catchUp.feed") { return }
         let startingIDs = Set(persisted.feedState.queue.map(\.id))
@@ -252,6 +253,51 @@ extension AppModel {
         await tellHowPicturesCame()
         await savePersisted()
         await finishOldReadings(passGen: passGen)
+    }
+
+    /// Reads the pictures that were cut from a post only because nobody could get or read
+    /// them, and gives them back to it. A post somebody has seen stays as they saw it.
+    private func putBackWhatWasAway(passGen: Int) async {
+        func unseen() -> Set<String> {
+            let queue = persisted.feedState.queue
+            let readAt = VisitOrder.readDates(
+                queue: queue, tellingHistory: persisted.feedState.tellingHistory,
+                since: persisted.feedState.readThroughAt
+            )
+            return Set(queue.map(\.id).filter { readAt[$0] == nil })
+                .subtracting([onScreenPostID, readerPlace(in: queue)].compactMap(\.self))
+        }
+        let waiting = unseen()
+        wholePosts = wholePosts.filter { waiting.contains($0.key) }
+        var line = persisted.feedState.queue.compactMap { wholePosts[$0.id] }[...]
+        while !line.isEmpty {
+            let some = line.prefix(8)
+            line = line.dropFirst(8)
+            _ = await read(
+                unread(among: some.flatMap(\.orderedAssetIDs).filter {
+                    persisted.ioFailureReasons[$0] == nil
+                }),
+                width: { scoringWidth }, passGen: passGen
+            )
+            guard !Task.isCancelled, passGen == passGeneration else { return }
+            let mayChange = unseen()
+            var queue = persisted.feedState.queue
+            for whole in some where mayChange.contains(whole.id) {
+                guard let at = queue.firstIndex(where: { $0.id == whole.id }) else { continue }
+                let elsewhere = Set(queue.filter { $0.id != whole.id }.flatMap(\.orderedAssetIDs))
+                    .union(persisted.feedState.hiddenAssetIDs)
+                let now = without(whole) {
+                    !isCleared($0, isNew: false) || isGone($0) || elsewhere.contains($0)
+                }
+                guard let now, Set(now.orderedAssetIDs)
+                    .isStrictSuperset(of: queue[at].orderedAssetIDs) else { continue }
+                queue[at] = now
+                if now == whole { wholePosts[whole.id] = nil }
+            }
+            guard queue != persisted.feedState.queue else { continue }
+            setQueue(queue)
+            publishPersistedState()
+        }
     }
 
     /// Camera headers older photographs still lack because their originals were

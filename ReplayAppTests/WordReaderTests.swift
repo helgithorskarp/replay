@@ -1,4 +1,5 @@
 import CoreGraphics
+import os
 import ReplayCore
 import XCTest
 @testable import Replay
@@ -80,6 +81,97 @@ final class WordReaderTests: XCTestCase {
         }
         let asked = await readers.asked
         XCTAssertEqual(asked, 1)
+    }
+
+    /// All of Vision stands still for a while, and then it reads as before. Nobody has looked
+    /// at the pictures that were asked about meanwhile, so none of them is unreadable.
+    func testASilenceOfBothReadersCostsNoPicture() async {
+        let end = ContinuousClock.now + .seconds(2)
+        let reader = WordReader(patience: .init(
+            first: .milliseconds(300), afterwards: .milliseconds(200),
+            again: .seconds(600), altogether: .seconds(60)
+        )) { _, _ in
+            await Task.detached { try? await Task.sleep(until: end) }.value
+            return [RecognizedTextLine(text: "Harbour Street", confidence: 1)]
+        }
+        let picture = picture
+        await withTaskGroup(of: Int.self) { lanes in
+            for _ in 0..<4 {
+                lanes.addTask {
+                    var unread = 0
+                    for _ in 0..<10 where await reader.words(in: picture) == nil { unread += 1 }
+                    return unread
+                }
+            }
+            for await unread in lanes { XCTAssertEqual(unread, 0) }
+        }
+    }
+
+    /// A refusal is an answer, and nobody asks on and on for another.
+    func testAReaderThatRefusesAfterASilenceIsBelieved() async {
+        struct NotNow: Error {}
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        let reader = WordReader(patience: .init(
+            first: .milliseconds(300), afterwards: .milliseconds(200),
+            again: .seconds(600), altogether: .seconds(60)
+        )) { _, reader in
+            let isLate = reader == .careful || asked.withLock { $0 += 1; return $0 == 1 }
+            if isLate { await Task.detached { try? await Task.sleep(for: .seconds(600)) }.value }
+            throw NotNow()
+        }
+        let start = ContinuousClock.now
+        let words = await reader.words(in: picture)
+        XCTAssertNil(words)
+        XCTAssertLessThan(start.duration(to: .now), .seconds(5))
+        XCTAssertEqual(asked.withLock { $0 }, 2)
+    }
+
+    /// Where neither ever answers, nobody waits for each picture.
+    func testNobodyWaitsForGoodWhenNeitherReaderAnswers() async {
+        let reader = WordReader(patience: .init(
+            first: .milliseconds(300), afterwards: .milliseconds(200),
+            again: .seconds(600), altogether: .seconds(1)
+        )) { _, _ in
+            await Task.detached { try? await Task.sleep(for: .seconds(600)) }.value
+            return []
+        }
+        let start = ContinuousClock.now
+        for _ in 0..<100 {
+            let words = await reader.words(in: picture)
+            XCTAssertNil(words)
+        }
+        XCTAssertLessThan(start.duration(to: .now), .seconds(20))
+    }
+
+    /// One picture after another, whoever asks: the last of four waits for the others, and
+    /// that is not the reader's silence.
+    func testAReaderIsSlowOnlyFromWhenItIsAPicturesTurn() async {
+        actor Line {
+            var last: Task<Void, Never>?
+            func stand(for time: Duration) async {
+                let before = last
+                let mine = Task.detached {
+                    await before?.value
+                    try? await Task.sleep(for: time)
+                }
+                last = mine
+                await mine.value
+            }
+        }
+        let line = Line()
+        let reader = WordReader(patience: .init(
+            first: .seconds(20), afterwards: .seconds(2), again: .seconds(600)
+        )) { _, reader in
+            if reader == .careful { await line.stand(for: .milliseconds(800)) }
+            return [RecognizedTextLine(text: "\(reader)", confidence: 1)]
+        }
+        let picture = picture
+        await withTaskGroup(of: String?.self) { group in
+            for _ in 0..<12 {
+                group.addTask { await reader.words(in: picture)?.first?.text }
+            }
+            for await words in group { XCTAssertEqual(words, "careful") }
+        }
     }
 
     /// Whoever asked first may be called off, and then nobody hears its answer.

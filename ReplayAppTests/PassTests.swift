@@ -1,0 +1,492 @@
+#if DEBUG
+import AVFoundation
+import os
+import ReplayCore
+import XCTest
+@testable import Replay
+
+/// A pass that has to wait, is left alone or hears nothing: it loses no photograph by it.
+@MainActor
+final class PassTests: XCTestCase {
+    private struct NotNow: Error {}
+
+    private static let home = DeferredFetchGate.Reading(
+        hasUnmeteredNetwork: true, hasExternalPower: false, hasEnoughBattery: true
+    )
+    private static let underground = DeferredFetchGate.Reading(
+        hasUnmeteredNetwork: false, hasExternalPower: false, hasEnoughBattery: true
+    )
+
+    override func tearDown() async throws {
+        DeferredFetchGate.shared.pretended = nil
+        PretendPhone.removeLibraryFile()
+    }
+
+    // MARK: A phone
+
+    /// Everything is judged. What is in `read` was read and measured as well.
+    private func makeModel(
+        _ records: [AssetRecord], posts: [[String]], read: Set<String> = [],
+        copies: Set<String> = []
+    ) -> AppModel {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        model.vision = VisionAdapter(reader: WordReader { _, _ in [] }, isInBackground: { false })
+        model.picturesToRead = Self.pictures()
+        var state = PersistedReplayState()
+        state.assets = records
+        for id in Set(posts.joined()) {
+            state.signals[id] = VisionSignals(
+                assetID: id, aestheticScore: 0.5, featureVector: [1]
+            )
+            state.checkpoint.scoredAssetIDs.insert(id)
+        }
+        for id in read {
+            state.signals[id]?.textReadLongestSide = 1_024
+            state.signals[id]?.framing = PhotoFraming()
+        }
+        state.checkpoint.copies = copies
+        state.checkpoint.lastCompletedAt = .now
+        state.checkpoint.walls = PipelineRules.walls
+        state.feedState.rulesEpoch = PipelineRules.epoch
+        state.feedState.queue = posts.map(Self.post)
+        model.replacePersistedStateForTesting(state)
+        model.shownUnmeasuredAssetIDs = []
+        addTeardownBlock { @MainActor in
+            model.passGeneration &+= 1
+            model.indexTask?.cancel()
+            model.pendingSaveTask?.cancel()
+            model.passWatchdogTask?.cancel()
+        }
+        return model
+    }
+
+    private static func post(of ids: [String]) -> PostSpec {
+        PostSpec(
+            id: "post-\(ids[0])", archetype: .montage, orderedAssetIDs: ids,
+            cropRects: [:], headline: "Kitchen", subhead: "May 2, 2024",
+            trackID: "track", seed: 1,
+            provenance: PostProvenance(
+                lens: .outing, clusterID: "cluster", candidateID: "candidate"
+            ),
+            cohesionScore: 1
+        )
+    }
+
+    private static func photograph(_ id: String, minute: Int = 0) -> AssetRecord {
+        AssetRecord(
+            stableID: id, creationDate: .now.addingTimeInterval(Double(minute - 600) * 60),
+            mediaType: .photo, pixelWidth: 3_000, pixelHeight: 4_000, hasCameraMetadata: true
+        )
+    }
+
+    /// Everything but `away` is on the phone. That comes over Wi-Fi.
+    private static func pictures(
+        away: Set<String> = [], film: AVAsset? = nil
+    ) -> PicturesToRead {
+        nonisolated(unsafe) let film = film
+        return PicturesToRead(
+            photograph: { id, mayFetch in
+                guard !away.contains(id) || mayFetch else { return nil }
+                return VisionAdapter.blankPicture().map {
+                    .init(image: $0, wasFetched: away.contains(id))
+                }
+            },
+            film: { _, mayFetch in mayFetch ? film : nil },
+            copy: { _, _ in VisionAdapter.blankPicture() }
+        )
+    }
+
+    /// Whether `work` ends by itself within so many seconds.
+    private func ends(
+        within seconds: Double, _ work: @escaping @MainActor () async -> Void
+    ) async -> Bool {
+        let isDone = OSAllocatedUnfairLock(initialState: false)
+        let task = Task { @MainActor in
+            await work()
+            isDone.withLock { $0 = true }
+        }
+        let start = ContinuousClock.now
+        while !isDone.withLock({ $0 }), ContinuousClock.now - start < .seconds(seconds) {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        task.cancel()
+        return isDone.withLock { $0 }
+    }
+
+    // MARK: Refused behind another app
+
+    /// iOS refuses the reading ahead of the reader while the library is looked at beside it.
+    /// Without anybody who reads on, the feed would stay as short as it is until the end.
+    func testAScanEndsWhenTheReadingBesideItWasRefused() async {
+        let clip = AssetRecord(
+            stableID: "clip", creationDate: .now, mediaType: .video, duration: 5
+        )
+        let others = (0..<4_000).map { Self.photograph("other-\($0)", minute: -$0) }
+        let model = makeModel([clip] + others, posts: [["clip"]])
+        model.persisted.checkpoint.lastCompletedAt = nil
+        var reveal = StreamingRevealState()
+        reveal.isOpen = true
+        model.persisted.feedState.streamingReveal = reveal
+        model.vision = VisionAdapter(
+            reader: WordReader { _, _ in throw NotNow() }, isInBackground: { true },
+            refusal: { throw NotNow() }
+        )
+        // A clip, because a photograph always has words in the simulator.
+        model.picturesToRead.film = { _, _ in AVURLAsset(url: URL(filePath: "/nothing.mov")) }
+        let stop = await model.lookAtTheRest(passGen: model.passGeneration)
+        XCTAssertEqual(stop, .atBoundary)
+        XCTAssertFalse(Task.isCancelled)
+        XCTAssertNotNil(model.persisted.signals["clip"], "it is asked again")
+        XCTAssertLessThan(model.persisted.checkpoint.scoredAssetIDs.count, 4_001)
+        XCTAssertGreaterThan(model.persisted.checkpoint.scoredAssetIDs.count, 1, "and that is kept")
+    }
+
+    /// Somebody may be back before the pass has ended, and then nothing else begins it again.
+    func testAPassThatStoppedGoesOnWhenTheAppIsInFront() async {
+        for isInFront in [true, false] {
+            let model = makeModel([], posts: [])
+            model.persisted.checkpoint.lastCompletedAt = nil
+            model.isSceneActive = isInFront
+            await model.leave(.atBoundary, passGen: model.passGeneration)
+            XCTAssertEqual(model.pendingIndexReason, isInFront ? .initial : nil)
+        }
+    }
+
+    // MARK: Nobody reads
+
+    /// Neither reader has answered for longer than anybody waits. That is no verdict on the
+    /// picture that was asked about.
+    func testASilentReaderSaysNothingAboutAPicture() async throws {
+        let clip = AssetRecord(
+            stableID: "clip", creationDate: .now, mediaType: .video, duration: 5
+        )
+        let model = makeModel([clip], posts: [["clip"]])
+        let reader = WordReader(patience: .init(
+            first: .milliseconds(100), afterwards: .milliseconds(100), again: .seconds(600),
+            altogether: .milliseconds(200)
+        )) { _, _ in
+            await Task.detached { try? await Task.sleep(for: .seconds(600)) }.value
+            return []
+        }
+        model.vision = VisionAdapter(reader: reader, isInBackground: { false })
+        model.picturesToRead.film = { _, _ in AVURLAsset(url: URL(filePath: "/nothing.mov")) }
+        let picture = try XCTUnwrap(VisionAdapter.blankPicture())
+        let words = await reader.words(in: picture)
+        XCTAssertNil(words)
+        _ = await model.read(["clip"], width: { 1 }, passGen: model.passGeneration)
+        XCTAssertNotNil(model.persisted.signals["clip"])
+        XCTAssertTrue(model.needsWords("clip"), "it is still to be read")
+        XCTAssertEqual(model.persisted.ioFailureReasons["clip"], AppModel.failedReadingReason)
+    }
+
+    // MARK: A film that comes slowly
+
+    /// Its pictures take longer than a pass may be silent. The pass goes on without it, and
+    /// asks again another time.
+    func testAFilmThatTakesTooLongHoldsUpNobody() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        try await ShareExportTests.makeClip(at: url)
+        let clip = AssetRecord(
+            stableID: "clip", creationDate: .now, mediaType: .video, duration: 5
+        )
+        let model = makeModel(
+            [clip, Self.photograph("a")], posts: [["clip"], ["a"]], copies: ["clip"]
+        )
+        model.picturesToRead = Self.pictures(film: AVURLAsset(url: url))
+        let decoded = OSAllocatedUnfairLock(initialState: 0)
+        model.vision = VisionAdapter(
+            reader: WordReader { _, _ in [] }, isInBackground: { false },
+            decode: { generator, time in
+                decoded.withLock { $0 += 1 }
+                await Task.detached { try? await Task.sleep(for: .seconds(20)) }.value
+                return try await generator.image(at: time)
+            }
+        )
+        model.patienceWithAFilm = .seconds(1)
+        let start = ContinuousClock.now
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(15))
+        XCTAssertEqual(model.posts.map(\.id), ["post-a"])
+        XCTAssertNotNil(model.persisted.signals["clip"], "it was judged, and that is still true")
+        XCTAssertEqual(model.persisted.ioFailureReasons["clip"], AppModel.failedFetchReason)
+        XCTAssertEqual(decoded.withLock { $0 }, 1, "it is not asked twice")
+        XCTAssertEqual(model.lanesReading, 0)
+    }
+
+    // MARK: Nothing left to read
+
+    /// The post on the glass keeps a deleted photograph until the page is turned. Nobody can
+    /// read or measure that one.
+    func testReadingOnEndsWhenAPhotographOfThePostOnScreenIsGone() async {
+        let model = makeModel(
+            [Self.photograph("a"), Self.photograph("b")], posts: [["a", "b"]], read: ["a", "b"]
+        )
+        XCTAssertEqual(model.clearedDepth, 1)
+        model.onScreenPostID = "post-a"
+        model.persisted.assets.removeAll { $0.stableID == "a" }
+        model.persisted.signals["a"] = nil
+        model.rebuildAssetIndex()
+        model.trimDeletedPhotographs()
+        XCTAssertEqual(model.persisted.feedState.queue.first?.orderedAssetIDs, ["a", "b"])
+        model.setSceneActive(false)
+        let hasEnded = await ends(within: 5) {
+            await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        }
+        XCTAssertTrue(hasEnded)
+    }
+
+    // MARK: The clocks
+
+    /// iOS stops the app for longer than anybody waits for a picture. The library answers a
+    /// moment after it wakes up, and that is in time.
+    nonisolated func testNobodyIsLateBecauseTheAppWasStopped() async throws {
+        var helper: pid_t = 0
+        let script = "sleep 1; kill -STOP \(getpid()); sleep 5; kill -CONT \(getpid())"
+        var words: [UnsafeMutablePointer<CChar>?] = [strdup("sh"), strdup("-c"), strdup(script), nil]
+        defer { words.forEach { free($0) } }
+        guard posix_spawn(&helper, "/bin/sh", nil, nil, &words, nil) == 0 else {
+            throw XCTSkip("nobody can stop the app here")
+        }
+        let began = ContinuousClock.now
+        // Ten seconds, of which five are slept away, and the answer needs two of the others.
+        let heard = await LibraryRequest<Int>.ask(patience: .seconds(4)) { hear in
+            let answer = Task.detached {
+                for _ in 0..<20 { try? await Task.sleep(for: .milliseconds(100)) }
+                hear(.init(value: 7, isLast: true))
+            }
+            return { answer.cancel() }
+        }
+        try XCTSkipIf(ContinuousClock.now - began < .seconds(5), "the app was not stopped")
+        XCTAssertEqual(heard.value, 7)
+        XCTAssertFalse(heard.gaveUp)
+    }
+
+    // MARK: The night
+
+    /// A finished feed over photographs of the library, nobody has read one of them, and
+    /// iCloud does not say a word.
+    private func standingPass() async throws -> (AppModel, Task<Void, Never>, [String]) {
+        let phone = try PretendPhone()
+        let library = await PhotoLibraryAdapter().fetchMetadata().filter { $0.mediaType == .photo }
+        try XCTSkipIf(library.count < 3, "there is no library here")
+        let records = Array(library.prefix(3)), ids = records.map(\.stableID)
+        phone.inLibrary = Set(ids)
+        phone.writeLibrary()
+        let model = makeModel(records, posts: ids.map { [$0] })
+        model.persistence = AppPersistence(root: phone.folder)
+        model.photoAuthorization = .authorized
+        model.picturesToRead.photograph = { _, _ in
+            try? await Task.sleep(for: .seconds(600))
+            return nil
+        }
+        let standing = Task { await model.indexLibrary(reason: .libraryChange) }
+        model.indexTask = standing
+        for _ in 0..<500 where model.lanesReading == 0 {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(model.isIndexing)
+        return (model, standing, ids)
+    }
+
+    /// The app was left in the middle of a pass, and that pass is still in memory when iOS
+    /// gives it the night.
+    func testANightBeginsWhereAPassStoodStill() async throws {
+        let (model, standing, ids) = try await standingPass()
+        model.isSceneActive = false
+        model.picturesToRead = Self.pictures()
+        let night = model.nightPass()
+        XCTAssertEqual(model.indexTask, night, "whoever opens the app can call it off")
+        let hasEnded = await ends(within: 40) {
+            await night.value
+            await standing.value
+        }
+        XCTAssertTrue(hasEnded)
+        XCTAssertEqual(model.passesEnteredThisProcess, 2)
+        XCTAssertFalse(model.isIndexing)
+        XCTAssertNil(model.pendingIndexReason)
+        for id in ids { XCTAssertFalse(model.needsWords(id), id) }
+    }
+
+    func testTheEndOfTheNightEndsItsPass() async throws {
+        let (model, standing, _) = try await standingPass()
+        model.isSceneActive = false
+        let night = model.nightPass()
+        for _ in 0..<250 where model.passesEnteredThisProcess < 2 || model.lanesReading == 0 {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(model.passesEnteredThisProcess, 2)
+        let hasEnded = await ends(within: 20) {
+            night.cancel()
+            await night.value
+            await standing.value
+        }
+        XCTAssertTrue(hasEnded)
+        XCTAssertFalse(model.isIndexing)
+    }
+
+    // MARK: Only away
+
+    /// A feed that is being read behind its first posts, and the Wi-Fi goes.
+    private func shortenedPost(
+        papers: Set<String> = []
+    ) async -> (AppModel, whole: [String]) {
+        let ids = ["a", "away-1", "b", "c", "away-2", "d"]
+        let away: Set = ["away-1", "away-2"]
+        DeferredFetchGate.shared.pretended = Self.underground
+        let model = makeModel(
+            ids.enumerated().map { Self.photograph($1, minute: $0 * 5) }
+                + [Self.photograph("before", minute: -4_000)],
+            posts: [["before"], ids], read: Set(ids + ["before"]).subtracting(away), copies: away
+        )
+        model.picturesToRead = Self.pictures(away: away)
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [["before"], ["a", "b", "c", "d"]])
+        return (model, ids)
+    }
+
+    func testWhatWasOnlyAwayComesBackToItsPost() async {
+        let (model, ids) = await shortenedPost()
+        let before = model.persisted.feedState.queue
+        // Without a network nothing changes.
+        await model.catchUp(reason: .libraryChange, passGen: model.passGeneration, isOwed: false)
+        XCTAssertEqual(model.persisted.feedState.queue, before)
+
+        DeferredFetchGate.shared.pretended = Self.home
+        await model.catchUp(reason: .libraryChange, passGen: model.passGeneration, isOwed: false)
+        XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [["before"], ids])
+        XCTAssertEqual(model.posts.last?.id, "post-a")
+    }
+
+    func testAPostSomebodyHasSeenIsNotChanged() async {
+        let (model, _) = await shortenedPost()
+        let post = model.persisted.feedState.queue[1]
+        model.persisted.feedState.tellingHistory["cluster"] = [TellingRecord(
+            seed: post.seed, openingAssetID: "a", headline: post.headline,
+            assetIDs: Set(post.orderedAssetIDs), wasSeen: true, seenAt: .now
+        )]
+        DeferredFetchGate.shared.pretended = Self.home
+        await model.catchUp(reason: .libraryChange, passGen: model.passGeneration, isOwed: false)
+        let now = model.persisted.feedState.queue.first { $0.id == post.id }
+        XCTAssertEqual(now?.orderedAssetIDs, post.orderedAssetIDs)
+    }
+
+    /// One of the two that were away was hidden meanwhile.
+    func testWhatWasHiddenMeanwhileStaysOut() async {
+        let (model, _) = await shortenedPost()
+        model.persisted.feedState.hiddenAssetIDs.insert("away-2")
+        DeferredFetchGate.shared.pretended = Self.home
+        await model.catchUp(reason: .libraryChange, passGen: model.passGeneration, isOwed: false)
+        XCTAssertEqual(model.posts.last?.orderedAssetIDs, ["a", "away-1", "b", "c", "d"])
+    }
+
+    // MARK: Another app for a moment
+
+    /// Off the charger only a phone in somebody's hand may download. A look at another app
+    /// does not end that for the rest of the pass.
+    func testADownloadGoesOnAfterALookAtAnotherApp() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let records = (0..<7).map { Self.photograph("away-\($0)") }
+        let model = makeModel(records, posts: [])
+        let isAway = OSAllocatedUnfairLock(initialState: false)
+        model.isInBackground = { isAway.withLock { $0 } }
+        model.indexingAllowsNetworkFetch = true
+        model.askedICloudAtChange = DeferredFetchGate.shared.changes
+        model.isSceneActive = true
+        var looked: [Int] = []
+        let stop = await model.look(
+            at: LookLine(records.map(\.stableID)), readsHeaders: false,
+            passGen: model.passGeneration
+        ) { count in
+            looked.append(count)
+            if count == 1 {
+                isAway.withLock { $0 = true }
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    isAway.withLock { $0 = false }
+                }
+            }
+            return nil
+        }
+        XCTAssertNil(stop)
+        XCTAssertEqual(looked, Array(1...7))
+        XCTAssertTrue(model.indexingAllowsNetworkFetch)
+        XCTAssertGreaterThan(
+            model.persisted.ioFailureReasons.values.count { $0 == AppModel.failedFetchReason }, 1,
+            "the others were asked for after it"
+        )
+        XCTAssertNil(model.askedICloudAtChange, "and what was on its way meanwhile is asked again")
+    }
+
+    /// Wi-Fi goes while they are away, and then it is over.
+    func testAPassDoesNotWaitForAPhoneThatMayNotFetch() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let records = (0..<7).map { Self.photograph("away-\($0)") }
+        let model = makeModel(records, posts: [])
+        model.isInBackground = { true }
+        model.indexingAllowsNetworkFetch = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            DeferredFetchGate.shared.pretended = Self.underground
+        }
+        let hasEnded = await ends(within: 20) {
+            _ = await model.look(
+                at: LookLine(records.map(\.stableID)), readsHeaders: false,
+                passGen: model.passGeneration
+            ) { _ in nil }
+        }
+        XCTAssertTrue(hasEnded)
+        XCTAssertFalse(model.indexingAllowsNetworkFetch)
+    }
+
+    /// The charger is pulled out in the night, and nobody comes to the front.
+    func testANightDoesNotWaitForSomebody() {
+        var charging = Self.home
+        charging.hasExternalPower = true
+        DeferredFetchGate.shared.pretended = charging
+        for (reason, goesOn) in [(IndexReason.background, false), (.libraryChange, true)] {
+            let model = makeModel([], posts: [])
+            model.isInBackground = { true }
+            model.passRunningReason = reason
+            model.indexingAllowsNetworkFetch = true
+            XCTAssertTrue(model.mayStillFetch(charging))
+            XCTAssertFalse(model.mayStillFetch(Self.home))
+            XCTAssertEqual(model.indexingAllowsNetworkFetch, goesOn)
+        }
+    }
+
+    // MARK: A phone that cannot spare it
+
+    /// Settings says that they wait for the charger, or until somebody asks.
+    func testATiredPhoneTakesNothingBackByItself() {
+        for spoil: (inout DeferredFetchGate.Reading) -> Void in [
+            { $0.hasEnoughBattery = false }, { $0.isSavingPower = true }, { $0.isHot = true },
+        ] {
+            var tired = Self.home
+            spoil(&tired)
+            DeferredFetchGate.shared.pretended = tired
+            func back(_ reason: IndexReason?, isFinished: Bool = true) -> Bool {
+                let model = makeModel([Self.photograph("a")], posts: [["a"]], copies: ["a"])
+                model.persisted.ioFailureReasons["a"] = AppModel.deferredFetchReason
+                model.passRunningReason = reason
+                if !isFinished { model.persisted.checkpoint.lastCompletedAt = nil }
+                XCTAssertEqual(
+                    model.someCanBeRead(over: DeferredFetchGate.shared.lastKnownReading),
+                    model.takeBackWhatWaited().contains("a")
+                )
+                return model.persisted.ioFailureReasons["a"] == nil
+            }
+            XCTAssertFalse(back(nil))
+            XCTAssertFalse(back(.libraryChange))
+            XCTAssertTrue(back(.fetchWaiting), "somebody asked")
+            XCTAssertTrue(back(.manual))
+            XCTAssertTrue(back(.exclusionsChanged), "a year was chosen, and that is a feed made anew")
+            XCTAssertTrue(back(.initial, isFinished: false), "the first feed")
+            tired.hasExternalPower = true
+            DeferredFetchGate.shared.pretended = tired
+            XCTAssertTrue(back(.libraryChange), "the charger makes up for it")
+        }
+    }
+}
+#endif

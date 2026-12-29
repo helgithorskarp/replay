@@ -24,7 +24,7 @@ extension AppModel {
         post.orderedAssetIDs.allSatisfy { isCleared($0, isNew: isNew) }
     }
 
-    private func isCleared(_ id: String, isNew: Bool) -> Bool {
+    func isCleared(_ id: String, isNew: Bool) -> Bool {
         if picturesInDoubt.holdsBack(id, inLatest: isNew) { return false }
         if clearedAssetIDs.contains(id) { return true }
         guard ReadBeforeShow.isCleared(persisted.signals[id]),
@@ -301,14 +301,17 @@ extension AppModel {
     /// Reads the next `count` posts that nobody has read or measured yet and shows
     /// them, without what turns out to be nothing to show.
     ///
-    /// - Returns: false when there was nothing left to read.
+    /// - Returns: false when there was nothing left to read, or nothing came of it.
     func readOn(
         posts count: Int, width: () -> Int, isUrgent: Bool = false, passGen: Int
     ) async -> Bool {
-        let next = Array(persisted.feedState.queue.lazy.filter {
-            $0.id != self.heldDeletedPostID
-                && (!self.isCleared($0) || $0.orderedAssetIDs.contains(where: self.needsFraming))
-        }.prefix(count))
+        func toRead() -> [PostSpec] {
+            Array(persisted.feedState.queue.lazy.filter {
+                $0.id != self.heldDeletedPostID && (!self.isCleared($0)
+                    || $0.orderedAssetIDs.contains(where: self.needsFraming))
+            }.prefix(count))
+        }
+        let next = toRead()
         guard !next.isEmpty, !Task.isCancelled, passGen == passGeneration
         else { return false }
         _ = await read(
@@ -327,12 +330,21 @@ extension AppModel {
             let held = heldDeletedPostID
             setQueue(persisted.feedState.queue.compactMap { post in
                 guard refused.contains(post.id), post.id != held else { return post }
+                if persisted.checkpoint.lastCompletedAt != nil,
+                   post.orderedAssetIDs.contains(where: isStillToBeRead) {
+                    wholePosts[post.id] = wholePosts[post.id] ?? post
+                }
                 return without(post) { !isCleared($0, isNew: false) }
             })
         }
         publishPersistedState()
         if phase == .indexing, !posts.isEmpty { arrive() }
-        return true
+        return toRead() != next
+    }
+
+    /// It did not come, or nobody read it. That says nothing against it.
+    private func isStillToBeRead(_ id: String) -> Bool {
+        persisted.signals[id] != nil && needsWords(id) && persisted.ioFailureReasons[id] != nil
     }
 
     /// The last rebuild of a first scan reads the whole feed before it takes the old
@@ -503,8 +515,23 @@ extension AppModel {
                         )
                     }
                     sent[id] = onItsWay
-                    if record.mediaType == .video, isCopy(id) { films[id] = work }
-                    group.addTask { await Self.hear(work) }
+                    guard record.mediaType == .video, isCopy(id) else {
+                        group.addTask { await Self.hear(work) }
+                        continue
+                    }
+                    films[id] = work
+                    let patience = patienceWithAFilm
+                    group.addTask {
+                        // It comes while it is read, and a frame that does not come
+                        // cannot be called off.
+                        await Self.answer(within: patience) { await Self.hear(work) }
+                            ?? ReadPhotograph(
+                                assetID: id, asked: asked, words: nil, whole: nil,
+                                framing: nil, expression: nil, hasCameraMake: nil,
+                                origin: nil, clock: nil, wasRefused: false, isAway: true,
+                                fetch: .failed
+                            )
+                    }
                 }
             }
             /// Somebody looks at the clock while every lane waits for iCloud.
@@ -622,6 +649,9 @@ extension AppModel {
         } else if let words = result.words {
             persisted.signals[id]?.recognizedText = words.lines.isEmpty ? nil : words.lines
             persisted.signals[id]?.textReadLongestSide = words.longestSide
+            if persisted.ioFailureReasons[id] == Self.failedReadingReason {
+                persisted.ioFailureReasons[id] = nil
+            }
             if !ReadBeforeShow.isCleared(persisted.signals[id]) {
                 lesson = .refused
             } else if !words.lines.isEmpty, lesson == .nothing {
@@ -634,6 +664,10 @@ extension AppModel {
         } else if isLeftAlone {
             // Perhaps the system took its means away. It stays unread, and is not
             // shown before it was.
+        } else if result.wasUnheard {
+            // Nobody has looked at it. It is as good as it was, and a later pass asks again.
+            persisted.ioFailureReasons[id] = Self.failedReadingReason
+            lesson = .refused
         } else {
             // Nobody could read it, so it cannot be shown. It goes back to the
             // photographs that could not be looked at, and is tried again with
@@ -699,6 +733,8 @@ extension AppModel {
         var fileWasFetched = false
         /// Nobody was allowed to read it now, which says nothing about it.
         let wasRefused: Bool
+        /// No reader answers at all, which says nothing about it either.
+        var wasUnheard = false
         /// What words could be read off is only in iCloud.
         var isAway = false
         /// What came of asking iCloud for it. Nil when it was not asked.
@@ -814,7 +850,8 @@ extension AppModel {
             assetID: id, asked: asked, words: words, whole: whole, framing: measured,
             expression: smile, hasCameraMake: probe.0, origin: probe.1, clock: probe.2,
             fileWasFetched: onItsWay?.file != nil,
-            wasRefused: wasRefused, isAway: isAway, fetch: fetch
+            wasRefused: wasRefused, wasUnheard: isUnread ? await vision.nobodyReads : false,
+            isAway: isAway, fetch: fetch
         )
     }
 
