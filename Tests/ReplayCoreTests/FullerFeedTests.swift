@@ -66,7 +66,8 @@ struct FullerFeedTests {
         limit: Int? = nil, lens: LensType = .day,
         banished: [Frame] = [], pageless: Set<String> = [], loose: Double? = nil,
         read: Bool = false, grounds: [GazetteerFixture.Row] = [], already: Int = 0,
-        finished: Bool = false, names: [Int: String] = [:], shapes: [Int: PostArchetype] = [:]
+        finished: Bool = false, names: [Int: String] = [:], shapes: [Int: PostArchetype] = [:],
+        together: Bool = false
     ) -> [[String]] {
         var assets: [AssetRecord] = []
         var hidden: [AssetRecord] = []
@@ -521,13 +522,14 @@ struct FullerFeedTests {
     private func moment(
         _ first: [NormalizedRect], _ second: [NormalizedRect], seconds: Double = 8,
         off distance: Double = 0.4, plates: (GreyPlate, GreyPlate)? = nil,
-        lost: Bool = false, finished: Bool = false, up: Bool = false
+        lost: Bool = false, finished: Bool = false, up: Bool = false, shut: Int? = 0
     ) -> [String] {
         let one = Frame(
             id: "one", day: 0, axis: 0, plate: plates?.0 ?? Scene(1).plate(people: 2), people: first
         )
         let two = Frame(
             id: "two", day: 0, minute: seconds / 60, axis: 0, turned: off(distance),
+            mood: shut.map { FaceExpression(faces: second.count, shut: $0) },
             plate: plates?.1 ?? Scene(1).plate(people: 3), people: second, lost: lost
         )
         return feed(up ? others : [[one]] + others, under: up ? [[one]] : [], leaving: [two],
@@ -574,6 +576,79 @@ struct FullerFeedTests {
             faces((0.2, 0.5), (0.4, 0.6), (0.6, 0.5), side: 0.04),
             faces((0.2, 0.5), (0.4, 0.6), (0.64, 0.5), side: 0.04)
         ) == ["one"])
+    }
+
+    /// The same faces when the phone is held askew by so many degrees.
+    private func askew(_ people: [NormalizedRect], by degrees: Double) -> [NormalizedRect] {
+        let turn = degrees * .pi / 180, tall = 4.0 / 3
+        return people.map { face in
+            let x = face.x + face.width / 2 - 0.5, y = (face.y + face.height / 2 - 0.5) * tall
+            return NormalizedRect(
+                x: 0.5 + x * cos(turn) - y * sin(turn) - face.width / 2,
+                y: 0.5 + (x * sin(turn) + y * cos(turn)) / tall - face.height / 2,
+                width: face.width, height: face.height
+            )
+        }
+    }
+
+    /// Nobody has moved, and the horizon leans.
+    @Test func aPhoneHeldAskewMovesNobody() {
+        let two = faces((0.3, 0.55), (0.6, 0.55)), three = faces((0.2, 0.5), (0.4, 0.6), (0.6, 0.5))
+        let row = faces((0.1, 0.5), (0.25, 0.5), (0.45, 0.5), (0.7, 0.5))
+        for degrees in [-20.0, -10, 5, 10, 12, 15, 20, 40] {
+            for people in [two, three, row] {
+                #expect(moment(people, askew(people, by: degrees), seconds: 6) == ["one"], "\(degrees)")
+            }
+            // Somebody more was found within seconds, and the two others stand where they stood.
+            #expect(moment(two, askew(three, by: degrees) + faces((0.1, 0.1))) == ["one", "two"])
+            #expect(moment(Array(row.prefix(2)), askew(row, by: degrees)) == ["one"], "\(degrees)")
+        }
+        // It leans, and one of them has come closer to the other.
+        #expect(moment(two, askew(faces((0.3, 0.55), (0.52, 0.55)), by: 10)) == ["one", "two"])
+        #expect(moment(
+            three, askew(faces((0.2, 0.5), (0.4, 0.6), (0.68, 0.5)), by: 10)
+        ) == ["one", "two"])
+    }
+
+    /// Nobody has looked yet whether their eyes are open.
+    @Test func eyesNobodyLookedAtAreNotOpen() {
+        let two = faces((0.3, 0.55), (0.6, 0.55)), three = two + faces((0.05, 0.55))
+        #expect(moment(two, three, seconds: 20, lost: true, shut: 0) == ["one", "two"])
+        #expect(moment(two, three, seconds: 20, lost: true, shut: 1) == ["one"])
+        #expect(moment(two, three, seconds: 20, lost: true, shut: nil) == ["one"])
+    }
+
+    /// Whoever is about to be told with others is not alone. The mother beside the child would
+    /// take the month apart.
+    @Test func anotherMomentTakesNothingOutOfAMonthOrADay() {
+        let child = [SceneLabel("baby", confidence: 0.9)]
+        let posts = (1...20).map { day in
+            [Frame(id: "o\(day)", day: day * 3, axis: 2 * (day % 28), labels: child),
+             Frame(id: "q\(day)", day: day * 3, minute: 40, axis: 2 * ((day + 9) % 28), labels: child)]
+        }
+        let alone = [61, 64, 67].enumerated().map { at, day in
+            Frame(
+                id: "baby\(at)", day: day, axis: 56 + 2 * at, labels: child,
+                plate: Scene(at + 1).plate(people: 2), people: faces((0.4, 0.5))
+            )
+        }
+        let mother = Frame(
+            id: "mother", day: 64, minute: 0.5, axis: 58, turned: off(0.4), labels: child,
+            mood: FaceExpression(faces: 2), plate: Scene(2).plate(people: 3),
+            people: faces((0.4, 0.5), (0.65, 0.4)), lost: true
+        )
+        func end(_ lone: [Frame]) -> [[String]] {
+            Array(feed(posts + lone.map { [$0] }, leaving: [mother], together: true).dropFirst(20))
+        }
+        #expect(end(alone) == [["baby0", "baby1", "baby2"]])
+        // Two are no month, and there the other moment has its place.
+        #expect(end(Array(alone.prefix(2))) == [["baby0"], ["baby1", "mother"]])
+        // Later that day somebody took her once more, and the two are one post.
+        let again = Frame(
+            id: "again", day: 64, minute: 40, axis: 58, turned: -off(0.7), labels: child,
+            plate: Scene(9).plate(people: 5), people: faces((0.4, 0.5))
+        )
+        #expect(end([alone[1], again]) == [["baby1", "again"]])
     }
 
     /// The second has to be as good a picture as the first, and another one.

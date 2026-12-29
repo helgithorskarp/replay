@@ -480,8 +480,10 @@ public enum SameShot {
     }
 
     /// Whether other people stand in the second picture, or somebody has moved, however alike
-    /// the two look. A camera held a little aside or closer moves everybody by as much. So
-    /// one picture is laid on the other by every face in turn, and it counts who is left over.
+    /// the two look. A camera held a little aside or closer moves everybody by as much, and
+    /// one held askew turns them all. So one picture is laid on the other by every face and
+    /// by every two, and it counts who is left over. Of two people nobody can say whether one
+    /// stood up or the horizon leans: there only coming closer or going apart is a move.
     static func showsOthersOrAMove(
         _ left: AssetRecord, _ right: AssetRecord, in context: Context
     ) -> Bool {
@@ -506,35 +508,57 @@ public enum SameShot {
         guard isNew || few.count == many.count && few.count >= 2 else { return false }
 
         func middle(_ people: [Face]) -> Double { people.map(\.width).sorted()[people.count / 2] }
+        /// None, and those that bring a second face as well onto one that is as far away.
+        func turns(_ own: Face, _ its: Face, _ closer: Double) -> [Double] {
+            [0] + few.flatMap { one in
+                many.compactMap { two -> Double? in
+                    let from = (x: (one.x - own.x) * closer, y: (one.y - own.y) * closer)
+                    let to = (x: two.x - its.x, y: two.y - its.y)
+                    let long = hypot(from.x, from.y), wide = hypot(to.x, to.y)
+                    guard long > 0, wide > 0,
+                          abs(long - wide) <= max(one.width * closer, two.width) / 2
+                    else { return nil }
+                    let turn = atan2(from.x * to.y - from.y * to.x, from.x * to.x + from.y * to.y)
+                    return abs(turn) <= mostAskew ? turn : nil
+                }
+            }
+        }
         var fewest = Int.max, step = Double.infinity
         for closer in [1, middle(many) / middle(few)] {
             for own in few {
                 for its in many {
-                    /// How far apart these two are then, in widths of the larger face.
-                    func apart(_ one: Face, _ two: Face) -> Double {
-                        hypot(
-                            two.x - its.x - (one.x - own.x) * closer,
-                            two.y - its.y - (one.y - own.y) * closer
-                        ) / max(one.width * closer, two.width)
+                    for turn in turns(own, its, closer) {
+                        let (sine, cosine) = (sin(turn), cos(turn))
+                        /// How far apart these two are then, in widths of the larger face.
+                        func apart(_ one: Face, _ two: Face) -> Double {
+                            let x = (one.x - own.x) * closer, y = (one.y - own.y) * closer
+                            return hypot(
+                                two.x - its.x - x * cosine + y * sine,
+                                two.y - its.y - x * sine - y * cosine
+                            ) / max(one.width * closer, two.width)
+                        }
+                        let mine = few.filter { one in many.allSatisfy { apart(one, $0) > 0.5 } }
+                        let theirs = many.filter { two in few.allSatisfy { apart($0, two) > 0.5 } }
+                        let alone = isNew ? mine.count : max(mine.count, theirs.count)
+                        guard alone > 0 else { return false }
+                        let far = mine.count == 1 && theirs.count == 1
+                            ? apart(mine[0], theirs[0]) : .infinity
+                        if (alone, far) < (fewest, step) { (fewest, step) = (alone, far) }
                     }
-                    let mine = few.filter { one in many.allSatisfy { apart(one, $0) > 0.5 } }
-                    let theirs = many.filter { two in few.allSatisfy { apart($0, two) > 0.5 } }
-                    let alone = isNew ? mine.count : max(mine.count, theirs.count)
-                    let far = mine.count == 1 && theirs.count == 1
-                        ? apart(mine[0], theirs[0]) : .infinity
-                    if (alone, far) < (fewest, step) { (fewest, step) = (alone, far) }
                 }
             }
         }
         // Within seconds a face more is mostly one that was not found before, and so are two
         // that seem to have changed places. Whoever moved is still close by.
-        return isNew ? fewest > 0 : fewest == 1 && step <= farthestStep
+        return isNew || fewest == 1 && step <= farthestStep
     }
 
     /// The least of a picture a face fills whose place is sure, and how far somebody moves
     /// between two takes, in widths of that face. Shoulder to shoulder two are further apart.
     private static let leastFace = 0.0025
     private static let farthestStep = 1.25
+    /// Half way to lying on its side. Beyond that three people fit onto their own reflection.
+    private static let mostAskew = Double.pi / 4
 
     static func mainFaces(_ signal: VisionSignals?) -> Int {
         let edges = (signal?.faceRects ?? []).map { ($0.width * $0.height).squareRoot() }

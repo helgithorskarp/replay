@@ -884,7 +884,8 @@ extension FeedRanker {
                 context.prints.contains(id) == context.prints.contains(own)
                     && (!isFromElsewhere(id) || isFromElsewhere(own)) && isWelcome(id)
                     && desk.assetsByID[id].map { isFit($0, beside: [own]) } == true
-                    && (desk.signals[id]?.expression?.shut ?? 0) == 0
+                    // Two are alike and the first is there already, so nobody guesses here.
+                    && desk.signals[id]?.expression?.shut == 0
                     && !isLikeOne(of: hidden, id) && !isARepeat(id, beside: [own])
             }.min(by: isBetter)
             // Another post may have it, or as good as.
@@ -1722,6 +1723,20 @@ extension FeedRanker {
             outcome.told += born
         }
 
+        /// The feed when the days and the kinds have been told together, which comes after this.
+        /// Some pictures that are alone here are about to join another post.
+        func inTheEnd() -> (selected: [Int], prepared: [PreparedPost]) {
+            var (staying, posts, stories) = (selected, prepared, descriptors)
+            var (sets, recipes) = (candidateAssetSets, candidateRecipes)
+            _ = tellTogether(
+                selected: &staying, prepared: &posts, descriptors: &stories,
+                candidateAssetSets: &sets, candidateRecipes: &recipes,
+                assetsByID: assetsByID, pageLaw: pageLaw, context: context
+            )
+            _ = gather(selected: &staying, prepared: &posts, assetsByID: assetsByID, context: context)
+            return (staying, posts)
+        }
+
         // The animal of the house by season, between all the others.
         if isComplete, !RuleSwitches.isDisabled("last.petBySeason") {
             let up = context.feedState.queue
@@ -1744,16 +1759,9 @@ extension FeedRanker {
                 return post
             }
             if !born.isEmpty {
-                // Some pictures that are alone are about to join another post, of their day or of
-                // their kind. Without them two posts are closer to each other than they look here.
-                var (staying, posts, stories) = (selected, prepared, descriptors)
-                var (sets, recipes) = (candidateAssetSets, candidateRecipes)
-                _ = tellTogether(
-                    selected: &staying, prepared: &posts, descriptors: &stories,
-                    candidateAssetSets: &sets, candidateRecipes: &recipes,
-                    assetsByID: assetsByID, pageLaw: pageLaw, context: context
-                )
-                _ = gather(selected: &staying, prepared: &posts, assetsByID: assetsByID, context: context)
+                // Without those that join another post two are closer to each other than they
+                // look here.
+                let (staying, posts) = inTheEnd()
                 // The best of them comes first.
                 for (post, place) in zip(born, placesForTheAnimal(
                     born.count, in: up + staying.map { posts[$0].spec }, behind: up.count, left: left
@@ -1863,8 +1871,18 @@ extension FeedRanker {
                 if let at { outcome.rejoined[at] = post } else { outcome.rejoined.append(post) }
                 outcome.joined += 1
             }
+            // One that is about to be told with its day or its month is not alone: with a second
+            // picture it would stay out, and the month would not be told.
+            var alone: Set<Int>?
             for index in selected {
                 guard let more = moment(for: prepared[index].spec) else { continue }
+                if alone == nil {
+                    let end = inTheEnd()
+                    alone = Set(end.selected.filter {
+                        end.prepared[$0].spec.orderedAssetIDs == prepared[$0].spec.orderedAssetIDs
+                    })
+                }
+                guard alone?.contains(index) == true else { continue }
                 grow(index, by: [more])
                 outcome.joined += 1
             }
