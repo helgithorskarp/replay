@@ -35,10 +35,12 @@ public enum CropWindow {
     /// The window a wide clip is seen through when nothing else fits. Nobody
     /// framed a clip the way one frames a photograph, so only a face or somebody,
     /// at any moment that was looked at, may refuse it. Then it is as wide as all
-    /// of them need, and there is none when that is the whole clip, or when nobody
-    /// has looked through it: then only a face counts.
+    /// of them need, with the dog beside them and no line of letters cut through. There
+    /// is none when that is the whole clip, or when nobody has looked through it: then
+    /// only a face counts.
     public static func forClip(_ frame: TemplateFrame, aspect: Double) -> Solved? {
-        var framing = frame.framing ?? PhotoFraming()
+        let still = frame.framing ?? PhotoFraming()
+        var framing = still
         framing.animals = []
         framing.words = []
         if framing.peopleInFilm == nil { framing.people = [] }
@@ -50,8 +52,19 @@ public enum CropWindow {
             + facesThatMatter(framing.faces + frame.faces).map {
                 span($0, sideways: true, before: 1, after: 1)
             }
-        guard let first = held.map(\.lowerBound).min(), let last = held.map(\.upperBound).max(),
-              last - first < 1 - 1e-6 else { return nil }
+            + still.animals.filter { area($0) > 0.01 }.map {
+                span($0, sideways: true, before: 0.05, after: 0.05)
+            }
+        guard var first = held.map(\.lowerBound).min(), var last = held.map(\.upperBound).max()
+        else { return nil }
+        let lines = still.words.filter { $0.height >= readable }
+        func isCut(_ line: NormalizedRect, at edge: Double) -> Bool {
+            line.x < edge - 1e-9 && edge + 1e-9 < line.x + line.width
+        }
+        while let line = lines.first(where: { isCut($0, at: first) }) { first = line.x }
+        while let line = lines.first(where: { isCut($0, at: last) }) { last = line.x + line.width }
+        (first, last) = (max(0, first), min(1, last))
+        guard last - first < 1 - 1e-6 else { return nil }
         return Solved(
             rect: NormalizedRect(x: first, y: 0, width: last - first, height: 1),
             pull: Profile(framing.attentionColumns).share(from: first, to: last)
@@ -255,7 +268,9 @@ public enum CropWindow {
         var held = facesThatMatter(faces).map {
             sideways ? span($0, before: 0.2, after: 0.2) : span($0, before: 0.35, after: 0.15)
         }
-        let animals = framing.animals.filter { area($0) > 0.01 }
+        // Somebody as high in a panorama as in any other picture is a small part of it.
+        let share = frame.aspect >= PageMetrics.panorama ? frame.aspect * 3 / 4 : 1
+        let animals = framing.animals.filter { area($0) * share > 0.01 }
         if isTrim {
             // One that lies along the edge would lose more of itself than its paws.
             held += animals.map { span($0, before: sideways ? -0.13 : 0, after: -0.13) }
@@ -263,7 +278,7 @@ public enum CropWindow {
                 + (everybody(in: framing) ?? framing.people).map { span($0, before: 0, after: -1) }
         }
         let people = everybody(in: framing)
-            ?? peopleThatMatter(in: framing.people).filter { area($0) > 0.015 }
+            ?? peopleThatMatter(in: framing.people).filter { area($0) * share > 0.015 }
         held += people.map { person in
             let face = faces.filter(person.contains(centreOf:)).map(\.height).max()
             // How much of a person may go on either side. A shoulder may, of
@@ -278,12 +293,15 @@ public enum CropWindow {
         return held
     }
 
+    /// The height of letters that can be read on the page.
+    private static let readable = 0.025
+
     /// Letters big enough to read on the page. An edge may pass beside a line,
     /// never through it.
     private static func lines(
         of framing: PhotoFraming, sideways: Bool
     ) -> [ClosedRange<Double>] {
-        framing.words.filter { $0.height >= 0.025 }.map {
+        framing.words.filter { $0.height >= readable }.map {
             let start = sideways ? $0.x : $0.y
             let length = sideways ? $0.width : $0.height
             return (start + 0.06 * length)...(start + 0.94 * length)

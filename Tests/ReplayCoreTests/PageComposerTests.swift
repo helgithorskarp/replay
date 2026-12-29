@@ -458,6 +458,39 @@ struct OnePictureTests {
         #expect(two.crops[0].x + two.crops[0].width > 0.94)
     }
 
+    /// The window that is as wide as two people need shows the dog that sits beside them,
+    /// and goes round a name on a wall, not through it.
+    @Test("What stands beside the people of a wide clip stays in it", arguments: phones)
+    func whatStandsBesideThemStays(phone: PageSize) throws {
+        let (left, right) = (box(0.05, 0.2, 0.15, 0.7), box(0.55, 0.2, 0.15, 0.7))
+        func seen(dog: NormalizedRect? = nil, name: NormalizedRect? = nil) throws -> NormalizedRect {
+            try page(.made(
+                16.0 / 9, across: 0...1, people: [left, right], inFilm: [left, right],
+                animals: dog.map { [$0] } ?? [], words: name.map { [$0] } ?? [], isVideo: true
+            ), on: phone).crops[0]
+        }
+        let alone = try seen()
+        #expect(abs(alone.x + alone.width - 0.7) < 1e-6)
+        let dog = box(0.75, 0.5, 0.18, 0.4)
+        #expect(try lost(dog, seen(dog: dog)) < 1e-9)
+        #expect(try seen(dog: box(0.75, 0.5, 0.05, 0.1)) == alone, "a speck far off")
+        #expect(try abs(seen(name: box(0.6, 0.05, 0.3, 0.08)).width - 0.85) < 1e-6)
+        #expect(try seen(name: box(0.72, 0.05, 0.2, 0.08)) == alone, "beside the edge")
+        #expect(try seen(name: box(0.6, 0.05, 0.3, 0.01)) == alone, "too small to read")
+        #expect(try seen(dog: box(0.9, 0.5, 0.12, 0.4), name: box(-0.02, 0.05, 0.2, 0.08)) == .full)
+    }
+
+    /// Four times as wide as high, somebody a third as high as the strip is a hundredth of it.
+    @Test("Nobody is cut off the end of a panorama", arguments: phones)
+    func nobodyIsCutOffAPanorama(phone: PageSize) throws {
+        let group = [0.4, 0.45, 0.5].map { box($0, 0.3, 0.04, 0.55) }, apart = box(0.05, 0.5, 0.03, 0.36)
+        for aspect in [4, 16.0 / 3] {
+            #expect(try page(.made(aspect, across: 0.35...0.6, people: group), on: phone).crops[0].width < 0.99)
+            let whole = try page(.made(aspect, across: 0.35...0.6, people: group + [apart]), on: phone)
+            #expect(lost(apart, whole.crops[0]) < 0.17)
+        }
+    }
+
     /// They stand further off than somebody who comes near the lens at another moment, or
     /// far off with nobody else there.
     @Test("Nobody is cut out of a wide clip for being small", arguments: phones)
@@ -480,8 +513,8 @@ struct OnePictureTests {
         #expect(CropWindow.peopleThatMatter(in: [box(0.05, 0.2, 0.03, 0.11)]).isEmpty)
     }
 
-    /// A clip that an earlier version measured keeps everybody its still showed, also far
-    /// behind, and is not measured again.
+    /// A clip that an earlier version measured shows what it showed, until it is looked
+    /// through once.
     @Test("A clip nobody has looked through keeps the page it had", arguments: phones)
     func aClipOfAnEarlierVersion(phone: PageSize) throws {
         func seen(_ aspect: Double, _ people: [NormalizedRect], _ faces: [NormalizedRect] = []) throws -> PageComposition {
