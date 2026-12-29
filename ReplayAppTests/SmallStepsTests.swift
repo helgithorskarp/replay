@@ -32,7 +32,7 @@ final class SmallStepsTests: XCTestCase {
         PretendPhone.removeLibraryFile()
     }
 
-    // MARK: Read or not (F288, F289)
+    // MARK: Read or not
 
     func testTheFirstPostOfAGrowingFeedIsReadWhenThePageIsTurned() {
         let model = model(story(4), finished: false)
@@ -127,7 +127,7 @@ final class SmallStepsTests: XCTestCase {
         try await phone.end()
     }
 
-    // MARK: A feed that changes under a finger (F049, F055, F053)
+    // MARK: A feed that changes under a finger
 
     /// The page a finger has begun to uncover is promised like one that was reached.
     func testThePostSomebodySwipesToIsTheirsWhenThePageMoves() async throws {
@@ -222,7 +222,7 @@ final class SmallStepsTests: XCTestCase {
         XCTAssertTrue(look.showsTop)
     }
 
-    // MARK: Where a post and the feed open (F011, F013, F054)
+    // MARK: Where a post and the feed open
 
     func testANewVisitOpensEveryPostOnItsFirstPage() {
         let model = model(story(4))
@@ -230,6 +230,13 @@ final class SmallStepsTests: XCTestCase {
         model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-3_600))
         XCTAssertEqual(model.carouselPage(for: "p1"), 2, "within a visit it keeps its page")
         model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-7 * 3_600))
+        XCTAssertEqual(model.carouselPage(for: "p1"), 0)
+    }
+
+    func testStartingOverForgetsThePagesOfTheFeedBefore() async {
+        let model = model(story(4))
+        model.recordCarouselPage(2, for: "p1")
+        await model.startOverFromScratch()
         XCTAssertEqual(model.carouselPage(for: "p1"), 0)
     }
 
@@ -270,7 +277,7 @@ final class SmallStepsTests: XCTestCase {
         XCTAssertEqual(model.carouselPage(for: "long"), 1, "and share is about that page")
     }
 
-    // MARK: Hints (F012)
+    // MARK: Hints
 
     func testAHintIsLearntWhenItHasBeenRead() async throws {
         let model = model(story(8))

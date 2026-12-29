@@ -1462,6 +1462,8 @@ final class AppModel {
             "indexing": isIndexing ? 1 : 0,
         ])
         timesWiped += 1
+        // The first posts are the same ones again, and they open on their first page.
+        forgetCarouselPages()
         // Nil first: the indexing pass's defer relaunches a pending reason
         // on unwind, which would resurrect indexing mid-wipe.
         pendingIndexReason = nil
