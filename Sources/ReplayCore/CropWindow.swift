@@ -56,10 +56,7 @@ public enum CropWindow {
             + facesThatMatter(framing.faces + frame.faces).map {
                 span($0, sideways: true, before: 1, after: 1)
             }
-            + (still.animals + animalsInFront(in: still).filter { !isRow($0, in: frame) })
-            .filter { area($0) > 0.01 }.map {
-                span($0, sideways: true, before: 0.05, after: 0.05)
-            }
+            + animals(in: frame).map { span($0, sideways: true, before: 0.05, after: 0.05) }
         guard var first = held.map(\.lowerBound).min(), var last = held.map(\.upperBound).max()
         else { return nil }
         let lines = still.words.filter { $0.height >= readable }
@@ -313,6 +310,22 @@ public enum CropWindow {
         return held
     }
 
+    /// Everybody with four legs or wings who can be seen well. A row of them is a view.
+    private static func animals(in frame: TemplateFrame) -> [NormalizedRect] {
+        guard let framing = frame.framing else { return [] }
+        return (framing.animals + animalsInFront(in: framing).filter { !isRow($0, in: frame) })
+            .filter { area($0) > 0.01 }
+    }
+
+    /// How much of the animals a window as high as the picture shows. Nil where there is none.
+    static func animalsShown(of frame: TemplateFrame, in window: NormalizedRect) -> Double? {
+        let animals = animals(in: frame), all = animals.map(\.width).reduce(0, +)
+        guard all > 0 else { return nil }
+        return animals.map {
+            max(0, min($0.x + $0.width, window.x + window.width) - max($0.x, window.x))
+        }.reduce(0, +) / all
+    }
+
     /// The animals among what stands in front, where no cat or dog was found: whatever has
     /// nobody in it. Of a flock only the near ones count.
     static func animalsInFront(in framing: PhotoFraming) -> [NormalizedRect] {
@@ -423,7 +436,7 @@ private extension TemplateFrame {
             framing: known.map {
                 PhotoFraming(
                     faces: seen($0.faces), people: seen($0.people), animals: seen($0.animals),
-                    words: seen($0.words),
+                    inFront: $0.inFront.map(seen), words: seen($0.words),
                     attentionRows: rows($0.attentionRows), objectRows: rows($0.objectRows)
                 )
             }

@@ -126,6 +126,42 @@ import Testing
         }
     }
 
+    @Test("An animal far from somebody in a wide clip does not drop out of it", arguments: phones)
+    func apart(phone: PageSize) throws {
+        let person = box(0.86, 0.2, 0.12, 0.7)
+        for (aspect, animal, least) in [
+            (16.0 / 9, box(0.3, 0.3, 0.25, 0.6), 0.8), (16.0 / 9, box(0.25, 0.2, 0.35, 0.7), 0.8),
+            (4.0 / 3, box(0.2, 0.2, 0.4, 0.7), 0.8),
+        ] {
+            func page(_ inFront: [NormalizedRect]?, _ dogs: [NormalizedRect] = []) throws -> PageComposition {
+                try #require(PageComposer.compose([.made(
+                    aspect, across: 0.25...0.95, people: [person], inFilm: [person],
+                    animals: dogs, inFront: inFront, isVideo: true
+                )], shape: .full, on: phone))
+            }
+            for page in [try page([animal]), try page(nil, [animal])] {
+                let shown = page.crops[0]
+                let left = max(0, animal.x + animal.width - max(animal.x, shown.x)) / animal.width
+                #expect(left >= least, "\(aspect) \(animal.x) \(page.name)")
+                #expect(shown.x <= person.x && shown.x + shown.width >= person.x + person.width - 0.03)
+            }
+        }
+    }
+
+    @Test("The picture that is sent leaves a horse its head, as the page does")
+    func sent() throws {
+        // Its head is at the top. An eighth of an animal may go, as on the page.
+        let horse = box(0.2, 0.01, 0.6, 0.5)
+        func top(_ inFront: [NormalizedRect]?) throws -> Double {
+            try #require(CropWindow.lower(
+                .made(0.75, across: 0.3...0.7, down: 0.2...0.8, inFront: inFront),
+                in: .full, to: 0.8
+            ).first).rect.y
+        }
+        #expect(try top(nil) > 0.09)
+        #expect(try top([horse]) <= 0.01 + 0.13 * 0.5 + 1e-9)
+    }
+
     @Test("Between bands no edge goes through what people look at")
     func edges() throws {
         func seen(_ frame: TemplateFrame, _ shape: Double) -> CropWindow.Solved? {

@@ -144,9 +144,19 @@ public enum PageComposer {
             if frame.isVideo, frame.aspect > 1,
                let window = CropWindow.forClip(frame, aspect: shape) {
                 let seen = window.rect.width * frame.aspect
-                return PageComposition(
+                let clip = PageComposition(
                     "clip", [centred(aspect: seen, on: page)], [window.rect], on: page
                 )
+                // An animal too far from somebody for one page: no less of it is seen than
+                // where nobody knew that it was there.
+                guard let shown = CropWindow.animalsShown(of: frame, in: window.rect)
+                else { return clip }
+                var unaware = frame
+                unaware.framing?.animals = []
+                unaware.framing?.inFront = nil
+                let other = alone(unaware, on: page)
+                let more = CropWindow.animalsShown(of: frame, in: other.crops[0]) ?? 0
+                return more > shown + 0.05 ? other : clip
             }
         } else if let page = fitted("grown", 4 * page.aspect) {
             // A panorama is no thinner than a quarter of the page.
