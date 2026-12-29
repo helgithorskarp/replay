@@ -111,11 +111,21 @@ enum ReplayMath {
     /// only when the asset has no GPS: an offline ingest stamps its own machine's
     /// zone on every asset, while the coordinate knows better. Clustering and day
     /// bucketing keep reading `timeZone(for:fallback:)`.
+    ///
+    /// Without a place it is the clock the header names, unless a picture with a place was
+    /// taken close by (`HeaderClock.besidePlaces`).
     static func captionTimeZoneIdentifier(for asset: AssetRecord) -> String? {
+        placeTimeZoneIdentifier(for: asset) ?? asset.headerClock.flatMap {
+            asset.zoneOfPlaceBeside ?? HeaderClock.identifier(minutes: $0)
+        }
+    }
+
+    /// The zone of the place the asset names itself.
+    static func placeTimeZoneIdentifier(for asset: AssetRecord) -> String? {
         if let coordinate = asset.coordinate, ReplayGeography.isValid(coordinate) {
             return CoreTimeZoneResolver.identifier(for: coordinate)
         }
-        return asset.timeZoneIdentifier ?? asset.headerClock.flatMap(HeaderClock.identifier(minutes:))
+        return asset.timeZoneIdentifier
     }
 
     /// NOAA's low-precision solar altitude, degrees above the horizon at a

@@ -89,21 +89,27 @@ extension PostSpec {
         if let own = asItWasTold(asset).spokenTimeZone { return own }
         // Then and now lie years apart, and the one says nothing about the other's clock.
         guard archetype != .thenAndNow, let told = captionInputs else { return .current }
+        return isNearerToTheStart(asset, of: told) ? told.captionZones.start : told.captionZones.end
+    }
+
+    private func isNearerToTheStart(_ asset: AssetRecord, of told: CaptionInputs) -> Bool {
         func away(_ date: Date) -> Double { abs(asset.creationDate.timeIntervalSince(date)) }
-        let zones = told.captionZones
-        return away(told.startDate) <= away(told.endDate) ? zones.start : zones.end
+        return away(told.startDate) <= away(told.endDate)
     }
 
     /// The head of a file may have been read since the post was told, and name a clock nobody
-    /// knew of then. The day has been read, so the picture stays on the clock it was told by.
+    /// knew of then, or a place beside it knew better. The day has been read, so the picture
+    /// stays on the clock that its end of the post was told by.
     private func asItWasTold(_ asset: AssetRecord) -> AssetRecord {
-        guard let clock = asset.headerClock,
-              ![captionInputs?.startTimeZoneIdentifier, captionInputs?.endTimeZoneIdentifier]
-                .contains(HeaderClock.identifier(minutes: clock)),
-              !RuleSwitches.isDisabled("caption.offsetZone")
+        guard let clock = asset.headerClock, !RuleSwitches.isDisabled("caption.offsetZone")
         else { return asset }
+        let told = captionInputs.flatMap {
+            isNearerToTheStart(asset, of: $0) ? $0.startTimeZoneIdentifier : $0.endTimeZoneIdentifier
+        }
+        guard told != HeaderClock.identifier(minutes: clock) else { return asset }
         var asset = asset
         asset.headerClock = nil
+        if archetype != .thenAndNow { asset.timeZoneIdentifier = asset.timeZoneIdentifier ?? told }
         return asset
     }
 

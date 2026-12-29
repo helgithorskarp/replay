@@ -724,6 +724,37 @@ public enum HeaderClock {
         return isOnEarth(east) ? east : nil
     }
 
+    /// A place knows the time better than a clock somebody set: a camera can be on the time of
+    /// home beside a phone in Tokyo. So a picture without a place goes by a place of its post
+    /// that was taken within this time of it, and then by one of the library within the other.
+    static let reachInPost: TimeInterval = 12 * 3_600
+    static let reachInLibrary: TimeInterval = 3 * 3_600
+
+    /// These pictures, and those without a place know the zone of the nearest one with a place.
+    static func besidePlaces(_ assets: [AssetRecord]) -> [AssetRecord] {
+        let places = assets.filter {
+            $0.timeZoneIdentifier != nil || $0.coordinate.map(ReplayGeography.isValid) == true
+        }.sorted { ($0.creationDate, $0.stableID) < ($1.creationDate, $1.stableID) }
+        guard !places.isEmpty, places.count < assets.count else { return assets }
+        return assets.map { asset in
+            guard asset.timeZoneIdentifier == nil,
+                  asset.coordinate.map(ReplayGeography.isValid) != true else { return asset }
+            var low = 0, high = places.count
+            while low < high {
+                let middle = (low + high) / 2
+                if places[middle].creationDate < asset.creationDate { low = middle + 1 } else { high = middle }
+            }
+            func gap(_ at: Int) -> TimeInterval {
+                abs(places[at].creationDate.timeIntervalSince(asset.creationDate))
+            }
+            guard let nearest = [low - 1, low].filter(places.indices.contains).min(by: { gap($0) < gap($1) }),
+                  gap(nearest) <= reachInLibrary else { return asset }
+            var asset = asset
+            asset.zoneOfPlaceBeside = ReplayMath.placeTimeZoneIdentifier(for: places[nearest])
+            return asset
+        }
+    }
+
     static func identifier(minutes: Int) -> String? {
         isOnEarth(minutes) ? TimeZone(secondsFromGMT: minutes * 60)?.identifier : nil
     }

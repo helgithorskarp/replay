@@ -440,6 +440,108 @@ import UniformTypeIdentifiers
         #expect(zone(post(.thenAndNow, nine, "Europe/Paris"), start, 540).secondsFromGMT() == 540 * 60)
     }
 
+    /// A camera that writes no place, still on the time of home, is taken along to Tokyo. A
+    /// telephone with it says where they are, so an hour has one day, whoever took its first
+    /// picture, and the day is the one in Tokyo.
+    @Test func aPlaceKnowsTheTimeBetterThanTheClockOfACamera() throws {
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        let tokyo = Coordinate(latitude: 35.68, longitude: 139.76)
+        let days = [
+            "2024-01-01T00:00:00Z": "New Year's Day 2024",
+            // Eleven in the evening there, and nine in the morning at home.
+            "2023-12-31T14:00:00Z": "New Year's Eve 2023",
+            "2024-05-03T23:00:00Z": "May 4, 2024",
+        ]
+        // Which of the six pictures the camera took: the first, the last, both ends, and all
+        // of them, with a picture of the telephone two hours earlier in another post.
+        for camera in [[0, 2, 4], [1, 3, 5], [0, 5], [0, 1, 2, 3, 4, 5]] {
+            for (start, day) in days.sorted(by: { $0.key < $1.key }) {
+                var library = Library(start)
+                library.varied()
+                for at in 24..<30 {
+                    let isCamera = camera.contains(at - 24)
+                    library.assets[at].hasCameraMetadata = true
+                    library.assets[at].coordinate = isCamera ? nil : tokyo
+                    library.assets[at].timeZoneIdentifier = isCamera ? nil : "Asia/Tokyo"
+                }
+                if camera.count == 6 {
+                    library.assets[0].creationDate = library.assets[24].creationDate - 7_200
+                    library.assets[0].coordinate = tokyo
+                    library.assets[0].timeZoneIdentifier = "Asia/Tokyo"
+                }
+                #expect(library.said(newYork) == [day], "no header read: \(camera) \(start)")
+                for shot in camera { library.assets[24 + shot].headerClock = -300 }
+                #expect(library.said(newYork) == [day], "\(camera) \(start)")
+            }
+        }
+    }
+
+    /// How far a place reaches: twelve hours in a post, three in the library. Beyond that the
+    /// camera's own clock counts, and it counts before a place that is further away.
+    @Test func aPlaceReachesOnlySoFar() throws {
+        let start = try #require(ISO8601DateFormatter().date(from: "2024-01-01T00:00:00Z"))
+        func shot(_ id: String, _ hours: Double, zone: String? = nil, clock: Int? = nil) -> AssetRecord {
+            var asset = AssetRecord(stableID: id, creationDate: start + hours * 3_600, timeZoneIdentifier: zone)
+            asset.headerClock = clock
+            return asset
+        }
+        /// The zone the first of these is told by, beside the others of its post.
+        func zone(_ post: [AssetRecord], in library: [AssetRecord] = []) -> String? {
+            let known = HeaderClock.besidePlaces(post + library)
+            return CaptionTimeResolver.resolve(
+                members: Array(known.prefix(post.count)), deviceTimeZone: .gmt,
+                neighborZoneIdentifier: { _ in "Europe/Paris" }
+            ).startZoneIdentifier
+        }
+        let camera = shot("camera", 0, clock: -300)
+        let home = try #require(HeaderClock.identifier(minutes: -300))
+        #expect(zone([camera, shot("phone", 12, zone: "Asia/Tokyo")]) == "Asia/Tokyo")
+        #expect(zone([camera, shot("phone", 12.1, zone: "Asia/Tokyo")]) == home)
+        #expect(zone([camera], in: [shot("phone", -3, zone: "Asia/Tokyo")]) == "Asia/Tokyo")
+        #expect(zone([camera], in: [shot("phone", 3, zone: "Asia/Tokyo")]) == "Asia/Tokyo")
+        #expect(zone([camera], in: [shot("phone", 3.1, zone: "Asia/Tokyo")]) == home)
+        #expect(zone([camera], in: [shot("b", -2, zone: "Asia/Tokyo"), shot("a", 1, zone: "Asia/Seoul")]) == "Asia/Seoul")
+        #expect(zone([camera]) == home)
+        // One that names no clock goes by the other's, and by what that one is told by.
+        let silent = shot("a", 0), later = shot("camera", 1, clock: -300)
+        #expect(zone([silent, later]) == home)
+        #expect(zone([silent, later], in: [shot("phone", 3.5, zone: "Asia/Tokyo")]) == "Asia/Tokyo")
+        #expect(zone([silent, later, shot("phone", 12.5, zone: "Asia/Tokyo")]) == "Asia/Tokyo")
+        #expect(zone([silent]) == "Europe/Paris")
+    }
+
+    /// The day somebody has read stays when the picture that knew the place is deleted, though
+    /// the post also has pictures that were told by the camera's own clock.
+    @Test func theDayOfAPlaceStaysWhenItsPictureGoes() throws {
+        let start = try #require(ISO8601DateFormatter().date(from: "2024-01-01T00:00:00Z"))
+        let home = try #require(HeaderClock.identifier(minutes: -300))
+        var known: [String: AssetRecord] = [:]
+        for (id, hours) in [("a", 0.0), ("b", 1), ("phone", 47), ("d", 48)] {
+            known[id] = AssetRecord(stableID: id, creationDate: start + hours * 3_600)
+            known[id]?.headerClock = id == "phone" ? nil : -300
+        }
+        known["phone"]?.timeZoneIdentifier = "Asia/Tokyo"
+        let post = PostSpec(
+            id: "post", archetype: .montage, orderedAssetIDs: ["a", "b", "phone", "d"], cropRects: [:],
+            headline: "", subhead: "", trackID: "", seed: 1,
+            provenance: PostProvenance(lens: .outing, clusterID: "", candidateID: ""),
+            cohesionScore: 1,
+            captionInputs: CaptionInputs(
+                startDate: start, endDate: start + 48 * 3_600, season: .winter,
+                startTimeZoneIdentifier: home, endTimeZoneIdentifier: "Asia/Tokyo",
+                deviceTimeZoneIdentifier: "America/New_York", assetCount: 4
+            )
+        )
+        #expect(post.spokenTimeZone(of: try #require(known["a"])).identifier == home)
+        #expect(post.spokenTimeZone(of: try #require(known["d"])).identifier == "Asia/Tokyo")
+        let left = post.removing(
+            ["phone"], assets: known, deviceTimeZone: .gmt, configuration: .default
+        )
+        #expect(left?.captionInputs?.startTimeZoneIdentifier == home)
+        #expect(left?.captionInputs?.endTimeZoneIdentifier == "Asia/Tokyo")
+        #expect(left?.headline == "December 31 to January 3, 2024")
+    }
+
     /// The clock is for the words. What is told together, and in which order, does not
     /// depend on which files have been read.
     @Test func theClockOfAHeaderMovesNoPost() throws {

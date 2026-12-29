@@ -146,7 +146,9 @@ public struct ReplayPipelineInput: Sendable {
     func normalized() -> ReplayPipelineInput {
         var input = self
         input.signals = resolvedSignals()
-        input.assets = CameraClocks.corrected(input.assets, signals: input.signals)
+        input.assets = HeaderClock.besidePlaces(
+            CameraClocks.corrected(input.assets, signals: input.signals)
+        )
         if FacesThatDoNotShow.areTheRule(
             in: input.assets, signals: input.signals, configuration: input.configuration
         ) {

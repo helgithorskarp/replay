@@ -6664,7 +6664,9 @@ public enum CropPlanner {
 ///  * a geotagged frame's recorded identifier can be the importing machine's
 ///    zone, so its own GPS outranks it (`ReplayMath.captionTimeZoneIdentifier`);
 ///  * many frames carry no zone evidence at all, while a frame minutes away in
-///    the same post or the same afternoon does, and serves as witness.
+///    the same post or the same afternoon does, and serves as witness. A place that was
+///    photographed close by even outranks the clock a camera names in its header, which can
+///    still be the one of home.
 ///
 /// Night wording is treated at post level: "after dark" is claimed only when
 /// every member's local hour is in the night window (21:00-04:59) and no
@@ -6693,23 +6695,38 @@ enum CaptionTimeResolver {
                 : $0.creationDate < $1.creationDate
         }
 
-        func zoneIdentifier(for asset: AssetRecord) -> String? {
-            if let own = ReplayMath.captionTimeZoneIdentifier(for: asset) {
-                return own
-            }
-            let witness = members
-                .compactMap { other -> (gap: TimeInterval, identifier: String)? in
-                    guard other.stableID != asset.stableID,
-                          let identifier = ReplayMath.captionTimeZoneIdentifier(for: other)
-                    else { return nil }
-                    return (
-                        abs(other.creationDate.timeIntervalSince(asset.creationDate)),
-                        identifier
-                    )
+        typealias Witness = (asset: AssetRecord, identifier: String)
+        func nearest(
+            to asset: AssetRecord, among witnesses: [Witness], within reach: TimeInterval = .infinity
+        ) -> String? {
+            witnesses
+                .compactMap { other, identifier -> (gap: TimeInterval, identifier: String)? in
+                    let gap = abs(other.creationDate.timeIntervalSince(asset.creationDate))
+                    guard other.stableID != asset.stableID, gap <= reach else { return nil }
+                    return (gap, identifier)
                 }
                 .min { $0.gap == $1.gap ? $0.identifier < $1.identifier : $0.gap < $1.gap }?
                 .identifier
-            return witness ?? neighborZoneIdentifier(asset.creationDate)
+        }
+        let places: [Witness] = members.compactMap { asset in
+            ReplayMath.placeTimeZoneIdentifier(for: asset).map { (asset, $0) }
+        }
+        func ownZoneIdentifier(for asset: AssetRecord) -> String? {
+            ReplayMath.placeTimeZoneIdentifier(for: asset)
+                ?? nearest(to: asset, among: places, within: HeaderClock.reachInPost)
+                ?? asset.zoneOfPlaceBeside
+                ?? ReplayMath.captionTimeZoneIdentifier(for: asset)
+        }
+        // One that names a clock lends the zone it is dated by itself.
+        let witnesses: [Witness] = members.compactMap { asset in
+            guard ReplayMath.captionTimeZoneIdentifier(for: asset) != nil else { return nil }
+            return ownZoneIdentifier(for: asset).map { (asset, $0) }
+        }
+
+        func zoneIdentifier(for asset: AssetRecord) -> String? {
+            ownZoneIdentifier(for: asset)
+                ?? nearest(to: asset, among: witnesses)
+                ?? neighborZoneIdentifier(asset.creationDate)
         }
 
         func zone(for asset: AssetRecord) -> TimeZone {

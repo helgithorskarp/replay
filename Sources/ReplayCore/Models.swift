@@ -53,6 +53,9 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
     /// place. Only the words of a post read it (`ReplayMath.captionTimeZoneIdentifier`):
     /// what is told together and where it stands does not depend on which files were read.
     public var headerClock: Int?
+    /// The zone of a place close by, for a picture without one. Filled once per pass
+    /// (`HeaderClock.besidePlaces`) and, like `cameraHeaderLikelihood`, never saved.
+    var zoneOfPlaceBeside: String?
     /// The clock its day is said by, on every page and in every file it leaves in: where it
     /// was taken, or as the camera's own clock stood. Nil is the phone's.
     public var spokenTimeZone: TimeZone? {
@@ -68,7 +71,8 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
     /// that convicts on a missing header keeps reading `nil`.
     public var cameraHeaderLikelihood: Double?
 
-    /// Explicit so `cameraHeaderLikelihood` stays out of the persisted index.
+    /// Explicit so `cameraHeaderLikelihood` and `zoneOfPlaceBeside` stay out of the
+    /// persisted index.
     /// Every other stored property is listed; adding one without listing it
     /// here silently drops it from the checkpoint.
     private enum CodingKeys: String, CodingKey {
