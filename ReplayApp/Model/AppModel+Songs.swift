@@ -13,9 +13,11 @@ extension AppModel {
     /// files never enter the feed's state. No music is part of what is shared.
     func song(for post: PostSpec) -> FeedSong? {
         guard let library = musicLibrary else { return nil }
-        if let chosen = persisted.preferences.otherSongs[post.id]?.last,
-           let song = library.song(id: chosen) {
-            return song
+        // A post made of several goes by the name of one of them, and the choice may have
+        // been made for another.
+        for id in [post.id] + (post.madeOf ?? []).map(\.id) {
+            if let chosen = persisted.preferences.otherSongs[id]?.last,
+               let song = library.song(id: chosen) { return song }
         }
         if let own = ownSong(for: post, in: library) { return library.song(id: own) }
         let given = post.trackID

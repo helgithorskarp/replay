@@ -126,5 +126,7 @@ extension PostSpec {
                 provenance.clusterID = "hero:\(new[0])" + provenance.clusterID.dropFirst(5 + old.count)
             }
         }
+        // The posts it was made of are named after the same photographs.
+        for at in (madeOf ?? []).indices { madeOf?[at].rename(names) }
     }
 }

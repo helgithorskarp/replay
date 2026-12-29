@@ -249,7 +249,8 @@ public enum StreamingRevealPolicy {
     /// A rebuild takes seconds and the reader does not stand still for it.
     /// Posts they reached meanwhile were not locked when it began, so it may
     /// have come out without them. They go back where the reader met them, and
-    /// whatever the rebuild made of the same photographs gives way.
+    /// whatever the rebuild made of the same photographs gives way. Where it had put
+    /// several posts into one, only those they have met do.
     public static func keeping(
         reached: [PostSpec], in assembled: [PostSpec], state: StreamingRevealState
     ) -> [PostSpec] {
@@ -258,13 +259,44 @@ public enum StreamingRevealPolicy {
         let shown = Set(reached.flatMap(\.orderedAssetIDs))
         let locked = Set(state.revealedPostIDs)
         return pinned(
-            assembled: assembled.filter { post in
-                !reachedIDs.contains(post.id)
-                    && (locked.contains(post.id) || shown.isDisjoint(with: post.orderedAssetIDs))
+            assembled: assembled.flatMap { post in
+                if !reachedIDs.contains(post.id),
+                   locked.contains(post.id) || shown.isDisjoint(with: post.orderedAssetIDs) {
+                    return [post]
+                }
+                return left(of: post, beside: reached)
             },
             state: state,
             fallback: Dictionary(reached.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         )
+    }
+
+    /// Somebody hides a post while a rebuild puts it into one with others. They have not met
+    /// that one, and it must not go for what was hidden: the others stand in its place as
+    /// posts of their own. Of a post that was hidden after it was joined, every part was.
+    public static func withoutWhatWasHidden(
+        in assembled: [PostSpec], postIDs: Set<String>, assetIDs: Set<String>,
+        choices: ReaderChoices
+    ) -> [PostSpec] {
+        assembled.flatMap { post in
+            // By its pictures too: the rebuild may have made what was hidden under another id.
+            let hidden = (post.madeOf ?? []).filter { part in
+                postIDs.contains(part.id) || !assetIDs.isDisjoint(with: part.orderedAssetIDs)
+                    || choices.mostlyRepeatsAHiddenStory(part.orderedAssetIDs)
+            }
+            return hidden.isEmpty ? [post] : left(of: post, beside: hidden)
+        }
+    }
+
+    /// Of a post that was made of several, those that somebody has not met. Their pictures
+    /// are nowhere else.
+    static func left(of post: PostSpec, beside reached: [PostSpec]) -> [PostSpec] {
+        (post.madeOf ?? []).compactMap { part in
+            guard !reached.contains(where: {
+                $0.id == part.id || !Set($0.orderedAssetIDs).isDisjoint(with: part.orderedAssetIDs)
+            }) else { return nil }
+            return part.keepingOnly(post.orderedAssetIDs.contains)
+        }
     }
 
     /// Pictures may join a promised post while nobody has been to it. A rebuild cannot know
@@ -278,12 +310,12 @@ public enum StreamingRevealPolicy {
             shown.lazy.filter { reached.contains($0.id) }.map { ($0.id, $0) },
             uniquingKeysWith: { first, _ in first }
         )
-        return assembled.map { post in
+        return pinned(assembled: assembled.flatMap { post in
             guard let seen = asSeen[post.id], seen.orderedAssetIDs != post.orderedAssetIDs,
                   Set(seen.orderedAssetIDs).isSubset(of: post.orderedAssetIDs)
-            else { return post }
-            return seen
-        }
+            else { return [post] }
+            return [seen] + left(of: post, beside: Array(asSeen.values))
+        }, state: state)
     }
 
     /// The queue with everything locked pinned to the front in its locked

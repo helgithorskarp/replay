@@ -25,6 +25,12 @@ public struct PlannedPage: Hashable, Sendable {
         self.mount = mount
         self.shade = shade
     }
+
+    /// Whether it stays as it is when its post is joined by another. Three to a page are
+    /// a makeshift, and a picture between two empty bands is glad of company.
+    func stays(on page: PageSize) -> Bool {
+        assetIDs.count <= 2 && !PagePacker.isBare(composition.fill, on: page)
+    }
 }
 
 /// Turns the pictures of a post into the pages the reader swipes: which share
@@ -49,9 +55,14 @@ public enum FeedPagePlanner {
             guard known.count == places.count else { return nil }
             return PageComposer.compose(known, shape: shape, on: page, after: previous)
         }
+        let staying = (post.madeOf ?? []).compactMap { $0.keepingOnly(ids.contains) }.flatMap {
+            pages(of: $0, on: page, assetsByID: assetsByID, templateFrame: templateFrame)
+                .filter { $0.stays(on: page) }
+                .map { $0.assetIDs.compactMap(ids.firstIndex).sorted() }
+        }
         let plan = PagePacker.plan(
             FrameGeometry.of(ids, in: assetsByID),
-            layout: post.drawnLayout, archetype: post.archetype, on: page,
+            layout: post.drawnLayout, archetype: post.archetype, on: page, staying: staying,
             fill: { compose($0, $1)?.fill }
         )
         var previous: PageComposition?
@@ -86,6 +97,7 @@ public final class PageLaw: @unchecked Sendable {
         let order: [String]
         let layout: PostLayout
         let archetype: PostArchetype
+        let madeOf: [PostSpec]?
     }
     private var plans: [Key: [PlannedPage]] = [:]
     private let lock = NSLock()
@@ -103,7 +115,8 @@ public final class PageLaw: @unchecked Sendable {
     /// The pages of this post, in order, as the reader swipes them.
     public func pages(of spec: PostSpec) -> [PlannedPage] {
         let key = Key(
-            order: spec.orderedAssetIDs, layout: spec.drawnLayout, archetype: spec.archetype
+            order: spec.orderedAssetIDs, layout: spec.drawnLayout, archetype: spec.archetype,
+            madeOf: spec.madeOf
         )
         if let known = lock.withLock({ plans[key] }) { return known }
         let planned = FeedPagePlanner.pages(of: spec, on: page, assetsByID: assetsByID) { id in
@@ -113,6 +126,11 @@ public final class PageLaw: @unchecked Sendable {
         }
         lock.withLock { plans[key] = planned }
         return planned
+    }
+
+    /// Two pictures that fill a page together, and stay together whatever joins them.
+    func pairs(in spec: PostSpec) -> [[String]] {
+        pages(of: spec).filter { $0.assetIDs.count == 2 && $0.stays(on: page) }.map(\.assetIDs)
     }
 
     /// The frames the reader arrives on: the whole first page, not only the

@@ -244,7 +244,7 @@ struct PhotographMarkTests {
         #expect(fields(word) == [
             "id", "archetype", "orderedAssetIDs", "cropRects", "videoTrims", "headline", "subhead",
             "trackID", "seed", "provenance", "cohesionScore", "layout", "tileDimensionsAgree",
-            "captionNamesNothing", "captionFamily", "captionInputs",
+            "captionNamesNothing", "captionFamily", "captionInputs", "madeOf",
         ])
         #expect(fields(word.provenance) == ["lens", "clusterID", "candidateID", "eventIDs"])
 

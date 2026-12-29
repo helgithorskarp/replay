@@ -286,6 +286,91 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertEqual(model.persisted.feedState.queue.map(\.id), ["a", "c"])
     }
 
+    /// A pass that ran meanwhile may have put the story into one with another, which
+    /// nobody has hidden.
+    func testAStoryStaysThatWasJoinedToAHiddenOneMeanwhile() {
+        let posts = ["a", "b", "c", "d"].map { post($0, [$0]) }
+        var joined = post("b", ["b", "c"])
+        joined.madeOf = [posts[1], posts[2]]
+        for (hidden, left) in [(1, ["a", "c", "d"]), (2, ["a", "b", "d"])] {
+            for forGood in [false, true] {
+                let model = model(posts)
+                if forGood {
+                    model.neverShowMedia(in: posts[hidden])
+                } else {
+                    model.hide(post: posts[hidden])
+                }
+                model.persisted.feedState.queue = [posts[0], joined, posts[3]]
+                model.applyCropHintsAndHardFilters()
+                XCTAssertEqual(model.persisted.feedState.queue.map(\.id), left)
+                XCTAssertEqual(model.persisted.feedState.queue.flatMap(\.orderedAssetIDs), left)
+            }
+        }
+    }
+
+    /// A photograph is deleted in Photos while the pass that puts its post into one with
+    /// another is running. Only that photograph goes.
+    func testAPhotographDeletedMeanwhileTakesNobodyWithIt() async {
+        let posts = ["a", "b", "c", "d"].map { post($0, [$0]) }
+        var joined = post("b", ["b", "c"])
+        joined.madeOf = [posts[1], posts[2]]
+        for (gone, left) in [("b", ["a", "c", "d"]), ("c", ["a", "b", "d"])] {
+            for arrives in [posts, [posts[0], joined, posts[3]]] {
+                let model = model(posts)
+                model.takeOut([gone])
+                XCTAssertEqual(model.persisted.feedState.queue.flatMap(\.orderedAssetIDs), left)
+                model.persisted.feedState.queue = arrives
+                model.applyCropHintsAndHardFilters()
+                XCTAssertEqual(model.persisted.feedState.queue.flatMap(\.orderedAssetIDs), left)
+                await model.reconcile(
+                    with: model.persisted.assets.filter { $0.stableID != gone }
+                )
+                XCTAssertEqual(model.persisted.feedState.queue.flatMap(\.orderedAssetIDs), left)
+            }
+        }
+    }
+
+    /// The pass began with a list that still has the deleted photograph, and brings each
+    /// story back whole. What stays of it is what stayed when the photograph went: a story of
+    /// four, and one of three that began as one good picture. One of three that never was
+    /// less is no story with two.
+    func testAStoryThatLosesOnePhotographMeanwhileStays() {
+        var grown = post("b", ["5", "6", "7"])
+        grown.archetype = .montage
+        grown.provenance.candidateID = "b:\(PostArchetype.heroShot.rawValue):1"
+        let posts = [post("a", ["1", "2", "3", "4"]), grown, post("c", ["8", "9", "10"])]
+        let left = [["1", "3", "4"], ["5", "7"]]
+        let model = model(posts)
+        model.takeOut(["2", "6", "9"])
+        XCTAssertEqual(model.persisted.feedState.queue.map(\.orderedAssetIDs), left)
+        model.persisted.feedState.queue = posts
+        model.applyCropHintsAndHardFilters()
+        XCTAssertEqual(model.persisted.feedState.queue.map(\.orderedAssetIDs), left)
+    }
+
+    /// Nothing changes under somebody's eyes. The photograph goes when the page is turned.
+    func testThePostOnScreenKeepsADeletedPhotographUntilItIsLeft() {
+        let posts = [post("a", ["1", "2", "3", "6"]), post("b", ["4"]), post("c", ["5"])]
+        var joined = post("b", ["4", "5"])
+        joined.madeOf = [posts[1], posts[2]]
+        for (onScreen, gone, arrives, held, left) in [
+            ("a", "2", posts,
+             [["1", "2", "3", "6"], ["4"], ["5"]], [["1", "3", "6"], ["4"], ["5"]]),
+            ("b", "4", [posts[0], joined],
+             [["1", "2", "3", "6"], ["4", "5"]], [["1", "2", "3", "6"], ["5"]]),
+        ] {
+            let model = model(posts)
+            model.didShowPost(id: onScreen)
+            model.takeOut([gone])
+            model.persisted.feedState.queue = arrives
+            model.applyCropHintsAndHardFilters()
+            XCTAssertEqual(model.persisted.feedState.queue.map(\.orderedAssetIDs), held)
+            model.publishPersistedState()
+            model.didShowPost(id: onScreen == "a" ? "b" : "a", previousID: onScreen)
+            XCTAssertEqual(model.persisted.feedState.queue.map(\.orderedAssetIDs), left)
+        }
+    }
+
     func testSeveralChoicesShareOneRefillAfterTheLastCanBeUndone() async throws {
         let posts = ["a", "b", "c", "d"].map { post($0, [$0]) }
         // Without a library the refill is counted and has nothing to rank or

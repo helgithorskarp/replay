@@ -74,6 +74,16 @@ struct RandomLibraryFindingsTests {
         ))
     }
 
+    /// A day that was made into a post and found the feed full had no score, and the report on
+    /// the ranking ended the app: in a very large library, each time it was opened.
+    @Test func whatFoundNoPlaceHasAScoreToo() {
+        let base = [1, 0].map { RankedValue(index: $0, total: Double($0) + 0.5, components: [:]) }
+        let all = FeedRanker.withScores(base, for: 0..<4)
+        #expect(all.map(\.index).sorted() == [0, 1, 2, 3])
+        #expect(all.filter { $0.index < 2 }.map(\.total) == [1.5, 0.5])
+        #expect(all.filter { $0.index > 1 }.allSatisfy { $0.total == 0 })
+    }
+
     /// A photograph without a date was told as "New Year's Day 1".
     @Test func aPhotographWithoutADateIsNotGivenOne() {
         var (assets, signals) = InventedRoll.days(6, framesPerDay: 6)

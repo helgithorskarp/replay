@@ -135,12 +135,15 @@ public enum PagePacker {
     /// `fill` says how much of the page these frames would cover, or nil when
     /// they do not make one. A frame that is `nil` cannot be measured and gets
     /// a page of its own.
+    ///
+    /// `staying` are pages that nothing is taken from and nothing put on.
     static func plan(
         _ frames: [FrameGeometry?],
         layout: PostLayout,
         archetype: PostArchetype,
         on page: PageSize,
         opensOnAPicture: Bool = !RuleSwitches.isDisabled("pack.opensOnAPicture"),
+        staying: [[Int]] = [],
         fill: ([Int], PageShape) -> Double?
     ) -> [Page] {
         let n = frames.count
@@ -154,7 +157,9 @@ public enum PagePacker {
         /// What these frames cost as a page of this shape, or nil when they make none.
         func price(_ places: [Int], _ shape: PageShape) -> Double? {
             let known = places.compactMap { frames[$0] }
-            guard known.count == shape.count, shape.admits(known, on: page) else { return nil }
+            guard known.count == shape.count, shape.admits(known, on: page),
+                  staying.allSatisfy({ $0 == places || Set($0).isDisjoint(with: places) })
+            else { return nil }
             // A post opens on its strongest picture, drawn large, or on
             // full-width rows.
             if opensOnAPicture, places[0] == 0, shape == .lead { return nil }
@@ -190,12 +195,19 @@ public enum PagePacker {
         // Company for the pictures that stand between two empty bands.
         let bare = pages.map { its in
             frames[its.frames[0]]?.isVideo == false
-                && (fill(its.frames, its.shape) ?? 1) < page.roomHeight / page.height - sameFill
+                && isBare(fill(its.frames, its.shape) ?? 1, on: page)
         }
-        guard pages.count > 1, bare.contains(true) else { return pages }
-        guard let moved = moving(n, keeping: bare[0] ? nil : pages[0], price: price),
+        // Or for a page that stays and has got something between its pictures.
+        let isCut = !staying.allSatisfy(pages.map(\.frames).contains)
+        guard pages.count > 1, isCut || bare.contains(true) else { return pages }
+        guard let moved = moving(n, keeping: isCut || bare[0] ? nil : pages[0], price: price),
               moved.cost + worthMoving <= best[0].cost else { return pages }
         return moved.pages
+    }
+
+    /// Whether a page covered this far stands between two empty bands.
+    static func isBare(_ fill: Double, on page: PageSize) -> Bool {
+        fill < page.roomHeight / page.height - sameFill
     }
 
     /// The cheapest plan in which every page begins with the first picture not yet

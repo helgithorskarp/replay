@@ -1515,6 +1515,11 @@ public struct PostSpec: Codable, Hashable, Identifiable, Sendable {
     /// a non-optional addition would make stored queues undecodable.
     public var captionInputs: CaptionInputs?
 
+    /// The posts this one was made of, as they were before `tellTogether`. A page of
+    /// theirs that was full stays a page, and what the reader has met of them comes back
+    /// alone. Nil on every other post, and on those stored without it.
+    public var madeOf: [PostSpec]?
+
     public init(
         id: String,
         archetype: PostArchetype,
@@ -1724,7 +1729,9 @@ public struct FeedState: Codable, Hashable, Sendable {
         if let now = queue.first(where: { $0.id == reading }),
            let place = carried.queue.firstIndex(where: { $0.id == reading }),
            Set(carried.queue[place].orderedAssetIDs).isStrictSuperset(of: now.orderedAssetIDs) {
-            carried.queue[place] = now
+            // What had joined it is in no other post, and follows it.
+            carried.queue.replaceSubrange(place...place, with: [now]
+                + StreamingRevealPolicy.left(of: carried.queue[place], beside: [now]))
         }
         carried.tellingHistory = minted.tellingHistory
         // History is written by both sides, so a page turned while the pass ran keeps

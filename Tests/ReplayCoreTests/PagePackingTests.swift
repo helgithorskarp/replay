@@ -14,20 +14,24 @@ struct PagePackingTests {
     private func plan(
         _ frames: [FrameGeometry?], subject: Double? = nil,
         layout: PostLayout = .carousel, archetype: PostArchetype = .montage,
-        on page: PageSize = .reference, opensOnAPicture: Bool = true
+        on page: PageSize = .reference, opensOnAPicture: Bool = true, staying: [[Int]] = []
     ) -> [PagePacker.Page] {
         PagePacker.plan(
             frames, layout: layout, archetype: archetype, on: page,
-            opensOnAPicture: opensOnAPicture
-        ) { places, shape in
-            let known = places.compactMap { frames[$0] }
-            guard known.count == places.count else { return nil }
-            return PageComposer.compose(known.map { frame in
-                subject.map {
-                    .made(frame.aspect, across: (0.5 - $0 / 2)...(0.5 + $0 / 2), isVideo: frame.isVideo)
-                } ?? TemplateFrame(aspect: frame.aspect, isVideo: frame.isVideo)
-            }, shape: shape, on: page)?.fill
-        }
+            opensOnAPicture: opensOnAPicture, staying: staying
+        ) { fill($0.map { frames[$0] }, $1, subject, on: page) }
+    }
+
+    private func fill(
+        _ frames: [FrameGeometry?], _ shape: PageShape, _ subject: Double?, on page: PageSize
+    ) -> Double? {
+        let known = frames.compactMap(\.self)
+        guard known.count == frames.count else { return nil }
+        return PageComposer.compose(known.map { frame in
+            subject.map {
+                .made(frame.aspect, across: (0.5 - $0 / 2)...(0.5 + $0 / 2), isVideo: frame.isVideo)
+            } ?? TemplateFrame(aspect: frame.aspect, isVideo: frame.isVideo)
+        }, shape: shape, on: page)?.fill
     }
 
     /// Every picture once and in its place, whatever the pages are.
@@ -113,6 +117,35 @@ struct PagePackingTests {
                 #expect(page.shape == .full || clips.isDisjoint(with: page.frames))
                 shown.formUnion(page.frames)
             }
+        }
+    }
+
+    /// One or two pictures that filled a page still do, alone, wherever what has come
+    /// stands between them. The others may be laid anew.
+    @Test("What filled a page before two posts were one fills it after", arguments: 1...200)
+    func pagesThatStay(seed: Int) {
+        var state = UInt64(seed)
+        func roll(_ sides: Int) -> Int {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((state >> 33) % UInt64(sides))
+        }
+        let shapes = [0.5625, 0.75, 0.8, 1, 1.33, 1.5]
+        let count = 2 + roll(5), guest = 1 + roll(count - 1)
+        let all = frames((0..<count).map { _ in shapes[roll(shapes.count)] })
+        let subject = [0.3, 0.7, 1][roll(3)]
+        for phone in phones {
+            let parts = [(0..<count).filter { $0 != guest }, [guest]]
+            let staying = parts.flatMap { part in
+                plan(part.map { all[$0] }, subject: subject, on: phone).filter {
+                    $0.frames.count < 3 && !PagePacker.isBare(
+                        fill($0.frames.map { all[part[$0]] }, $0.shape, subject, on: phone) ?? 1,
+                        on: phone
+                    )
+                }.map { $0.frames.map { part[$0] } }
+            }
+            let pages = plan(all, subject: subject, on: phone, staying: staying).map(\.frames)
+            #expect(pages.flatMap { $0 }.sorted() == Array(0..<count))
+            #expect(staying.allSatisfy(pages.contains))
         }
     }
 

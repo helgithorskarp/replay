@@ -103,6 +103,23 @@ final class SongOfAPostTests: XCTestCase {
         XCTAssertEqual(older.otherSongs, [:])
     }
 
+    /// The post it was chosen for stands in another one now, which has another name.
+    @MainActor
+    func testAnotherSongStaysWithAPostThatWasJoined() throws {
+        let model = try model()
+        let (first, second) = (model.posts[2], model.posts[3])
+        model.playAnotherSong(for: second)
+        let chosen = try XCTUnwrap(model.song(for: second)?.id)
+        var joined = first
+        joined.orderedAssetIDs += second.orderedAssetIDs
+        joined.madeOf = [first, second]
+        XCTAssertNotEqual(chosen, model.song(for: first)?.id)
+        XCTAssertEqual(model.song(for: joined)?.id, chosen)
+        // What is chosen for the whole counts before that.
+        model.playAnotherSong(for: joined)
+        XCTAssertNotEqual(model.song(for: joined)?.id, chosen)
+    }
+
     /// Turning a page and hearing the same song go on feels as if nothing had happened.
     @MainActor
     func testTheSongChangesWithEveryPage() throws {

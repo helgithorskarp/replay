@@ -2570,7 +2570,7 @@ final class AppModel {
     func applyCropHintsAndHardFilters() {
         let assetsByID = assetsByStableID
         let hiddenAssets = persisted.feedState.hiddenAssetIDs
-        let unavailableAssets = unavailableAssetIDs.subtracting(goneWhileReading)
+        let unavailableAssets = unavailableAssetIDs
         let heldPostID = heldDeletedPostID
         let ranges = persisted.feedState.excludedDateRanges
         let hiddenPosts = persisted.preferences.hiddenPostIDs
@@ -2586,10 +2586,17 @@ final class AppModel {
             return hiddenStories[post.orderedAssetIDs.min()]?
                 .contains { $0.tellsTheSameStory(as: post) } == true
         }
-        persisted.feedState.queue = persisted.feedState.queue.compactMap { whole in
-            // Nobody could read it, and that is no reason to take the others away.
+        persisted.feedState.queue = StreamingRevealPolicy.withoutWhatWasHidden(
+            in: persisted.feedState.queue, postIDs: hiddenPosts, assetIDs: hiddenAssets,
+            choices: persisted.feedState.readerChoices
+        ).compactMap { whole in
+            // Nobody could read it, or it was deleted while the pass ran, and that is no
+            // reason to take the others away. The post on screen waits until it is left.
             guard !isHidden(whole),
-                  let source = without(whole, unavailableAssets.contains),
+                  let source = without(whole, {
+                      unavailableAssets.contains($0)
+                          && (whole.id != heldPostID || !goneWhileReading.contains($0))
+                  }),
                   !isHidden(source),
                   source.orderedAssetIDs.allSatisfy({ id in
                       guard !hiddenAssets.contains(id) else { return false }

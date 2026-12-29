@@ -1,0 +1,205 @@
+import Foundation
+
+/// One day is told in one post.
+///
+/// The library is cut into occasions before anybody chooses pictures. So two pictures of
+/// one walk can end in two posts, far from each other. In the end a post of one picture goes
+/// to the post it belongs with.
+///
+/// A day in common is not enough: its pictures may have nothing to do with each other.
+/// They have to say it too. In the feeds of the test libraries the same people
+/// or thing on one day had prints .52 to .77 apart, and from .81 on it was something else.
+extension FeedRanker {
+    /// Returns the posts whose picture went into another. The earlier of two keeps its place,
+    /// its opener and its id. No other post is touched, nor one that was in the feed before.
+    /// A post with a heart takes in nothing, and takes back what it held.
+    static func tellTogether(
+        selected: inout [Int], prepared: inout [PreparedPost],
+        descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
+        assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
+    ) -> [Int] {
+        // The door of a first feed counts its posts, and waits until every word in the first
+        // ones is read. One picture more among them, and it opened a second later. What
+        // nobody has reached by then is told together in the pass that comes right after.
+        guard !context.isFirstChapter else { return [] }
+        var gone: [Int] = []
+        let state = context.feedState, choices = state.readerChoices
+        // Somebody gave a heart to a day told in one post, and this feed cuts it in two again.
+        // The posts that show nothing but what it held are that post, with its id, its opener
+        // and its words, in the place of the first. One with a heart of its own stays.
+        for loved in choices.loved.map(\.post) where !RuleSwitches.isDisabled("rank.aHeartHoldsItsDay") {
+            let held = Set(loved.orderedAssetIDs)
+            let its = selected.filter { index in
+                let spec = prepared[index].spec
+                return held.isSuperset(of: spec.orderedAssetIDs)
+                    && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
+                    && (spec.id == loved.id
+                        || !state.likedPostIDs.contains(spec.id) && !choices.isLoved(spec))
+            }
+            let specs = its.map { prepared[$0].spec }
+            var whole = loved
+            // However little of it the feed still shows, it is that post.
+            (whole.madeOf, whole.archetype) = (nil, .heroShot)
+            guard its.count > 1, !state.queue.contains(where: { $0.id == loved.id }),
+                  !selected.contains(where: {
+                      prepared[$0].spec.id == loved.id && !its.contains($0)
+                  }),
+                  var spec = whole.removing(
+                      held.subtracting(specs.flatMap(\.orderedAssetIDs)), assets: assetsByID,
+                      deviceTimeZone: context.deviceTimeZone, configuration: context.configuration
+                  ) else { continue }
+            spec.archetype = loved.archetype == .heroShot ? .montage : loved.archetype
+            spec.madeOf = specs.flatMap(parts)
+            prepared[its[0]].candidate.archetype = spec.archetype
+            reseat(
+                spec.orderedAssetIDs, at: its[0], prepared: &prepared,
+                descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
+                candidateRecipes: &candidateRecipes, assetsByID: assetsByID, context: context
+            )
+            prepared[its[0]].spec = spec
+            gone += its.dropFirst()
+            selected.removeAll(where: its.dropFirst().contains)
+        }
+        var onATrip = false
+        func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
+        /// The towns this person lives in, or did, or goes to all the time.
+        let usual = Set(prepared.compactMap(\.spec.captionInputs).filter {
+            $0.placeIsHome || $0.placeVisitDays ?? 0 >= 30
+                || $0.placeVisitCount ?? 0 >= PlaceIdentity.regularPlaceVisits
+        }.map(\.placeName))
+        /// The days of a post that may join. A chapter, one kind of a day, a series and two
+        /// years side by side are whole as they are, and what the reader has judged is judged.
+        func days(_ index: Int) -> [Int] {
+            let spec = prepared[index].spec
+            if spec.archetype == .thenAndNow || choices.isLoved(spec)
+                || context.feedState.likedPostIDs.contains(spec.id)
+                || choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
+                // What a split left of a series is one picture of one day.
+                || spec.orderedAssetIDs.count > 1 && spec.provenance.clusterID.contains("subject:")
+                || [CandidateProvenance.storyMarker, CandidateProvenance.kindMarker]
+                    .contains(where: spec.provenance.clusterID.contains) { return [] }
+            return spec.orderedAssetIDs.compactMap { assetsByID[$0] }.compactMap {
+                PlaceIdentity.localDayIndex(for: $0, deviceTimeZone: context.deviceTimeZone)
+            }.sorted()
+        }
+        var daysOf = Dictionary(uniqueKeysWithValues: selected.map { ($0, days($0)) })
+
+        func belong(_ id: String, _ other: String) -> Bool {
+            guard let one = context.signals[id], let two = context.signals[other],
+                  let look = ReplayMath.vectorDistance(one.featureVector, two.featureVector)
+            else { return false }
+            let minutes = abs(date(id).timeIntervalSince(date(other))) / 60
+            // What was sent or saved says when that was, and not when it was taken. And one
+            // that knows its place says for less than an hour where the other was taken.
+            let places = [id, other].count { assetsByID[$0]?.coordinate != nil }
+            if look <= 0.78 || onATrip || places == 1 && minutes > 45 || [id, other].contains(where: {
+                context.arrived.contains($0)
+                    || assetsByID[$0]?.provenance.headerProvenAbsent != false
+            }) { return look <= 0.78 }
+            // One thing going on, or a walk. Two pictures 1.21 apart are neither.
+            return minutes <= 45 && look <= 1.15
+                || minutes <= 180 && look <= 1.1 && [one, two].allSatisfy {
+                    $0.sceneLabels.contains { $0.label == "outdoor" && $0.confidence >= 0.3 }
+                }
+        }
+        /// The time between a picture that is alone and the post it belongs with. A trip is as
+        /// long as a heading names its days: three visits in two years are none. And a heading
+        /// says 'Christmas 2025' of one day only: two such posts, made one, would lose the name.
+        func gap(_ lone: Int, _ host: Int) -> TimeInterval? {
+            let guest = prepared[lone].spec, its = prepared[host].spec.orderedAssetIDs
+            guard let day = daysOf[lone]?.first, let id = guest.orderedAssetIDs.first,
+                  let first = daysOf[host]?.first, let last = daysOf[host]?.last,
+                  onATrip ? first - 1 <= day && day <= last + 1 : first == day && last == day,
+                  guest.orderedAssetIDs.count == 1, its.count < (onATrip ? 6 : 4),
+                  let here = guest.captionInputs, let there = prepared[host].spec.captionInputs,
+                  first == day && last == day
+                      || here.holiday == nil && (there.holiday == nil || first < last)
+                      && max(last, day) - min(first, day) < TimePlaceCaption.dayRangeLongest,
+                  [nil, here.placeName].contains(there.placeName) || here.placeName == nil,
+                  !onATrip || here.holiday != nil && here.holiday == there.holiday
+                      || here.placeName != nil && here.placeName == there.placeName
+                          && !usual.contains(here.placeName),
+                  // The clock of an old print tells when it was scanned.
+                  context.prints.contains(id) == context.isOfPrints(prepared[host].spec),
+                  its.contains(where: { belong(id, $0) }),
+                  !its.contains(where: { SameShot.isSame(id, $0, in: context.sameShot) })
+            else { return nil }
+            return its.map { abs(date(id).timeIntervalSince(date($0))) }.min()
+        }
+        /// The two as one post, or nil for an emptier page or a fourth of one sitting.
+        func together(_ index: Int, _ other: Int) -> PreparedPost? {
+            var post = prepared[index]
+            let own = post.spec, guest = prepared[other].spec
+            // By the clock, but never between two pictures of a page that stays.
+            let pairs = [own, guest].flatMap(parts).flatMap(pageLaw.pairs)
+            for id in guest.orderedAssetIDs where !post.spec.orderedAssetIDs.contains(id) {
+                let order = post.spec.orderedAssetIDs
+                let later = order.indices.dropFirst().first { at in
+                    date(order[at]) > date(id)
+                        && !pairs.contains { $0.contains(order[at - 1]) && $0.contains(order[at]) }
+                }
+                post.spec.orderedAssetIDs.insert(
+                    contentsOf: pairs.first { $0.contains(id) } ?? [id], at: later ?? order.endIndex
+                )
+            }
+            post.spec.madeOf = [own, guest].flatMap(parts)
+            post.spec.cropRects.merge(guest.cropRects) { own, _ in own }
+            post.spec.videoTrims.merge(guest.videoTrims) { own, _ in own }
+            if own.archetype == .heroShot { post.spec.archetype = .montage }
+            post.candidate.archetype = post.spec.archetype
+            let events = [own, guest].flatMap { $0.provenance.eventIDs ?? [] }
+            if !events.isEmpty { post.spec.provenance.eventIDs = Set(events).sorted() }
+            // Under its old name the next pass looks for the new picture among those of the
+            // old occasion, and drops the post wherever the feed is not locked.
+            if own.provenance.clusterID != guest.provenance.clusterID {
+                let cluster = RankingPolicy.mintedClusterID(own.provenance.clusterID)
+                post.spec.provenance.clusterID = "occasion:\(cluster):folded"
+            }
+            // Nor may the heading lose the ground that one of them was named after.
+            var named = post
+            refreshCaptionAfterTrim(&named, assetsByID: assetsByID, context: context)
+            guard [own, guest].compactMap(\.captionInputs?.venueName)
+                .allSatisfy({ $0 == named.spec.captionInputs?.venueName }) else { return nil }
+            let emptiest = [post.spec, own, guest].map {
+                pageLaw.pages(of: $0).map(\.composition.fill).min() ?? 0
+            }
+            let stills = post.spec.orderedAssetIDs
+                .compactMap { assetsByID[$0] }.filter { $0.mediaType != .video }
+                .map(\.creationDate).sorted()
+            let cap = context.configuration.maximumFramesPerSceneGroup
+            return emptiest[0] + PagePacker.sameFill < min(emptiest[1], emptiest[2])
+                || zip(stills, stills.dropFirst(cap)).contains {
+                    $1.timeIntervalSince($0) <= Double(cap) * PostCandidateGenerator.sittingChainGap
+                } ? nil : post
+        }
+
+        for isOff in [RuleSwitches.isDisabled("rank.oneDayOnePost"),
+                      RuleSwitches.isDisabled("rank.oneTripOnePost")] {
+            while !isOff, let (_, index, other, post) = selected.enumerated().flatMap({ at, index in
+                selected.dropFirst(at + 1).compactMap { other in
+                    (gap(index, other) ?? gap(other, index)).flatMap { gap in
+                        together(index, other).map { (gap, index, other, $0) }
+                    }
+                }
+            }).min(by: { $0.0 < $1.0 }) {
+                prepared[index] = post
+                reseat(
+                    post.spec.orderedAssetIDs, at: index, prepared: &prepared,
+                    descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
+                    candidateRecipes: &candidateRecipes, assetsByID: assetsByID, context: context
+                )
+                daysOf[index] = days(index)
+                selected.removeAll { $0 == other }
+                gone.append(other)
+            }
+            onATrip = true
+        }
+        return gone
+    }
+
+    /// The posts this one is told by. One that only got pictures back is still one post.
+    private static func parts(of spec: PostSpec) -> [PostSpec] {
+        spec.madeOf.flatMap { $0.count > 1 ? $0 : nil } ?? [spec]
+    }
+}

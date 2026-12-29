@@ -13,6 +13,14 @@ extension PostSpec {
         configuration: TuningConfiguration
     ) -> PostSpec? {
         guard !gone.isDisjoint(with: orderedAssetIDs) else { return self }
+        if let madeOf {
+            let left = whatIsLeft(
+                of: madeOf, without: gone, assets: assets, deviceTimeZone: deviceTimeZone,
+                configuration: configuration
+            )
+            // One that got pictures back may still be enough with those.
+            if left != nil || madeOf.count > 1 { return left }
+        }
         let kept = orderedAssetIDs.filter { !gone.contains($0) }
         let minimum: Int
         switch archetype {
@@ -160,5 +168,67 @@ extension PostSpec {
         var post = self
         post.captionInputs = inputs
         return post
+    }
+
+    /// This post, made of several, without photographs that no longer exist.
+    ///
+    /// None of them goes for what became of another. So it stays while one of them would
+    /// have stayed alone, and what is left of the others stays with that one.
+    private func whatIsLeft(
+        of parts: [PostSpec], without gone: Set<String>, assets: [String: AssetRecord],
+        deviceTimeZone: TimeZone, configuration: TuningConfiguration
+    ) -> PostSpec? {
+        let kept = Set(orderedAssetIDs).subtracting(gone)
+        func alone(_ part: PostSpec) -> PostSpec? {
+            part.removing(
+                Set(part.orderedAssetIDs).subtracting(kept), assets: assets,
+                deviceTimeZone: deviceTimeZone, configuration: configuration
+            )
+        }
+        guard let rest = keepingOnly(kept.contains),
+              parts.contains(where: { alone($0) != nil }) else { return nil }
+        let left = parts.filter { !kept.isDisjoint(with: $0.orderedAssetIDs) }
+        var post: PostSpec
+        if left.count == 1, Set(rest.orderedAssetIDs).isSubset(of: left[0].orderedAssetIDs),
+           let one = alone(left[0]) {
+            // It is that post again, in this one's place and to its song.
+            post = one
+            post.id = id
+            post.trackID = trackID
+            post.seed = seed
+            post.provenance = provenance
+            post.orderedAssetIDs = rest.orderedAssetIDs
+            post.cropRects = rest.cropRects
+            post.videoTrims = rest.videoTrims
+        } else {
+            // How few may be left was asked above, and a single picture asks for no more.
+            var whole = self
+            whole.madeOf = nil
+            whole.archetype = .heroShot
+            whole.captionInputs = facts(for: left)
+            guard let restated = whole.removing(
+                gone, assets: assets, deviceTimeZone: deviceTimeZone,
+                configuration: configuration
+            ) else { return nil }
+            // What joined later is in none of them, and is drawn as well.
+            post = restated
+            post.archetype = archetype == .heroShot && rest.orderedAssetIDs.count > 1
+                ? .montage : archetype
+        }
+        post.madeOf = parts
+        return post
+    }
+
+    /// What the words are written from when only these are left of the posts it was made of.
+    /// A place stays while one of them named it. When that one is gone, it is the place they
+    /// all name, or none: what one of them knows is not true of the others.
+    private func facts(for left: [PostSpec]) -> CaptionInputs? {
+        guard var facts = captionInputs else { return nil }
+        for name in [\CaptionInputs.venueName, \CaptionInputs.placeName] {
+            let names = left.map { $0.captionInputs?[keyPath: name] }
+            guard !names.contains(facts[keyPath: name]) else { continue }
+            facts[keyPath: name] = Set(names).count == 1 ? names[0] : nil
+        }
+        return facts
     }
 }

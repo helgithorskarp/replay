@@ -355,6 +355,14 @@ public struct RankingResult: Codable, Hashable, Sendable {
 }
 
 public enum FeedRanker {
+    /// What the last pass told did not compete for a place, so there is no score to report.
+    /// Nor did a post that was made there and found the feed full.
+    static func withScores(_ base: [RankedValue], for posts: Range<Int>) -> [RankedValue] {
+        let scored = Set(base.map(\.index))
+        return base + posts.filter { !scored.contains($0) }
+            .map { RankedValue(index: $0, total: 0, components: [:]) }
+    }
+
     public static func rank(
         _ prepared: [PreparedPost],
         context: RankingContext
@@ -1887,8 +1895,15 @@ public enum FeedRanker {
             looseBar: attachBar, gone: best.gone, repeats: repeats.taken, pageLaw: pageLaw,
             context: context
         )
-        // They did not compete for a place, so there is no score to report.
-        base += fuller.told.map { RankedValue(index: $0, total: 0, components: [:]) }
+        let together = tellTogether(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            assetsByID: withHearts, pageLaw: pageLaw, context: context
+        )
+        together.forEach {
+            rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-with-its-day")
+        }
+        base = withScores(base, for: prepared.indices)
         if fuller.grown + fuller.told.count + fuller.rejoined.count > 0 {
             warnings.append(
                 "fuller: \(fuller.grown) posts took in \(fuller.stills) more pictures and "
@@ -8293,7 +8308,7 @@ public enum FeedRanker {
     }
 }
 
-private struct RankedValue {
+struct RankedValue {
     var index: Int
     var total: Double
     var components: [String: Double]
