@@ -76,7 +76,7 @@ extension AppModel {
             }
             // Then and now have a date for each page; see `PageCaption`.
             let day = post.archetype == .thenAndNow && pages.count > 1
-                ? shareTitle(for: page.assetIDs.prefix(1).map(item)) : nil
+                ? shareTitle(for: page.assetIDs.prefix(1).map(item), of: post) : nil
             return .post(SharedPost(
                 page: shared(page), frames: frames,
                 place: post.caption().place, date: day ?? post.caption().date
@@ -92,7 +92,7 @@ extension AppModel {
             for: post, page: page, scope: scope, pageSize: ShareSheet.pageSize
         )
         let share = ActiveShare(postID: post.id, page: page)
-        let name = shareName(for: items), title = shareTitle(for: items)
+        let name = shareName(for: items, of: post), title = shareTitle(for: items, of: post)
         sharing = share
         shareTask = Task { [weak self, exporter, photoLibrary] in
             let revealing = Task {
@@ -165,11 +165,11 @@ extension AppModel {
 
     /// "Manstu 2025-07-04": the day of the first photograph sent, where it was
     /// taken. `ReplayMark.isNamed` knows these names again.
-    func shareName(for items: [ShareItem]) -> String {
+    func shareName(for items: [ShareItem], of post: PostSpec) -> String {
         guard let id = items.first?.assetIDs.first,
               let record = assetRecord(for: id) else { return ReplayMark.software }
         let day = record.creationDate.formatted(
-            Date.ISO8601FormatStyle(timeZone: record.spokenTimeZone ?? .current)
+            Date.ISO8601FormatStyle(timeZone: post.spokenTimeZone(of: record))
                 .year().month().day()
         )
         return "\(ReplayMark.software) \(day)"
@@ -177,12 +177,12 @@ extension AppModel {
 
     /// "5 July 2025", or "5 photos, 5 July 2025": the head of the share sheet. Never
     /// the place, which no file carries.
-    func shareTitle(for items: [ShareItem]) -> String {
+    func shareTitle(for items: [ShareItem], of post: PostSpec) -> String {
         let records = items.flatMap(\.assetIDs).compactMap { assetRecord(for: $0) }
         let days = records.map(\.creationDate)
         guard let first = days.min(), let last = days.max() else { return ReplayMark.software }
         let date = SpokenDate.span(
-            first, last, timeZone: records.first?.spokenTimeZone ?? .current
+            first, last, timeZone: records.first.map(post.spokenTimeZone(of:)) ?? .current
         )
         guard items.count > 1 else { return date }
         if case .post = items[0] { return "\(Self.counted(items.count, "picture")), \(date)" }

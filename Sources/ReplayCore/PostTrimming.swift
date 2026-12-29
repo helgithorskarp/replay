@@ -82,11 +82,23 @@ extension PostSpec {
         return post
     }
 
+    /// The clock the day of one of its pictures is said by, on a page of its own and in a file
+    /// that is sent: the picture's, or else the one its heading was told by. A file that is
+    /// read later moves neither.
+    public func spokenTimeZone(of asset: AssetRecord) -> TimeZone {
+        if let own = asItWasTold(asset).spokenTimeZone { return own }
+        // Then and now lie years apart, and the one says nothing about the other's clock.
+        guard archetype != .thenAndNow, let told = captionInputs else { return .current }
+        func away(_ date: Date) -> Double { abs(asset.creationDate.timeIntervalSince(date)) }
+        let zones = told.captionZones
+        return away(told.startDate) <= away(told.endDate) ? zones.start : zones.end
+    }
+
     /// The head of a file may have been read since the post was told, and name a clock nobody
     /// knew of then. The day has been read, so the picture stays on the clock it was told by.
     private func asItWasTold(_ asset: AssetRecord) -> AssetRecord {
-        guard let clock = asset.headerClock, let inputs = captionInputs,
-              ![inputs.startTimeZoneIdentifier, inputs.endTimeZoneIdentifier]
+        guard let clock = asset.headerClock,
+              ![captionInputs?.startTimeZoneIdentifier, captionInputs?.endTimeZoneIdentifier]
                 .contains(HeaderClock.identifier(minutes: clock)),
               !RuleSwitches.isDisabled("caption.offsetZone")
         else { return asset }

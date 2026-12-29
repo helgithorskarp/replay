@@ -172,7 +172,7 @@ struct PageCaption: View {
               let id = pages[page].assetIDs.first,
               let record = model.assetRecord(for: id) else { return nil }
         return SpokenDate.day(
-            record.creationDate, timeZone: record.spokenTimeZone ?? .current
+            record.creationDate, timeZone: post.spokenTimeZone(of: record)
         )
     }
 }

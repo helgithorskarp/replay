@@ -400,6 +400,46 @@ import UniformTypeIdentifiers
         #expect(left?.headline == "New Year's Eve 2023")
     }
 
+    /// A picture on a page of its own, and in a file that is sent, has the day of the clock its
+    /// post was told by, whenever its file is read.
+    @Test func aPictureOfAPostStaysOnTheClockItWasToldBy() throws {
+        let start = try #require(ISO8601DateFormatter().date(from: "2024-01-01T00:00:00Z"))
+        let end = start.addingTimeInterval(86_400)
+        func post(_ kind: PostArchetype, _ first: String?, _ last: String?) -> PostSpec {
+            PostSpec(
+                id: "post", archetype: kind, orderedAssetIDs: ["a", "b"], cropRects: [:],
+                headline: "", subhead: "", trackID: "", seed: 1,
+                provenance: PostProvenance(lens: .outing, clusterID: "", candidateID: ""),
+                cohesionScore: 1,
+                captionInputs: CaptionInputs(
+                    startDate: start, endDate: end, season: .winter,
+                    startTimeZoneIdentifier: first, endTimeZoneIdentifier: last,
+                    deviceTimeZoneIdentifier: "America/New_York", assetCount: 2
+                )
+            )
+        }
+        func zone(_ post: PostSpec, _ date: Date, _ clock: Int?, place: String? = nil) -> TimeZone {
+            var asset = AssetRecord(stableID: "a", creationDate: date, timeZoneIdentifier: place)
+            asset.headerClock = clock
+            return post.spokenTimeZone(of: asset)
+        }
+        let nine = try #require(HeaderClock.identifier(minutes: 540))
+        let newYork = TimeZone(identifier: "America/New_York")
+        // Told without a clock, by a neighbour's, or by one for each end: read later or never,
+        // it is the same day.
+        for clock in [nil, 540, 840] {
+            #expect(zone(post(.montage, nil, nil), start, clock) == newYork)
+            #expect(zone(post(.montage, "Asia/Tokyo", "Asia/Tokyo"), start, clock).identifier == "Asia/Tokyo")
+            #expect(zone(post(.montage, "Asia/Tokyo", "Europe/Paris"), end, clock).identifier == "Europe/Paris")
+            #expect(zone(post(.montage, nil, nil), start, clock, place: "Asia/Tokyo").identifier == "Asia/Tokyo")
+            #expect(zone(post(.thenAndNow, nil, nil), end, clock) == .current)
+            #expect(zone(post(.thenAndNow, "Asia/Tokyo", "Asia/Tokyo"), end, clock) == .current)
+        }
+        // Told with it.
+        #expect(zone(post(.montage, nine, nine), start, 540).secondsFromGMT() == 540 * 60)
+        #expect(zone(post(.thenAndNow, nine, "Europe/Paris"), start, 540).secondsFromGMT() == 540 * 60)
+    }
+
     /// The clock is for the words. What is told together, and in which order, does not
     /// depend on which files have been read.
     @Test func theClockOfAHeaderMovesNoPost() throws {

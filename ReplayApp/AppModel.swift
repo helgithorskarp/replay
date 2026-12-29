@@ -2014,10 +2014,13 @@ final class AppModel {
             let id = persisted.assets[at].stableID
             let header = updates[id]
             let origin = stagedOrigins[id]
-            guard header != nil || origin != nil else { continue }
+            // Whichever list the file was heard for: the scan and the reading ahead of the
+            // reader each have one, and whoever is done first applies what both were told.
+            let clock = stagedClocks[id]
+            guard header != nil || origin != nil || clock != nil else { continue }
             if let header { persisted.assets[at].hasCameraMetadata = header }
             if let origin { persisted.assets[at].sourceHints.insert(origin) }
-            persisted.assets[at].hear(clock: stagedClocks[id])
+            persisted.assets[at].hear(clock: clock)
             assetsByStableID[id] = persisted.assets[at]
         }
         updates.removeAll()

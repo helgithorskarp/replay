@@ -114,6 +114,94 @@ final class ReachTests: XCTestCase {
         )
     }
 
+    /// The scan behind the reader and the reading ahead of them both open files, each with a
+    /// list of its own. What one is told is not lost when the other is done first.
+    @MainActor
+    func testAClockTheScanHeardOutlivesTheReadingBesideIt() async {
+        let model = makeModel(["scanned", "ahead"], copies: [], cloud: Cloud(here: ["scanned", "ahead"]))
+        for at in model.persisted.assets.indices { model.persisted.assets[at].hasCameraMetadata = nil }
+        model.persisted.feedState.queue = [Self.post(of: "ahead")]
+        model.rebuildAssetIndex()
+        model.picturesToRead.file = { _, _ in (true, nil, 540) }
+        // As the scan leaves it until the feed is told again.
+        model.stagedCameraHeaders["scanned"] = true
+        model.stagedClocks["scanned"] = 540
+        let didRead = await model.readOn(posts: 2, width: { 1 }, passGen: model.passGeneration)
+        XCTAssertTrue(didRead)
+        model.applyCameraMetadataUpdates(&model.stagedCameraHeaders)
+        for id in ["ahead", "scanned"] {
+            XCTAssertEqual(model.assetsByStableID[id]?.hasCameraMetadata, true, id)
+            XCTAssertEqual(model.assetsByStableID[id]?.headerClock, 540, id)
+        }
+        XCTAssertTrue(model.stagedClocks.isEmpty)
+    }
+
+    /// A post that was told before its file was read keeps its day. What is sent of it says
+    /// the same one.
+    @MainActor
+    func testWhatIsSentSaysTheDayOfTheHeadingAfterItsFileWasRead() async throws {
+        let model = makeModel(["a"], copies: [], cloud: Cloud(here: ["a"]))
+        var here = Calendar(identifier: .gregorian)
+        here.timeZone = .current
+        let taken = try XCTUnwrap(here.date(from: DateComponents(year: 2024, month: 3, day: 5, hour: 23)))
+        model.persisted.assets[0].creationDate = taken
+        model.persisted.assets[0].hasCameraMetadata = nil
+        var post = Self.post(of: "a")
+        post.captionInputs = CaptionInputs(
+            startDate: taken, endDate: taken, season: .spring,
+            deviceTimeZoneIdentifier: TimeZone.current.identifier, assetCount: 1
+        )
+        model.persisted.feedState.queue = [post]
+        model.rebuildAssetIndex()
+        let heading = post.caption().date
+        XCTAssertEqual(model.shareTitle(for: [.photo(assetID: "a")], of: post), heading)
+        model.picturesToRead.file = { _, _ in (true, nil, 840) }
+        _ = await model.readOn(posts: 1, width: { 1 }, passGen: model.passGeneration)
+        XCTAssertEqual(model.assetsByStableID["a"]?.headerClock, 840)
+        let read = try XCTUnwrap(model.persisted.feedState.queue.first)
+        XCTAssertEqual(read.caption().date, heading)
+        XCTAssertEqual(model.shareTitle(for: [.photo(assetID: "a")], of: read), heading)
+        XCTAssertEqual(model.shareName(for: [.photo(assetID: "a")], of: read), "Manstu 2024-03-05")
+    }
+
+    /// Then and now have a day for each page, and somebody has read those too.
+    @MainActor
+    func testThenAndNowKeepTheirDaysWhenTheirFilesAreReadLater() async throws {
+        let model = makeModel(["then", "now"], copies: [], cloud: Cloud(here: ["then", "now"]))
+        var here = Calendar(identifier: .gregorian)
+        here.timeZone = .current
+        let days = try [2019, 2024].map {
+            try XCTUnwrap(here.date(from: DateComponents(year: $0, month: 3, day: 5, hour: 23)))
+        }
+        for at in 0..<2 {
+            model.persisted.assets[at].creationDate = days[at]
+            model.persisted.assets[at].hasCameraMetadata = nil
+        }
+        var post = Self.post(of: "then")
+        post.archetype = .thenAndNow
+        post.orderedAssetIDs = ["then", "now"]
+        post.captionInputs = CaptionInputs(
+            startDate: days[0], endDate: days[1], season: .spring, assetCount: 2
+        )
+        model.persisted.feedState.queue = [post]
+        model.rebuildAssetIndex()
+        model.pagePlans[post] = post.orderedAssetIDs.map {
+            PlannedPage(shape: .full, assetIDs: [$0], composition: PageComposition(
+                name: "whole", rects: [NormalizedRect(x: 0, y: 0, width: 1, height: 1)], crops: [.full]
+            ))
+        }
+        func said() -> [String?] {
+            model.shareItems(for: post, page: 0, scope: .post, pageSize: CGSize(width: 375, height: 667))
+                .map { if case let .post(sent) = $0 { sent.date } else { nil } }
+        }
+        let read = days.map { SpokenDate.day($0) }
+        XCTAssertEqual(said(), read)
+        model.picturesToRead.file = { _, _ in (true, nil, 840) }
+        _ = await model.readOn(posts: 1, width: { 1 }, passGen: model.passGeneration)
+        XCTAssertEqual(model.assetsByStableID["now"]?.headerClock, 840)
+        XCTAssertEqual(said(), read)
+    }
+
     // MARK: Before a post is shown
 
     func testWordsAreOnlyReadOffAPictureThatIsLargeEnough() {

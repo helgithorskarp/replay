@@ -828,7 +828,7 @@ final class ShareExportTests: XCTestCase {
     @MainActor
     func testThisIsThePageOnScreenAndAllIsEverythingInOrder() throws {
         let model = AppModel(photoLibrary: PhotoLibraryAdapter())
-        let post = PostSpec(
+        var post = PostSpec(
             id: "post", archetype: .photoDump,
             orderedAssetIDs: ["a", "b", "clip", "c"], cropRects: [:],
             headline: "", subhead: "", trackID: "", seed: 1,
@@ -881,12 +881,12 @@ final class ShareExportTests: XCTestCase {
             )
         }
         // The day of what is sent, not of the first photograph of the story.
-        XCTAssertEqual(model.shareName(for: items(1, .page)), "Manstu 2025-07-04")
-        XCTAssertEqual(model.shareName(for: items(0, .page)), "Manstu 2024-01-02")
+        XCTAssertEqual(model.shareName(for: items(1, .page), of: post), "Manstu 2025-07-04")
+        XCTAssertEqual(model.shareName(for: items(0, .page), of: post), "Manstu 2024-01-02")
         // What the head of the sheet says: a day, and how many when it is several.
-        XCTAssertEqual(model.shareTitle(for: items(0, .page)),
+        XCTAssertEqual(model.shareTitle(for: items(0, .page), of: post),
                        SpokenDate.day(Date(timeIntervalSince1970: 1_704_196_800)))
-        XCTAssertEqual(model.shareTitle(for: items(0, .all)), "4 photos and videos, 2024 to 2025")
+        XCTAssertEqual(model.shareTitle(for: items(0, .all), of: post), "4 photos and videos, 2024 to 2025")
         guard case let .page(shared)? = items(0, .page).first else {
             return XCTFail("a page of two photographs is one picture")
         }
@@ -899,7 +899,7 @@ final class ShareExportTests: XCTestCase {
         // Every page with its words, whatever is on it and whichever is on the screen.
         XCTAssertEqual(items(0, .post).count, 3)
         XCTAssertEqual(items(2, .post), items(0, .post))
-        XCTAssertEqual(model.shareTitle(for: items(1, .post)), "3 pictures, 2024 to 2025")
+        XCTAssertEqual(model.shareTitle(for: items(1, .post), of: post), "3 pictures, 2024 to 2025")
         for (index, ids) in [["a", "b"], ["clip"], ["c"]].enumerated() {
             guard case let .post(sent) = items(0, .post)[index] else {
                 return XCTFail("page \(index) is one picture")
@@ -916,13 +916,19 @@ final class ShareExportTests: XCTestCase {
         ])
         // Taken where it was the next day already, by a camera that writes its clock and no
         // place: the file is called by the day its heading says.
+        post.captionInputs = CaptionInputs(
+            startDate: Date(timeIntervalSince1970: 1_704_196_800),
+            endDate: Date(timeIntervalSince1970: 1_704_196_800), season: .winter,
+            timeZoneIdentifier: TimeZone(secondsFromGMT: 14 * 3_600)?.identifier, assetCount: 1
+        )
+        model.pagePlans[post] = pages
         model.persisted.assets[0].creationDate = Date(timeIntervalSince1970: 1_704_196_800)
         model.persisted.assets[0].timeZoneIdentifier = nil
         model.persisted.assets[0].headerClock = 840
         model.rebuildAssetIndex()
-        XCTAssertEqual(model.shareName(for: items(0, .page)), "Manstu 2024-01-03")
+        XCTAssertEqual(model.shareName(for: items(0, .page), of: post), "Manstu 2024-01-03")
         XCTAssertEqual(
-            model.shareTitle(for: [.photo(assetID: "a")]),
+            model.shareTitle(for: [.photo(assetID: "a")], of: post),
             SpokenDate.day(
                 Date(timeIntervalSince1970: 1_704_196_800),
                 timeZone: try XCTUnwrap(TimeZone(secondsFromGMT: 14 * 3_600))
@@ -931,7 +937,7 @@ final class ShareExportTests: XCTestCase {
         // One page: one picture, and the head of the sheet is its day, as it was.
         model.pagePlans[post] = [pages[2]]
         XCTAssertEqual(items(0, .post).count, 1)
-        XCTAssertEqual(model.shareTitle(for: items(0, .post)), model.shareTitle(for: items(0, .page)))
+        XCTAssertEqual(model.shareTitle(for: items(0, .post), of: post), model.shareTitle(for: items(0, .page), of: post))
         // Social apps take ten.
         model.pagePlans[post] = Array(repeating: pages[2], count: 14)
         XCTAssertEqual(items(12, .post).count, 10)
@@ -1042,12 +1048,18 @@ final class ShareExportTests: XCTestCase {
         )]
         model.replacePersistedStateForTesting(state)
         model.rebuildAssetIndex()
+        let post = PostSpec(
+            id: "post", archetype: .heroShot, orderedAssetIDs: ["a"], cropRects: [:],
+            headline: "", subhead: "", trackID: "", seed: 1,
+            provenance: PostProvenance(lens: .hero, clusterID: "", candidateID: ""),
+            cohesionScore: 1
+        )
         let photo = try Self.photograph(type: .jpeg)
         for count in [1, 2] {
             let items = Array(repeating: ShareItem.photo(assetID: "a"), count: count)
             let files = try await ExportService().export(
                 items, from: TestSource(photos: ["a": photo]),
-                named: model.shareName(for: items), into: folder
+                named: model.shareName(for: items, of: post), into: folder
             )
             XCTAssertEqual(files.count, count)
             for name in files.map(\.lastPathComponent) {
