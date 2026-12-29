@@ -49,14 +49,24 @@ extension FeedRanker {
     /// A second and a third press are habit. This many of one thing are not.
     private static let takesOfOneThing = 4
     private static let whileTaking: TimeInterval = 15 * 60
+    /// Three are enough where the best has this `merit`. Read off the test libraries: the
+    /// weakest that was wanted has .49, the best series of tools, leaves and sockets .18.
+    private static let takesOfAMoment = 3
+    private static let momentMerit = EditorOverrides.double("MOMENT", 0.45)
+    /// How near an animal comes to itself on another day. The pets of the test libraries did
+    /// so on two days in three or more, the birds met on walks on one in five.
+    private static let sameAnimal = EditorOverrides.double("SAMEANIMAL", 0.65)
+    /// These come along on walks and holidays. Where one looks like itself again, it does
+    /// not matter where that was.
+    private static let comesAlong: Set<String> = ["cat", "dog", "horse"]
     /// The least page a picture has to bring with it when it joins a post. Where it
     /// brings less it only makes the others smaller.
     private static let roomOfItsOwn = 0.2
 
     /// What the feed leaves in the library, and what is asked of it.
     private struct Leftovers {
-        let desk: EditorDesk
-        let context: RankingContext
+        private(set) var desk: EditorDesk
+        private(set) var context: RankingContext
         let assetSubjectKeys: [String: String]
         let shapes: CaptureShapes
         /// Two pictures of this library nearer than this are about one thing.
@@ -77,6 +87,8 @@ extension FeedRanker {
         /// The animals this library comes back to. One met on a walk is a picture of that
         /// day like any other.
         let companions: Set<String>
+        /// Pictures of those that are another one every time, or that nobody lives with.
+        private(set) var wild: Set<String> = []
         /// Every photograph that was looked at, by date.
         let taken: [(date: Date, id: String)]
         /// What the feed may show, by date.
@@ -127,7 +139,7 @@ extension FeedRanker {
             self.good = plain + (carrying - plain) / 3
             self.clear = plain + (carrying - plain) / 2
             var days: Set<Int> = []
-            var daysOf: [String: Set<Int>] = [:]
+            var met: [String: [(day: Int, id: String)]] = [:]
             let hasPets = assetSubjectKeys.values.contains { RecurringSubjectBudget.pet($0) != nil }
             for asset in context.assets where hasPets && context.signals[asset.stableID] != nil {
                 guard let day = PlaceIdentity.localDayIndex(
@@ -135,11 +147,11 @@ extension FeedRanker {
                 ) else { continue }
                 days.insert(day)
                 if let pet = assetSubjectKeys[asset.stableID].flatMap(RecurringSubjectBudget.pet) {
-                    daysOf[pet, default: []].insert(day)
+                    met[pet, default: []].append((day, asset.stableID))
                 }
             }
-            self.companions = Set(daysOf.filter {
-                $0.value.count >= max(4, days.count / 50)
+            self.companions = Set(met.filter {
+                Set($0.value.map(\.day)).count >= max(4, days.count / 50)
             }.keys)
             let clips = context.assets.filter {
                 $0.mediaType == .video && (
@@ -185,6 +197,30 @@ extension FeedRanker {
                 fair = worth[Int(0.15 * Double(worth.count))]
                 strong = worth[Int(0.25 * Double(worth.count))]
             }
+            if everythingIsKnown, !RuleSwitches.isDisabled("full.wildIsNoPet") {
+                let strangers = met.filter { kind, met in
+                    companions.contains(kind) && !livesHere(met, kind: kind)
+                }
+                wild = Set(strangers.values.joined().map(\.id))
+            }
+        }
+
+        /// Whether these show one animal from day to day, where the reader lives. A pet
+        /// looks like itself. Wild birds only share a name.
+        private func livesHere(_ met: [(day: Int, id: String)], kind: String) -> Bool {
+            let ground = context.placeIdentity
+            let some = stride(from: 0, to: met.count, by: max(1, met.count / 200)).map { met[$0] }
+            let here = some.filter {
+                guard ground.livedInHome != nil, !comesAlong.contains(kind),
+                      let place = desk.assetsByID[$0.id]?.coordinate
+                else { return true }
+                return ground.isRegularGround(place)
+            }
+            var again: Set<Int> = []
+            for one in here where !again.contains(one.day) && here.contains(where: {
+                $0.day != one.day && distance(one.id, $0.id) <= sameAnimal
+            }) { again.insert(one.day) }
+            return again.count * 3 >= Set(some.map(\.day)).count
         }
 
         /// What speaks for a picture and nothing against it, as the two probes say it
@@ -196,7 +232,7 @@ extension FeedRanker {
                 let chance = min(max(chance, 0.02), 0.98)
                 return log(chance / (1 - chance))
             }
-            return 0.48 * odds(desk.worth[id] ?? 0) - 0.42 * odds(junk(id))
+            return 0.48 * odds(context.worth(of: id) ?? 0) - 0.42 * odds(junk(id))
         }
 
         func date(_ id: String) -> Date {
@@ -250,6 +286,67 @@ extension FeedRanker {
             return takes.count >= takesOfOneThing && takes.contains {
                 context.worth(of: $0.id) ?? 0 >= plain && junk($0.id) <= 0.35
             }
+        }
+
+        /// What somebody pressed for again and again, by the best still of it. Where the take
+        /// that was kept says nothing, a dark film among them, nobody had asked the others.
+        /// The best of them come first.
+        func pressedFor() -> [String] {
+            let presses = context.assets.filter {
+                !$0.isScreenshot && context.signals[$0.stableID] != nil
+            }.map { (date: $0.creationDate, id: $0.stableID) }.sorted { $0.date < $1.date }
+            // Of a race there are a thousand in one quarter of an hour. So each is judged
+            // once, and compared with the better ones first: one take among them is enough.
+            let looks = presses.map { context.signals[$0.id]?.look ?? .short([]) }
+            var merits = [Double?](repeating: nil, count: presses.count)
+            func value(_ at: Int) -> Double {
+                if let known = merits[at] { return known }
+                let own = desk.isClip(presses[at].id) ? -.infinity : merit(presses[at].id)
+                merits[at] = own
+                return own
+            }
+            func isTake(_ at: Int, of other: Int) -> Bool {
+                let bar = SameShot.retakeDistance * SameShot.retakeDistance
+                return looks[at].squaredDistance(to: looks[other], below: bar.nextUp) != nil
+            }
+            var good: [(id: String, merit: Double)] = []
+            for (at, (date, id)) in presses.enumerated()
+            where context.takes.contains(id) && !desk.isClip(id) {
+                let first = presses.partitioningIndex { $0.date >= date - whileTaking }
+                let end = presses.partitioningIndex { $0.date > date + whileTaking }
+                guard !desk.hasFace(id), end - first >= takesOfAMoment, value(at) >= momentMerit,
+                      !isFromElsewhere(id) else { continue }
+                let own = value(at)
+                let isBest = !(first..<end).contains {
+                    let other = value($0)
+                    return (other > own || other == own && presses[$0].id < id)
+                        && isTake($0, of: at)
+                }
+                guard isBest else { continue }
+                let takes = (first..<end).filter { isTake($0, of: at) }
+                // One clean take of a job done for a customer is an accident.
+                let isJunk = takes.count { junk(presses[$0].id) > 0.5 } * 2 >= takes.count
+                if takes.count >= takesOfAMoment, !isJunk { good.append((id, own)) }
+            }
+            return good.sorted { ($1.merit, $0.id) < ($0.merit, $1.id) }.map(\.id)
+        }
+
+        /// Gives a say to takes that only lost to another one, each in the occasion of the
+        /// one that was kept, and answers which one that is.
+        mutating func hear(_ takes: [String]) -> [String: String] {
+            var kept: [String: String] = [:]
+            for id in takes where context.eventOfAsset[id] == nil && context.takes.contains(id) {
+                guard let other = moments.filter({
+                    abs($0.date.timeIntervalSince(date(id))) <= whileTaking
+                        && kept[$0.id] == nil && context.eventOfAsset[$0.id] != nil
+                }).map(\.id).min(by: { (distance(id, $0), $0) < (distance(id, $1), $1) })
+                else { continue }
+                kept[id] = other
+                context.worthByID[id] = context.worth(of: id)
+                context.eventOfAsset[id] = context.eventOfAsset[other]
+            }
+            if !kept.isEmpty { desk = EditorDesk(context: context, assetsByID: desk.assetsByID) }
+            return kept
         }
 
         /// A picture to open a new post on, or to join one that was finished without it.
@@ -355,6 +452,13 @@ extension FeedRanker {
             spec.orderedAssetIDs.count(where: isCompanion) * 2 > spec.orderedAssetIDs.count
         }
 
+        /// The animal of the house. What is wild is no pet.
+        func isThePet(_ id: String) -> Bool { isCompanion(id) && !wild.contains(id) }
+
+        func isAboutThePet(_ spec: PostSpec) -> Bool {
+            spec.orderedAssetIDs.count(where: isThePet) * 2 > spec.orderedAssetIDs.count
+        }
+
         func distance(_ id: String, _ other: String) -> Double {
             ReplayMath.vectorDistance(
                 desk.signals[id]?.featureVector ?? [],
@@ -392,7 +496,7 @@ extension FeedRanker {
         /// of these days. The animal of the house looks alike on every one, and its seats ask for
         /// themselves. A copy of `own`, the picture that is looking for company, forbids nothing.
         func isARepeat(_ id: String, beside own: [String] = []) -> Bool {
-            !isLoved(id) && !isCompanion(id) && repeats.contains { gone in
+            !isLoved(id) && !isThePet(id) && repeats.contains { gone in
                 guard SameShot.isSame(id, gone, in: context.sameShot)
                     || abs(date(id).timeIntervalSince(date(gone))) <= Self.sentAgain
                     && isSecondLook(id, at: gone) else { return false }
@@ -612,7 +716,7 @@ extension FeedRanker {
         guard !RuleSwitches.isDisabled("rank.fullerFeed"), !posts.isEmpty,
               !context.worthByID.isEmpty, !context.offered.isEmpty
         else { return outcome }
-        let left = Leftovers(
+        var left = Leftovers(
             context: context,
             assetsByID: context.hidden.reduce(into: assetsByID) { $0[$1.stableID] = $1 },
             assetSubjectKeys: assetSubjectKeys,
@@ -621,11 +725,32 @@ extension FeedRanker {
             ),
             posts: posts, everythingIsKnown: isComplete, repeats: repeats
         )
+        let choices = context.feedState.readerChoices
+        /// Pictures that are the best take of their moment, and those of them to be told.
+        var bestTakes: Set<String> = []
+        var pressed: [String] = []
+        var kept: [String: String] = [:]
+        if isComplete, !RuleSwitches.isDisabled("full.bestTake") {
+            let takes = left.pressedFor()
+            bestTakes = Set(takes)
+            // A page of writing is pressed for as well. It is no post by itself, so it is no
+            // moment for the post of its hour either.
+            pressed = takes.reduce(into: []) { best, id in
+                if !left.isKnown(id, among: Set(best)) { best.append(id) }
+            }.filter {
+                !PostVerdict.declinesAsUtilitySolo(
+                    frame: $0, signals: context.signals, configuration: context.configuration
+                )
+            }
+            kept = left.hear(pressed + (context.feedState.queue + choices.loved.map(\.post)).filter {
+                $0.provenance.clusterID.contains(toldLast)
+            }.flatMap(\.orderedAssetIDs))
+            context = left.context
+        }
         let desk = left.desk
 
         // What the reader hid counts as told: it does not come back in another post, and
         // neither does what looks like it.
-        let choices = context.feedState.readerChoices
         let hidden = Set(choices.hidden.flatMap(\.assetIDs))
         var shown = Set(posts.joined()).union(hidden)
         var told: [String: [String]] = [:]
@@ -648,6 +773,7 @@ extension FeedRanker {
         /// Photographs that nothing speaks against, and nothing for them but that they
         /// may have been taken again and again.
         var plain: [String: [String]] = [:]
+        var wild: [String: [String]] = [:]
         for asset in context.assets
         where context.offered.contains(asset.stableID)
             || context.arrived.contains(asset.stableID) {
@@ -658,6 +784,7 @@ extension FeedRanker {
             guard isWelcome || told[event] == nil && !desk.isClip(id), left.isFit(asset),
                   !hidden.contains(where: { left.isSecondLook(id, at: $0) }), !left.isARepeat(id)
             else { continue }
+            if left.wild.contains(id) { wild[event, default: []].append(id) }
             switch (isWelcome, left.isCompanion(id)) {
             case (true, true): pets[event, default: []].append(id)
             case (true, false): pools[event, default: []].append(id)
@@ -717,8 +844,8 @@ extension FeedRanker {
             if let loved = choices.loved.first(where: { $0.post.tellsTheSameStory(as: spec) }) {
                 let before = loved.post.orderedAssetIDs
                 let more = before.filter {
-                    !shown.contains($0)
-                        && (context.offered.contains($0) || context.arrived.contains($0))
+                    !shown.contains($0) && (context.offered.contains($0)
+                        || context.arrived.contains($0) || kept[$0] != nil)
                 }
                 if !more.isEmpty, Set(spec.orderedAssetIDs).isSubset(of: before) {
                     grow(index, by: more)
@@ -752,16 +879,31 @@ extension FeedRanker {
         }
         /// The new posts of an occasion.
         var born: [String: [Int]] = [:]
+        /// Those of `pressed` whose turn has come.
+        var asked: Set<String> = []
+        /// Generation knows the take that was kept. Its post shows the better one.
+        func post(_ event: String, _ ids: [String]) -> PreparedPost? {
+            guard ids.count == 1, let known = kept[ids[0]], let asset = assetsByID[ids[0]]
+            else { return context.telling?(event, ids) }
+            guard var post = context.telling?(event, [known]) else { return nil }
+            post.spec.cropRects[ids[0]] = CropPlanner.resolvedRect(from: CropPlanner.hint(
+                for: asset, signal: context.signals[ids[0]],
+                frame: PostCandidateGenerator.frameKind(for: post.spec.archetype)
+            ))
+            FeedRanker.show(ids, in: &post, assetsByID: assetsByID, context: context)
+            return post
+        }
         /// Makes a post of these, the best of them first and the others as they came.
         func tell(_ event: String, _ whole: [String]) {
-            let isCaredFor = whole.count == 1 && left.isCaredFor(whole[0])
+            let isAsked = whole.count == 1 && asked.contains(whole[0])
+            let isCaredFor = isAsked || whole.count == 1 && left.isCaredFor(whole[0])
             guard hasRoom(for: whole), !closed.contains(event),
                   isCaredFor || left.hasAReason(whole), !left.areNobodysDay(whole)
             else { return }
             let stills = whole.filter { !desk.isClip($0) }
             let openers = isCaredFor || stills.isEmpty ? whole : stills.filter(left.isStrong)
             guard let opener = openingFrame(of: openers, desk: desk),
-                  let post = context.telling?(event, [opener] + whole.filter { $0 != opener }.sorted {
+                  let post = post(event, [opener] + whole.filter { $0 != opener }.sorted {
                       left.date($0) == left.date($1) ? $0 < $1 : left.date($0) < left.date($1)
                   })
             else { return }
@@ -772,6 +914,8 @@ extension FeedRanker {
             case .publish, .decline(check: "singleMomentPost"),
                  .trim(dropping: _, check: "singleMomentPost"):
                 add(post, to: event)
+            // That nothing in it has a name says little where somebody pressed again.
+            case .decline(check: "namelessSolo") where isAsked: add(post, to: event)
             // The judge wants a face close by. Friends send each other from head to foot.
             case .decline(check: "acquiredSolo") where left.isFromAFriend(whole[0]):
                 add(post, to: event)
@@ -801,10 +945,10 @@ extension FeedRanker {
             for loved in choices.loved.map(\.post)
             where new.count < free && loved.provenance.clusterID.contains(toldLast)
                 && loved.orderedAssetIDs.allSatisfy({
-                    context.offered.contains($0) && !shown.contains($0)
+                    (context.offered.contains($0) || kept[$0] != nil) && !shown.contains($0)
                 }) {
                 if let event = context.eventOfAsset[loved.orderedAssetIDs[0]],
-                   let post = context.telling?(event, loved.orderedAssetIDs) {
+                   let post = post(event, loved.orderedAssetIDs) {
                     add(post, to: event)
                 }
             }
@@ -825,6 +969,7 @@ extension FeedRanker {
             }
         }
 
+        var reach = isComplete ? TimeInterval.infinity : 2 * oneThing
         /// Posts take in more of their own occasion. Each picture goes to the telling it
         /// was taken in the middle of, as long as that one has room. What a new post left
         /// over it left for a reason, and no other post is about it, unless both are about
@@ -846,7 +991,7 @@ extension FeedRanker {
                     var home: (index: Int, away: TimeInterval)?
                     for host in homes {
                         let away = away(host)
-                        if away < home?.away ?? (isComplete ? .infinity : 2 * oneThing) {
+                        if away < home?.away ?? reach {
                             home = (host, away)
                         }
                     }
@@ -891,12 +1036,13 @@ extension FeedRanker {
 
         // Of an occasion that has one picture to stop for, that one is enough, as long
         // as the feed stays one of stories and has not shown the scene before.
+        var seats = 0
         if isComplete, new.count < most {
             let feed = context.feedState.queue + (selected + new.map(\.index)).map { prepared[$0].spec }
             let lone = Double(feed.count { $0.orderedAssetIDs.count == 1 })
             let before = Double(max(1, feed.count - new.count))
             let share = max(singles, lone / before)
-            var seats = max(shortFeed - feed.count, share < 1
+            seats = max(shortFeed - feed.count, share < 1
                 ? Int((share * Double(feed.count) - lone) / (1 - share)) : .max)
             let candidates = pools.merging(plain, uniquingKeysWith: +).flatMap { event, pool in
                 told[event] != nil ? [] : pool.filter {
@@ -915,9 +1061,13 @@ extension FeedRanker {
         // The animal of the house is photographed every week, each picture a good one and
         // most of them the same one. Its posts begin with what looks least like the
         // pictures of it that the feed shows.
+        let ahead = new.count
         if isComplete, !pets.isEmpty {
             let feed = context.feedState.queue + (selected + new.map(\.index)).map { prepared[$0].spec }
             var seats = feed.count / postsPerPet - feed.count(where: left.isAboutCompanion)
+            /// Those of the animal of the house. What is wild takes none of them, whenever
+            /// it was told.
+            var own = feed.count / postsPerPet - feed.count(where: left.isAboutThePet)
             pets = pets.filter { told[$0.key] == nil }
             var known: [String] = []
             /// How far each picture that is left is from the nearest one known.
@@ -928,8 +1078,11 @@ extension FeedRanker {
                     nearest[id] = ids.reduce(nearest[id] ?? 2) { min($0, left.between(id, $1).look) }
                 }
             }
-            if seats > 0 { know(shown.filter(left.isCompanion)) }
-            while seats > 0 {
+            if own > 0 { know(shown.filter(left.isCompanion)) }
+            while own > 0 {
+                if seats <= 0 {
+                    pets = pets.mapValues { $0.filter { !left.wild.contains($0) } }
+                }
                 var next: (event: String, news: Double)?
                 for (event, pool) in pets.sorted(by: { $0.key < $1.key }) {
                     let news = pool.map { (nearest[$0] ?? 2) + 0.5 * desk.appeal($0) }.max() ?? 0
@@ -943,10 +1096,12 @@ extension FeedRanker {
                 tell(next.event, whole)
                 for post in new[count...] {
                     seats -= 1
+                    if left.isAboutThePet(prepared[post.index].spec) { own -= 1 }
                     know(prepared[post.index].spec.orderedAssetIDs.filter(left.isCompanion))
                 }
             }
         }
+        seats -= new.count - ahead
         /// More of its own minute for a post that has hardly anything.
         func company(for spec: PostSpec) -> [String] {
             guard spec.orderedAssetIDs.count < ofOneThing, spec.archetype != .thenAndNow,
@@ -955,8 +1110,13 @@ extension FeedRanker {
             else { return [] }
             return left.company(for: spec.orderedAssetIDs, shown: shown, hidden: hidden)
         }
+        /// The best take of a moment is shown alone: the same flowers from a step further
+        /// back are no company.
+        func isABestTake(_ spec: PostSpec) -> Bool {
+            spec.orderedAssetIDs.count == 1 && bestTakes.contains(spec.orderedAssetIDs[0])
+        }
         // The posts at the top were made before the rest had been looked at.
-        for spec in context.feedState.queue where isComplete {
+        for spec in context.feedState.queue where isComplete && !isABestTake(spec) {
             let more = company(for: spec)
             guard !more.isEmpty else { continue }
             show(more)
@@ -964,12 +1124,15 @@ extension FeedRanker {
                 grown(spec, by: more).restated(with: more.compactMap { assetsByID[$0] })
             )
         }
-        for index in selected + new.map(\.index) {
-            let more = company(for: prepared[index].spec)
-            guard !more.isEmpty else { continue }
-            grow(index, by: more)
-            outcome.joined += 1
+        func accompany(_ posts: [Int]) {
+            for index in posts {
+                let more = company(for: prepared[index].spec)
+                guard !more.isEmpty else { continue }
+                grow(index, by: more)
+                outcome.joined += 1
+            }
         }
+        accompany(selected + new.map(\.index))
         outcome.joined += outcome.rejoined.count
         outcome.told = new.sorted {
             $0.value == $1.value ? $0.index < $1.index : $0.value > $1.value
@@ -979,6 +1142,46 @@ extension FeedRanker {
             prepared: prepared, assetsByID: assetsByID, context: context,
             isAboutCompanion: left.isAboutCompanion
         )
+        if isComplete {
+            // Behind all of that, so that none of it moves: moments by their best take, and what
+            // is wild. Each joins the post of its hour, or is told where nothing of that hour is.
+            let before = new.count
+            let lengths = prepared.map(\.spec.orderedAssetIDs.count)
+            asked = Set(pressed.filter { id in
+                assetsByID[id].map(left.isFit) == true && !gone.contains(kept[id] ?? id)
+                    && !left.isThePet(id)
+                    && !left.isKnown(id, among: shown) && !left.isARepeat(id)
+            })
+            for id in asked { wild[context.eventOfAsset[id] ?? "", default: []].append(id) }
+            let (everyPool, everyReach) = (pools, reach)
+            (pools, reach) = (wild, 2 * oneThing)
+            takeIn { asked.contains($0) || left.isStrong($0) }
+            let candidates = pools.flatMap { event, pool in Set(pool).map { (event: event, id: $0) } }
+                .filter { asked.contains($0.id) || left.carriesAPost($0.id) }
+                .sorted { left.isBetter($0.id, $1.id) }
+            for (event, id) in candidates where told[event] == nil && !left.isKnown(id, among: shown)
+                && shown.allSatisfy({ abs(left.date($0).timeIntervalSince(left.date(id))) > reach }) {
+                let isFree = asked.contains(id) && !RuleSwitches.isDisabled("full.takesNeedNoSeat")
+                let count = new.count
+                if isFree || seats > 0 { tell(event, [id]) }
+                if !isFree { seats -= new.count - count }
+            }
+            // Now, or the next run would find it and change a post that somebody has seen.
+            accompany(prepared.indices.filter {
+                let spec = prepared[$0].spec
+                return $0 >= lengths.count
+                    ? !isABestTake(spec) : spec.orderedAssetIDs.count > lengths[$0]
+            })
+            outcome.told += new[before...]
+                .sorted { ($1.value, $0.index) < ($0.value, $1.index) }.map(\.index)
+            weave(
+                Array(outcome.told.suffix(new.count - before)), into: &selected,
+                prepared: prepared, assetsByID: assetsByID, context: context,
+                isAboutCompanion: left.isAboutCompanion
+            )
+            (pools, reach) = (everyPool, everyReach)
+        }
+
         return outcome
     }
 

@@ -78,7 +78,9 @@ public enum RuleSwitches {
         // feed (2): where the feed ends, and the order of a new visit, which moves no
         // post in or out, so no score depends on it.
         "feed.endsWhileGood", "feed.visitOrder",
-        // opening (1): when a first feed opens. It touches no feed that is up.
+        // full (3): what the last pass adds behind everything else.
+        "full.bestTake", "full.takesNeedNoSeat", "full.wildIsNoPet",
+        // opening (2): when a first feed opens. It touches no feed that is up.
         "opening.slowPhone", "opening.wholeDays",
         // foreign (2): what a missing camera's name says.
         "foreign.enough", "foreign.unopenedAreOwn",

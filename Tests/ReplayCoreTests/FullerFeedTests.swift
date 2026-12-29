@@ -1209,6 +1209,12 @@ struct FullerFeedTests {
         let after = feed([told] + others + [known], leaving: dog, pets: Set(dog.map(\.id) + ["sofa"]))
         #expect(after.count == 23)
         #expect(after.contains(["dog4"]))
+
+        // One dog looks like itself all its life, and its seats ask for themselves what the
+        // feed shows. What was taken out as a repeat keeps no picture of another day away.
+        let taken = Frame(id: "gone", day: 400, axis: 50, turned: off(0.6), worth: 0.2, faces: 0)
+        let pets = Set((dog + [taken]).map(\.id) + ["sofa"])
+        #expect(feed([told] + others + [known], leaving: dog + [taken], pets: pets, repeats: ["gone"]) == after)
     }
 
     @Test func anAnimalMetOnTheWayIsAPictureLikeAnyOther() {

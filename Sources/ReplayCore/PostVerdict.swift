@@ -289,13 +289,6 @@ public enum PostVerdict {
         guard !frames.isEmpty else { return .publish }
 
         if frames.count == 1 {
-            if !standsAlone(frames[0], assetsByID: assetsByID, worthByID: worthByID),
-               declinesAsNamelessSolo(
-                   post: post, frame: frames[0], signals: signals, bars: bars
-               ) {
-                tally.fire("namelessSolo")
-                return .decline(check: "namelessSolo")
-            }
             if declinesAsAcquiredSolo(
                 frame: frames[0], signals: signals,
                 asset: assetsByID[frames[0]], shapes: shapes
@@ -308,6 +301,15 @@ public enum PostVerdict {
             ) {
                 tally.fire("utilitySolo")
                 return .decline(check: "utilitySolo")
+            }
+            // Asked last: `FeedRanker.tellMore` overrules it for what somebody pressed for
+            // again and again, and a page of writing has to be refused by then.
+            if !standsAlone(frames[0], assetsByID: assetsByID, worthByID: worthByID),
+               declinesAsNamelessSolo(
+                   post: post, frame: frames[0], signals: signals, bars: bars
+               ) {
+                tally.fire("namelessSolo")
+                return .decline(check: "namelessSolo")
             }
             return .publish
         }
@@ -651,7 +653,7 @@ public enum PostVerdict {
     /// this a semantic wall. `namelessSolo` cannot catch a slide with a lecturer in
     /// front of it, because the post names something. The same company clause
     /// spares a friend at a whiteboard.
-    private static func declinesAsUtilitySolo(
+    static func declinesAsUtilitySolo(
         frame: String,
         signals: [String: VisionSignals],
         configuration: TuningConfiguration
