@@ -42,6 +42,31 @@ struct ReaderChoicesTests {
         #expect(choices.loved.isEmpty)
     }
 
+    /// The day of a post they loved is told with more of it around. The heart is on that post
+    /// while it is on the screen, and it is still another story.
+    @Test func theHeartIsOnThePostThatTellsAllOfIt() {
+        var choices = ReaderChoices()
+        choices.love(.sample(id: "one", assetIDs: ["a", "b"]), at: day)
+        let whole = PostSpec.sample(id: "day", assetIDs: ["c", "b", "a"])
+        #expect(choices.hasAHeart(whole) && !choices.isLoved(whole))
+        #expect(!choices.hasAHeart(.sample(id: "half", assetIDs: ["a", "c"])))
+        #expect(choices.unlove(whole) == ["one"])
+        #expect(choices.loved.isEmpty)
+    }
+
+    /// They loved the whole day once and one picture of it another time. A tap takes back the
+    /// heart of what is on the screen, and the next one the heart that still shows.
+    @Test func oneTapTakesBackOneHeart() {
+        var choices = ReaderChoices()
+        let whole = PostSpec.sample(id: "day", assetIDs: ["a", "b", "c"])
+        choices.love(whole, at: day)
+        choices.love(.sample(id: "one", assetIDs: ["a"]), at: day + 1)
+        #expect(choices.unlove(whole) == ["day"])
+        #expect(choices.loved.map(\.id) == ["one"] && choices.hasAHeart(whole))
+        #expect(choices.unlove(whole) == ["one"])
+        #expect(!choices.hasAHeart(whole))
+    }
+
     @Test func deletedPhotographsDropOutWhenItIsRead() {
         var choices = ReaderChoices()
         choices.love(.sample(id: "gone", assetIDs: ["x"]), at: day)

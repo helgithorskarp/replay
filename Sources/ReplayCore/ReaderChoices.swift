@@ -38,16 +38,26 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
         loved.contains { $0.post.tellsTheSameStory(as: post) }
     }
 
+    /// Whether the heart is on this post when it is on the screen: its own, or one that was
+    /// given to a post whose photographs are all in this one. A remade feed may tell the same
+    /// day with more of it around them.
+    public func hasAHeart(_ post: PostSpec) -> Bool {
+        loved.contains { post.tellsAll(of: $0.post) }
+    }
+
     public mutating func love(_ post: PostSpec, at date: Date) {
         guard !isLoved(post) else { return }
         loved.insert(LovedPost(post: post, lovedAt: date), at: 0)
     }
 
-    /// Returns the ids the heart was kept under, which may not be `post.id`.
+    /// Takes back the heart that was given to this post. One that has none of its own shows
+    /// those of the posts that lie whole in it, and they go together. Returns the ids they
+    /// were kept under, which may not be `post.id`.
     @discardableResult
     public mutating func unlove(_ post: PostSpec) -> Set<String> {
-        let gone = loved.filter { $0.post.tellsTheSameStory(as: post) }
-        loved.removeAll { $0.post.tellsTheSameStory(as: post) }
+        let gone = isLoved(post) ? loved.filter { $0.post.tellsTheSameStory(as: post) }
+            : loved.filter { post.tellsAll(of: $0.post) }
+        loved.removeAll(where: gone.contains)
         return Set(gone.map(\.id))
     }
 
@@ -168,6 +178,17 @@ public struct HiddenChoice: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+extension ReaderChoices {
+    /// The songs that belong to posts with a heart, by the post that tells the same story
+    /// now. A feed made anew deals all others again.
+    func songs(of posts: [PostSpec]) -> [String: String] {
+        guard !loved.isEmpty else { return [:] }
+        return posts.reduce(into: [:]) { songs, post in
+            songs[post.id] = loved.first { $0.post.tellsTheSameStory(as: post) }?.post.trackID
+        }
+    }
+}
+
 extension PostSpec {
     /// The same post, or another making of it from exactly the same
     /// photographs.
@@ -177,6 +198,13 @@ extension PostSpec {
               !orderedAssetIDs.isEmpty
         else { return false }
         return Set(orderedAssetIDs) == Set(other.orderedAssetIDs)
+    }
+
+    /// The same story, or one that shows every photograph of it.
+    public func tellsAll(of other: PostSpec) -> Bool {
+        tellsTheSameStory(as: other)
+            || !other.orderedAssetIDs.isEmpty
+                && other.orderedAssetIDs.allSatisfy(orderedAssetIDs.contains)
     }
 
     /// The post without the photographs that fail the test, or nil when none

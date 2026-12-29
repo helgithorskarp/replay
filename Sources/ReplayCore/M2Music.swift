@@ -339,11 +339,15 @@ public enum MusicSequencePlanner {
     /// that felt repetitive however much music was added. The neighborhood used
     /// to be a fixed five tracks and the cooldown a fixed three, so a catalogue
     /// five times larger still rotated five songs on a three-post gap.
+    ///
+    /// `songs` are those some of the posts have to keep, by post. The others are dealt
+    /// around them.
     public static func assign(
         posts: [PostSpec],
         moodsByCandidateID: [String: MusicMoodVector],
         tracks: [MusicTrack],
-        priorTrackIDs: [String] = []
+        priorTrackIDs: [String] = [],
+        keeping songs: [String: String] = [:]
     ) throws -> [PostSpec] {
         let manifest = try MusicManifest(tracks: tracks)
         let catalogue = manifest.tracks.count
@@ -377,9 +381,19 @@ public enum MusicSequencePlanner {
         let moods = posts.map { moodsByCandidateID[$0.provenance.candidateID] }
         var wanted = MusicStanding.of(moods.compactMap { $0 })[...]
         let offered = Array(zip(manifest.tracks, MusicStanding.of(manifest.tracks)))
+        let kept = posts.map { songs[$0.id].flatMap { trackIDs.contains($0) ? $0 : nil } }
 
-        return zip(posts, moods).map { post, mood in
-            guard mood != nil, let target = wanted.popFirst() else {
+        return posts.indices.map { place in
+            let (post, mood) = (posts[place], moods[place])
+            let target = mood == nil ? nil : wanted.popFirst()
+            if let song = kept[place] {
+                history.append(song)
+                usageCounts[song, default: 0] += 1
+                var staying = post
+                staying.trackID = song
+                return staying
+            }
+            guard let target else {
                 history.append(post.trackID)
                 usageCounts[post.trackID, default: 0] += 1
                 return post
@@ -400,6 +414,7 @@ public enum MusicSequencePlanner {
                 index < minimumPoolSize || item.distance <= bestDistance + 0.08
             }.map(\.element)
             let blocked = Set(history.suffix(effectiveCooldown))
+                .union(kept[place...].prefix(effectiveCooldown + 1).compactMap(\.self))
             var eligible = neighborhood.filter { !blocked.contains($0.track.id) }
             if eligible.isEmpty {
                 eligible = ranked.filter { !blocked.contains($0.track.id) }

@@ -316,7 +316,7 @@ struct PostCoherenceSplitTests {
         )
         #expect(others.count == 2)
         #expect(!others.contains { $0.id == part.id })
-        #expect(!others.contains(where: state.readerChoices.isLoved))
+        #expect(!others.contains(where: state.readerChoices.hasAHeart))
 
         // The very same part is still known by its id.
         #expect(try strangers(one, other, state: state).contains { $0.id == part.id })

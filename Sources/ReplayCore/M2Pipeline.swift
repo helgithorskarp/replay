@@ -358,6 +358,42 @@ public enum ReplayPipeline {
         }
     }
 
+    /// One shot stands in one post, and what they loved keeps it: its other takes leave the
+    /// posts nobody loved, as if they were deleted in Photos. Two takes they loved both stay.
+    ///
+    /// Two pictures are still a post here. One that would go with something else in it that
+    /// has a heart stays as it is.
+    static func withoutOtherTakes(
+        ofWhatTheyLovedIn posts: [PostSpec], beside held: [PostSpec] = [],
+        choices: ReaderChoices, hearts: Set<String> = [], timeZone: TimeZone,
+        in shot: SameShot.Context
+    ) -> [PostSpec] {
+        var shot = shot
+        // As in the last pass: films that a friend sent in one second are many films.
+        shot.filmsOfOneSecondAreMany = true
+        let loved = Set(choices.loved.flatMap(\.post.orderedAssetIDs))
+        let standing = (held + posts).flatMap(\.orderedAssetIDs).filter(loved.contains)
+            .compactMap { shot.assets[$0] }
+        var configuration = shot.configuration
+        configuration.minimumShrunkenStoryAssets = 2
+        return standing.isEmpty ? posts : posts.compactMap { post in
+            let ids = post.orderedAssetIDs
+            guard !choices.hasAHeart(post) else { return post }
+            let gone = Set(ids.filter { id in
+                guard !loved.contains(id), let take = shot.assets[id] else { return false }
+                return standing.contains {
+                    abs($0.creationDate.timeIntervalSince(take.creationDate)) <= SameShot.stillWindow
+                        && !ids.contains($0.stableID) && SameShot.isSame($0, take, in: shot)
+                }
+            })
+            guard !gone.isEmpty else { return post }
+            if let left = post.removing(
+                gone, assets: shot.assets, deviceTimeZone: timeZone, configuration: configuration
+            ), !choices.mostlyRepeatsAHiddenStory(left.orderedAssetIDs) { return left }
+            return loved.union(hearts).subtracting(gone).isDisjoint(with: ids) ? nil : post
+        }
+    }
+
     /// Executes the pure Core pipeline. Invalid music is reported in
     /// `pipelineErrors` and yields no new posts rather than crashing a streaming
     /// indexing session; the stricter manifest/matcher APIs remain throwing.
@@ -1089,6 +1125,14 @@ public enum ReplayPipeline {
         rankingResult.posts.removeAll {
             hiddenStories.mostlyRepeatsAHiddenStory($0.orderedAssetIDs)
         }
+        if !feedIsFinished {
+            rankingResult.posts = withoutOtherTakes(
+                ofWhatTheyLovedIn: rankingResult.posts,
+                beside: workingFeedState.queue + (rankingResult.rejoined ?? []),
+                choices: workingFeedState.readerChoices, hearts: isLoved,
+                timeZone: input.deviceTimeZone, in: sameShot
+            )
+        }
         // The opening must not be one post. Applied after ranking has chosen and
         // ordered, and before music sequencing, so it sees the order that ships. Only
         // newly ranked posts are touched; the retained queue contributes just its
@@ -1143,7 +1187,8 @@ public enum ReplayPipeline {
                     posts: rankingResult.posts,
                     moodsByCandidateID: moodsByCandidateID,
                     tracks: input.musicTracks,
-                    priorTrackIDs: workingFeedState.queue.map(\.trackID)
+                    priorTrackIDs: workingFeedState.queue.map(\.trackID),
+                    keeping: workingFeedState.readerChoices.songs(of: rankingResult.posts)
                 )
             } catch {
                 // Materialization already validated the same manifest. Keep

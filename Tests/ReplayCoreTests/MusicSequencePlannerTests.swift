@@ -85,6 +85,41 @@ struct MusicSequencePlannerTests {
         #expect(Set(first.prefix(5).map(\.trackID)).count >= 4)
     }
 
+    /// A feed made anew deals its songs again. What somebody gave a heart keeps the one it had
+    /// then, and no post close to it plays the same.
+    @Test
+    func aPostWithAHeartKeepsItsSong() throws {
+        let tracks = (0..<12).map { sequenceTrack($0, energy: 0.2 + Double($0) * 0.05) }
+        let posts = (0..<30).map(sequencePost)
+        let moods = Dictionary(uniqueKeysWithValues: posts.enumerated().map {
+            ($1.provenance.candidateID, MusicMoodVector(
+                energy: 0.2 + Double($0 % 7) * 0.1, valence: 0.6, warmth: 0.7, night: 0.1
+            ))
+        })
+        func songs(_ choices: ReaderChoices) throws -> [String] {
+            try MusicSequencePlanner.assign(
+                posts: posts, moodsByCandidateID: moods, tracks: tracks,
+                keeping: choices.songs(of: posts)
+            ).map(\.trackID)
+        }
+        let dealt = try songs(ReaderChoices())
+        var choices = ReaderChoices()
+        // The song that another post two places on would play, so that one has to choose again.
+        for (place, song) in [(6, dealt[8]), (17, dealt[19]), (20, "a song that is gone")] {
+            #expect(dealt[place] != song)
+            // The feed has it under another name now.
+            var loved = posts[place]
+            (loved.id, loved.trackID) = ("then \(place)", song)
+            choices.love(loved, at: .now)
+        }
+        let kept = try songs(choices)
+        #expect(kept[6] == dealt[8] && kept[17] == dealt[19])
+        #expect(tracks.map(\.id).contains(kept[20]))
+        for place in kept.indices {
+            #expect(!kept[max(0, place - 3)..<place].contains(kept[place]), "\(place)")
+        }
+    }
+
     @Test
     func cooldownStaysInsideTheClosestMusicalNeighborhood() throws {
         let close = (0..<5).map {

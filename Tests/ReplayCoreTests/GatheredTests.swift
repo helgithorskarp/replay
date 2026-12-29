@@ -466,6 +466,42 @@ struct GatheredTests {
         }
     }
 
+    /// They exchanged a picture of a gathered post for another take of it, and loved the post.
+    /// Made anew the feed shows it as they loved it, and the first take nowhere.
+    @Test func aFeedMadeAnewKeepsEveryTakeTheyLoved() throws {
+        var its = life(babyDays: 0..<14)
+        // The last pass asks how much each picture is worth, and theirs is worth less.
+        var weights = [Double](repeating: 0, count: 256 + JunkProbe.assetScalars(
+            asset: its.assets[0], signal: try #require(its.signals[its.assets[0].stableID])
+        ).count)
+        its.configuration.junkProbe = JunkProbe(weights: weights, bias: -3)
+        weights[255] = -2
+        its.configuration.worthinessProbe = JunkProbe(weights: weights, bias: 0.2)
+        let month = try #require(ReplayPipeline.run(its).state.queue.first {
+            $0.provenance.clusterID.hasPrefix("gathered:")
+        })
+        let first = month.orderedAssetIDs[1]
+        let asset = try #require(its.assets.first { $0.stableID == first })
+        its.assets.append(AssetRecord(
+            stableID: "again", creationDate: asset.creationDate.addingTimeInterval(40),
+            timeZoneIdentifier: "UTC"
+        ))
+        let seen = try #require(its.signals[first])
+        var look = seen.featureVector.map { $0 * 0.9 }
+        look[255] = 0.436
+        its.signals["again"] = VisionSignals(
+            assetID: "again", aestheticScore: 0.6, faceRects: seen.faceRects,
+            sceneLabels: seen.sceneLabels, featureVector: look
+        )
+        var loved = month
+        loved.orderedAssetIDs[1] = "again"
+        its.feedState.readerChoices.love(loved, at: Self.may)
+        let shown = ReplayPipeline.run(its).state.queue.flatMap(\.orderedAssetIDs)
+        #expect(Set(shown).isSuperset(of: loved.orderedAssetIDs))
+        #expect(!shown.contains(first))
+        #expect(Set(shown).count == shown.count)
+    }
+
     /// A day loses all of its pictures but one, and its post leaves the feed. The month
     /// takes in the one that is left, and it stays on show.
     @Test(arguments: [7, 11])

@@ -208,6 +208,22 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertFalse(model.persisted.feedState.likedPostIDs.contains("a"))
     }
 
+    /// A remade feed may tell the day of a loved post with more of it around. The heart is
+    /// on that post, and taking it back there takes it back.
+    func testTheHeartIsOnThePostThatTellsAllOfIt() {
+        let loved = post("a", ["1", "2"]), day = post("day", ["3", "1", "4", "2"])
+        let model = model([loved, day])
+        model.toggleLike(loved)
+        XCTAssertTrue(model.isLiked(day))
+        XCTAssertFalse(model.isLiked(post("half", ["1", "3"])), "one of the two is not in it")
+        XCTAssertEqual(model.lovedPosts.map(\.orderedAssetIDs), [["1", "2"]], "Loved keeps what they loved")
+
+        model.toggleLike(day)
+        XCTAssertTrue(model.lovedPosts.isEmpty)
+        XCTAssertFalse(model.isLiked(loved))
+        XCTAssertFalse(model.persisted.feedState.likedPostIDs.contains("a"))
+    }
+
     func testPhotosThatLeftTheLibraryDropOutOfLoved() {
         let kept = post("a", ["1", "2"]), gone = post("b", ["3"])
         let model = model([kept, gone])

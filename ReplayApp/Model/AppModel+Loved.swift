@@ -5,7 +5,7 @@ import ReplayCore
 extension AppModel {
     func isLiked(_ post: PostSpec) -> Bool {
         _ = persistedStateRevision
-        return persisted.feedState.readerChoices.isLoved(post)
+        return persisted.feedState.readerChoices.hasAHeart(post)
     }
 
     /// The post itself is kept, not its id, so it outlives the queue it came

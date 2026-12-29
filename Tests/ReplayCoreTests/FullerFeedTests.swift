@@ -181,9 +181,14 @@ struct FullerFeedTests {
             looseBar: loose ?? alike, gone: gone, repeats: repeats,
             pageLaw: PageLaw(assetsByID: byID, signals: signals), context: context
         )
-        return state.queue.map { old in
-            (outcome.rejoined.first { $0.id == old.id } ?? old).orderedAssetIDs
-        } + selected.map { prepared[$0].spec.orderedAssetIDs }
+        let held = state.queue.map { old in outcome.rejoined.first { $0.id == old.id } ?? old }
+        let new = selected.map { prepared[$0].spec }
+        // The last sweep of the pipeline.
+        return (held + (finished ? new : ReplayPipeline.withoutOtherTakes(
+            ofWhatTheyLovedIn: new, beside: held, choices: choices,
+            hearts: Set(assets.filter(\.isFavorite).map(\.stableID)), timeZone: .gmt,
+            in: context.sameShot
+        ))).map(\.orderedAssetIDs)
     }
 
     private static func post(
@@ -787,6 +792,233 @@ struct FullerFeedTests {
         // Unless they never want to see it again, or a wall has taken it out.
         #expect(feed([told], leaving: [], choices: loved, banished: left) == [["a", "c"]])
         #expect(feed([told], leaving: [], choices: loved) == [["a", "c"]])
+    }
+
+    /// Two takes of one shot stood in the post they loved, and a third picture of that hour.
+    /// The new feed chose other takes. Theirs stand there again, each in the place of the
+    /// take that is likest, and the third beside them.
+    @Test func theTakesOfAPostWithAHeartAreTheOnesShown() {
+        func take(_ id: String, second: Double, turned: Double, worth: Double = 0.8) -> Frame {
+            Frame(id: id, day: 100, minute: second / 60, axis: 56, turned: off(turned), worth: worth)
+        }
+        let shown = [take("one", second: 0, turned: 0), take("two", second: 40, turned: 0.6)]
+        let theirs = [
+            take("one again", second: 4, turned: 0.1, worth: 0.3),
+            take("two again", second: 44, turned: 0.65, worth: 0.3),
+            Frame(id: "third", day: 100, minute: 12, axis: 60, worth: 0.3),
+        ]
+        let post = Self.post("day", theirs.map(\.id), at: start).spec
+        let loved = ReaderChoices(loved: [LovedPost(post: post, lovedAt: start)])
+        #expect(feed(pairs + [shown], leaving: theirs).contains(["one", "two"]))
+        let again = feed(pairs + [shown], leaving: theirs, choices: loved)
+        #expect(again.last == ["one again", "two again", "third"])
+        #expect(again.dropLast() == feed(pairs + [shown], leaving: theirs).dropLast())
+        // Of a day that nothing else is told of, the post they loved is told again.
+        let unloved = feed(pairs, leaving: theirs), told = feed(pairs, leaving: theirs, choices: loved)
+        #expect(!unloved.joined().contains { $0.contains("again") })
+        #expect(told.filter { !unloved.contains($0) } == [["one again", "two again", "third"]])
+        #expect(told.count == unloved.count + 1)
+        // One of the two is up already, and the other is the same shot.
+        let half = [theirs[0], take("two", second: 8, turned: 0.2)]
+        let one = feed(pairs + [[half[0]]], leaving: [half[1]], choices: ReaderChoices(loved: [
+            LovedPost(post: Self.post("day", half.map(\.id), at: start).spec, lovedAt: start),
+        ]))
+        #expect(one.last == ["one again"])
+    }
+
+    /// The new feed shows a shot they loved in another post, by the take of six seconds later.
+    /// The post they loved shows it as they knew it, and the other one gives up its take.
+    @Test(arguments: ["p0", "day-0\(FeedRanker.toldLast)b"])
+    func aLovedShotStandsInOnePost(of name: String) {
+        let theirs = Frame(id: "b", day: 0, minute: 30, axis: 56)
+        let isPart = name == "p0"
+        let post = Self.post(name, isPart ? ["a", "c", "b"] : ["b"], at: start).spec
+        func told(_ other: Frame) -> Set<[String]> {
+            let month = [Frame(id: "m", day: 9, axis: 48), other, Frame(id: "n", day: 12, axis: 52)]
+            return Set(feed(
+                [self.told, month] + pairs.dropFirst(), leaving: [theirs],
+                choices: ReaderChoices(loved: [LovedPost(post: post, lovedAt: start)])
+            ).filter { !Set($0).isDisjoint(with: ["a", "b", "b again", "m"]) })
+        }
+        let whole: Set = isPart ? [["a", "b", "c"]] : [["a", "c"], ["b"]]
+        let take = Frame(id: "b again", day: 0, minute: 30.1, axis: 56, turned: off(0.26))
+        #expect(told(take) == whole.union([["m", "n"]]))
+        // Saved once more the day after, it takes nothing away from the post they loved.
+        let copy = Frame(id: "b again", day: 1, axis: 56, header: false, place: false)
+        #expect(told(copy).isSuperset(of: whole))
+    }
+
+    /// A gathered post they loved has all of its pictures, also where another take of one was
+    /// told in the new feed, in a post or alone.
+    @Test(arguments: [0.3, 0.5]) func aLovedGatheredPostKeepsItsTake(worth: Double) {
+        let three = (0..<3).map {
+            Frame(id: "g\($0)", day: 100 + 30 * $0, axis: 50 + 2 * $0, worth: worth, near: false)
+        }
+        let again = Frame(
+            id: "g1 again", day: 130, minute: 0.1, axis: 52, turned: off(0.26), worth: worth, near: false
+        )
+        let post = Self.post("gathered:g0", three.map(\.id), at: start).spec
+        let choices = ReaderChoices(loved: [LovedPost(post: post, lovedAt: start)])
+        let month = [Frame(id: "m", day: 120, axis: 40), again, Frame(id: "n", day: 135, axis: 42)]
+        for (told, left) in [(month, [["m", "n"]]), ([again], [])] {
+            let feed = feed([told] + pairs, leaving: three, choices: choices)
+            #expect(Set(feed.filter { !Set($0).isDisjoint(with: ["m", "g0", "g1", "g1 again", "g2"]) })
+                == Set([["g0"], ["g1"], ["g2"]] + left))
+        }
+    }
+
+    /// Two posts of the new feed show another take each of one shot they loved, and theirs is
+    /// told all the same.
+    @Test func aLovedShotWithTwoOtherTakesIsTold() {
+        let one = Frame(id: "b1", day: 0, minute: 30.1, axis: 56, turned: off(0.26))
+        let two = Frame(id: "b2", day: 0, minute: 29.9, axis: 56, turned: off(0.26))
+        let theirs = Frame(id: "b", day: 0, minute: 30, axis: 56)
+        let post = Self.post("day-0\(FeedRanker.toldLast)b", ["b"], at: start).spec
+        let told = feed(
+            [[Frame(id: "m", day: 9, axis: 48), one, Frame(id: "n", day: 12, axis: 52)],
+             [Frame(id: "k", day: 20, axis: 44), two, Frame(id: "l", day: 22, axis: 46)]] + pairs,
+            leaving: [theirs], choices: ReaderChoices(loved: [LovedPost(post: post, lovedAt: start)])
+        )
+        #expect(Set(told.filter { !Set($0).isDisjoint(with: ["m", "k", "b", "b1", "b2"]) })
+            == [["m", "n"], ["k", "l"], ["b"]])
+    }
+
+    /// A loved post that was told last stays whole, and the other post gives up its take, also
+    /// one with a heart in Photos. Two takes that were both loved here both stay.
+    @Test(arguments: [true, false]) func aLovedPostIsNotTornApartByATake(favourite: Bool) {
+        let take = Frame(
+            id: "b1", day: 0, minute: 30.1, axis: 56, turned: off(0.26), favourite: favourite
+        )
+        let whole = Self.post("day-0\(FeedRanker.toldLast)b", ["x", "b", "y"], at: start).spec
+        let month = Self.post("month", ["m", "b1", "n"], at: start).spec
+        func told(loving posts: [PostSpec]) -> Set<[String]> {
+            Set(feed(
+                [[Frame(id: "m", day: 9, axis: 48), take, Frame(id: "n", day: 12, axis: 52)]] + pairs,
+                leaving: [
+                    Frame(id: "x", day: 0, minute: 20, axis: 8), Frame(id: "b", day: 0, minute: 30, axis: 56),
+                    Frame(id: "y", day: 0, minute: 60, axis: 10),
+                ],
+                choices: ReaderChoices(loved: posts.map { LovedPost(post: $0, lovedAt: start) })
+            ).filter { !Set($0).isDisjoint(with: ["x", "b", "b1", "y", "m"]) })
+        }
+        #expect(told(loving: [whole]) == [["m", "n"], ["x", "b", "y"]])
+        #expect(told(loving: [whole, month]) == [["m", "b1", "n"], ["x", "b", "y"]])
+    }
+
+    /// Films that a friend sent in one second are many films, also where one has a heart.
+    @Test func aFilmSentInTheSameSecondIsNoOtherTake() {
+        func film(_ id: String, _ turned: Double, _ seconds: Double) -> Frame {
+            Frame(id: id, day: 100, minute: 0, axis: 56, turned: turned, worth: 0.6, clip: true, seconds: seconds, seen: 4, header: nil, place: false)
+        }
+        let post = Self.post("day-100\(FeedRanker.toldLast)A", ["A"], at: start).spec
+        let month = [Frame(id: "m", day: 120, axis: 40), film("B", off(0.78), 35), Frame(id: "n", day: 135, axis: 42)]
+        let all = feed(
+            [month] + pairs, leaving: [film("A", 0, 20)],
+            choices: ReaderChoices(loved: [LovedPost(post: post, lovedAt: start)])
+        )
+        #expect(all.filter { !Set($0).isDisjoint(with: ["A", "B"]) } == [["m", "B", "n"], ["A"]])
+    }
+
+    /// What is left of the other post is still a post, or it goes. Where it would take
+    /// something with a heart along, or leave a story they hid, it stays as it was.
+    @Test func whatIsLeftOfAPostWithoutItsTake() {
+        let frames = [("b", 30.0, 56), ("b1", 30.1, 56), ("m", 300, 40), ("x", 400, 44)]
+        let assets = Dictionary(uniqueKeysWithValues: frames.map { name, minute, _ in
+            (name, AssetRecord(
+                stableID: name, creationDate: start.addingTimeInterval(minute * 60), hasCameraMetadata: true
+            ))
+        })
+        let signals = Dictionary(uniqueKeysWithValues: frames.map { name, _, axis in
+            (name, VisionSignals(
+                assetID: name, aestheticScore: 0.6, featureVector: (0..<64).map { $0 == axis ? 1 : 0 }
+            ))
+        })
+        func post(_ ids: [String]) -> PostSpec { Self.post(ids.joined(), ids, at: start).spec }
+        func left(
+            _ ids: [String], loved: [[String]] = [["b"]], hearts: Set<String> = [], hidden: [String] = []
+        ) -> [[String]] {
+            ReplayPipeline.withoutOtherTakes(
+                ofWhatTheyLovedIn: [post(ids), post(["b"])], choices: ReaderChoices(
+                    loved: loved.map { LovedPost(post: post($0), lovedAt: start) },
+                    hidden: [HiddenChoice(post: post(hidden), hiddenAt: start, isStory: true)]
+                ), hearts: hearts, timeZone: .gmt,
+                in: SameShot.Context(assets: assets, signals: signals, configuration: .default, plates: [:])
+            ).map(\.orderedAssetIDs)
+        }
+        #expect(left(["m", "b1", "x"]) == [["m", "x"], ["b"]])
+        #expect(left(["m", "b1"]) == [["b"]])
+        #expect(left(["b1"]) == [["b"]])
+        #expect(left(["m", "b1"], hearts: ["m"]) == [["m", "b1"], ["b"]])
+        #expect(left(["m", "b1"], loved: [["b"], ["m", "x"]]) == [["m", "b1"], ["b"]])
+        #expect(left(["m", "b1", "x"], hidden: ["m"]) == [["b"]])
+        #expect(left(["m", "b1", "x"], hearts: ["x"], hidden: ["m"]) == [["m", "b1", "x"], ["b"]])
+        // The post with the heart is never touched, whatever else stands in it.
+        #expect(left(["m", "b1", "x"], loved: [["b"], ["m", "x"]]) == [["m", "b1", "x"], ["b"]])
+    }
+
+    /// They loved a post of a day and hid another. Theirs is told, also when the new feed made
+    /// one of the two, and nothing else of that day comes with it.
+    @Test func hidingAPostTakesNoOtherOfItsDayAway() {
+        let theirs = [
+            Frame(id: "x", day: 0, minute: 30, axis: 56, worth: 0.2),
+            Frame(id: "y", day: 0, minute: 40, axis: 60, worth: 0.2),
+        ]
+        let rest = Frame(id: "z", day: 0, minute: 50, axis: 52, worth: 0.9, faces: 2)
+        let days = Array(pairs.dropFirst())
+        let gone = HiddenChoice(
+            post: Self.post("gone", ["a", "c"], at: start).spec, hiddenAt: start, isStory: true
+        )
+        func theDay(_ posts: [[Frame]], loved: Bool, leaving left: [Frame]) -> [[String]] {
+            let post = Self.post("mine", ["x", "y"], at: start).spec
+            let choices = ReaderChoices(
+                loved: loved ? [LovedPost(post: post, lovedAt: start)] : [], hidden: [gone]
+            )
+            return feed(posts, leaving: left, choices: choices).filter {
+                !Set($0).isDisjoint(with: ["a", "c", "x", "y", "z"])
+            }
+        }
+        #expect(theDay(days, loved: false, leaving: told + theirs + [rest]).isEmpty)
+        #expect(theDay(days, loved: true, leaving: told + theirs + [rest]) == [["x", "y"]])
+        let whole = told + [theirs[0]]
+        #expect(theDay(days + [whole], loved: false, leaving: [theirs[1], rest]) == [["a", "c", "x"]])
+        #expect(theDay(days + [whole], loved: true, leaving: [theirs[1], rest]) == [["x", "y"]])
+        // Of a post that is mostly another day they see the rest of it, with theirs in it.
+        let own = [Frame(id: "e", day: 0, minute: 90, axis: 48), Frame(id: "f", day: 0, minute: 99, axis: 46)]
+        #expect(theDay(days + [[told[0], theirs[0]] + own], loved: true, leaving: [theirs[1]])
+            == [["a", "x", "y", "e", "f"]])
+    }
+
+    /// Of two takes they asked never to see the one. The other stood in a post they loved.
+    @Test func whatTheyNeverWantToSeeHasNoOtherTake() {
+        let post = Self.post("p0", ["a", "b"], at: start).spec
+        func shown(_ never: Frame) -> [[String]] {
+            feed([told], leaving: [Frame(id: "b", day: 0, minute: 30, axis: 8, worth: 0.2)], choices: ReaderChoices(
+                loved: [LovedPost(post: post, lovedAt: start)],
+                hidden: [HiddenChoice(
+                    post: Self.post("n", [never.id], at: start).spec, hiddenAt: start, isStory: false
+                )]
+            ), banished: [never])
+        }
+        #expect(shown(Frame(id: "n", day: 0, minute: 30.1, axis: 8, turned: off(0.3))) == [["a", "c"]])
+        #expect(shown(Frame(id: "n", day: 0, minute: 30.1, axis: 12)) == [["a", "b", "c"]])
+    }
+
+    /// The feed shows one picture of the day they loved in a post that is about no day. It
+    /// stays that, and the rest of theirs is told by itself.
+    @Test(arguments: [PostArchetype.thenAndNow, nil])
+    func whatIsAboutNoDayTakesInNothingOfOne(as shape: PostArchetype?) {
+        let theirs = [
+            Frame(id: "x", day: 0, minute: 30, axis: 56, worth: 0.2),
+            Frame(id: "y", day: 0, minute: 40, axis: 60, worth: 0.2),
+        ]
+        let two = [Frame(id: "old", day: 61, axis: 48), told[0]]
+        let post = Self.post("mine", ["a", "x", "y"], at: start).spec
+        let told = feed(
+            pairs.dropFirst() + [two], leaving: theirs,
+            choices: ReaderChoices(loved: [LovedPost(post: post, lovedAt: start)]),
+            names: shape == nil ? [20: "subject:dog"] : [:], shapes: shape.map { [20: $0] } ?? [:]
+        )
+        #expect(told.contains(["old", "a"]) && told.contains(["x", "y"]))
     }
 
     /// A post that was told here and was given a heart is told again as it was.

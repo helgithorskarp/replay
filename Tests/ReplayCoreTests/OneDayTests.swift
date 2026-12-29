@@ -659,6 +659,23 @@ struct OneDayTests {
         }
     }
 
+    /// The same through all of the making of a feed: every heart is on the post it was given to.
+    @Test func aFeedMadeAnewKeepsWhatWasLovedWhole() {
+        let first = ReplayPipeline.run(noonAndEvening(10)).state.queue
+        var input = noonAndEvening(10)
+        for post in first.prefix(4) {
+            input.feedState.readerChoices.love(post, at: Self.midnight)
+            input.feedState.likedPostIDs.insert(post.id)
+        }
+        let anew = ReplayPipeline.run(input).state.queue
+        #expect(anew.map(\.id).sorted() == first.map(\.id).sorted())
+        for post in first.prefix(4) {
+            let again = anew.first { $0.id == post.id }
+            #expect(again?.orderedAssetIDs == post.orderedAssetIDs)
+            #expect(again?.headline == post.headline && again?.subhead == post.subhead)
+        }
+    }
+
     private static func open(_ depth: Int, of feed: [PostSpec]) -> StreamingRevealState {
         StreamingRevealPolicy.open(
             StreamingRevealState(), assembledQueueIDs: feed.map(\.id),
