@@ -20,8 +20,8 @@ extension TemplateFrame {
         across: ClosedRange<Double> = 0.35...0.65, down: ClosedRange<Double> = 0.35...0.65,
         faces: [NormalizedRect] = [], people: [NormalizedRect] = [],
         inFilm: [NormalizedRect]? = nil,
-        animals: [NormalizedRect] = [], words: [NormalizedRect] = [],
-        light: UInt8 = 60, isVideo: Bool = false, pixelWidth: Int? = nil, looks: Double = 0.5
+        animals: [NormalizedRect] = [], inFront: [NormalizedRect]? = nil,
+        words: [NormalizedRect] = [], light: UInt8 = 60, isVideo: Bool = false, pixelWidth: Int? = nil, looks: Double = 0.5
     ) -> TemplateFrame {
         func profile(_ span: ClosedRange<Double>) -> [UInt8] {
             (0..<PhotoFraming.bins).map {
@@ -31,7 +31,8 @@ extension TemplateFrame {
         return TemplateFrame(
             aspect: aspect, faces: faces,
             framing: PhotoFraming(
-                faces: faces, people: people, peopleInFilm: inFilm, animals: animals, words: words,
+                faces: faces, people: people, peopleInFilm: inFilm, animals: animals,
+                inFront: inFront, words: words,
                 attentionColumns: profile(across), attentionRows: profile(down),
                 objectColumns: profile(across), objectRows: profile(down),
                 light: Array(

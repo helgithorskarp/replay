@@ -46,8 +46,9 @@ enum Framings {
         let knownSmiles = (try? Data(contentsOf: outSmiles)).flatMap {
             try? JSONDecoder().decode([String: FaceExpression].self, from: $0)
         } ?? [:]
+        let labels = labels(in: paths[0])
         let waiting = ids.filter {
-            known[$0] == nil || knownFaces == nil
+            known[$0]?.shouldAskWhatIsInFront(labels[$0] ?? []) != false || knownFaces == nil
                 || knownFaces?[$0] != nil && knownSmiles[$0] == nil
         }
         let found = Found(known, faces: knownFaces ?? [:], smiles: knownSmiles)
@@ -68,8 +69,9 @@ enum Framings {
                             ExpressionReader.read(image) ?? FaceExpression(faces: 0), for: id
                         )
                     }
-                    guard known[id] == nil,
-                          let framing = FramingReader.read(image) else { return }
+                    guard let framing = (known[id] ?? FramingReader.read(image)).map({
+                        FramingReader.asked($0, whatIsInFrontIn: image, labels: labels[id] ?? [])
+                    }) else { return }
                     found.keep(framing, for: id)
                 }
             }
@@ -86,6 +88,16 @@ enum Framings {
             exit(1)
         }
         print("\(out.lastPathComponent): \(found.all.count) of \(ids.count) pictures, \(known.count) known before; people in \(found.allFaces.count)")
+    }
+
+    /// What each picture of the snapshot shows.
+    private static func labels(in snapshot: URL) -> [String: [SceneLabel]] {
+        struct Seen: Decodable {
+            struct Signals: Decodable { var sceneLabels: [SceneLabel] }
+            var signals: [String: Signals]
+        }
+        return (try? JSONDecoder().decode(Seen.self, from: Data(contentsOf: snapshot)))
+            .map { $0.signals.mapValues(\.sceneLabels) } ?? [:]
     }
 
     private static func faceQuality(of image: CGImage) -> Double? {

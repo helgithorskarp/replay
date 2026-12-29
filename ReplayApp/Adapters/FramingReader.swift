@@ -37,6 +37,49 @@ enum FramingReader {
         )
     }
 
+    /// The same with what stands in front, where the scan saw an animal nobody found.
+    nonisolated static func asked(
+        _ framing: PhotoFraming, whatIsInFrontIn image: CGImage, labels: [SceneLabel]
+    ) -> PhotoFraming {
+        guard framing.shouldAskWhatIsInFront(labels) else { return framing }
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        ask([request], about: image)
+        // An iPhone that cannot say goes on without it.
+        guard let found = request.results,
+              let things = found.isEmpty ? [] : found.first.flatMap(boxes(of:)) else { return framing }
+        var framing = framing
+        framing.inFront = things
+        return framing
+    }
+
+    /// One box round every thing of a mask.
+    nonisolated private static func boxes(
+        of things: VNInstanceMaskObservation
+    ) -> [ReplayCore.NormalizedRect]? {
+        let mask = things.instanceMask
+        CVPixelBufferLockBaseAddress(mask, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(mask, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(mask) else { return nil }
+        let width = CVPixelBufferGetWidth(mask), height = CVPixelBufferGetHeight(mask)
+        let stride = CVPixelBufferGetBytesPerRow(mask)
+        var found: [UInt8: (left: Int, top: Int, right: Int, foot: Int)] = [:]
+        for y in 0..<height {
+            let line = base.advanced(by: y * stride).assumingMemoryBound(to: UInt8.self)
+            for x in 0..<width where line[x] > 0 {
+                let known = found[line[x]] ?? (x, y, x, y)
+                found[line[x]] = (min(known.left, x), known.top, max(known.right, x), y)
+            }
+        }
+        return found.sorted { $0.key < $1.key }.map { _, thing in
+            ReplayCore.NormalizedRect(
+                x: rounded(CGFloat(thing.left) / CGFloat(width)),
+                y: rounded(CGFloat(thing.top) / CGFloat(height)),
+                width: rounded(CGFloat(thing.right + 1 - thing.left) / CGFloat(width)),
+                height: rounded(CGFloat(thing.foot + 1 - thing.top) / CGFloat(height))
+            )
+        }
+    }
+
     /// Everybody who matters in a clip, at a moment of each of its thirds. The still that
     /// stands for it shows where they were once, and they move. `nil` when one of these
     /// moments could not be looked at: that is not the same as nobody there.

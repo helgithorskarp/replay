@@ -17,6 +17,8 @@ public struct PhotoFraming: Codable, Hashable, Sendable {
     public var peopleInFilm: [NormalizedRect]?
     /// Cats, dogs and whatever else Vision names an animal.
     public var animals: [NormalizedRect]
+    /// What stands in front, where that may be a horse or a bird. `nil` when nobody has asked.
+    public var inFront: [NormalizedRect]?
     /// Lines of lettering. One cut through its letters looks like a mistake.
     public var words: [NormalizedRect]
     /// How the pull on the eye is spread from left to right and from top to
@@ -45,6 +47,7 @@ public struct PhotoFraming: Codable, Hashable, Sendable {
         people: [NormalizedRect] = [],
         peopleInFilm: [NormalizedRect]? = nil,
         animals: [NormalizedRect] = [],
+        inFront: [NormalizedRect]? = nil,
         words: [NormalizedRect] = [],
         attentionColumns: [UInt8] = [],
         attentionRows: [UInt8] = [],
@@ -56,12 +59,20 @@ public struct PhotoFraming: Codable, Hashable, Sendable {
         self.people = people.filter(\.isFinite)
         self.peopleInFilm = peopleInFilm?.filter(\.isFinite)
         self.animals = animals.filter(\.isFinite)
+        self.inFront = inFront?.filter(\.isFinite)
         self.words = words.filter(\.isFinite)
         self.attentionColumns = attentionColumns
         self.attentionRows = attentionRows
         self.objectColumns = objectColumns
         self.objectRows = objectRows
         self.light = light
+    }
+
+    /// Whether the scan saw an animal here and nobody has asked where it stands. The finder
+    /// of animals knows cats and dogs only, and the scan is hardly sure of one that leaps.
+    public func shouldAskWhatIsInFront(_ labels: [SceneLabel]) -> Bool {
+        inFront == nil && animals.isEmpty
+            && labels.contains { $0.label == "animal" && $0.confidence >= 0.2 }
     }
 
     /// One profile out of sums of any length, such as the columns of a

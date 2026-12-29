@@ -140,6 +140,10 @@ public enum CropWindow {
         let attention = Profile(sideways ? framing.attentionColumns : framing.attentionRows)
         let objects = Profile(sideways ? framing.objectColumns : framing.objectRows)
         let letters = lines(of: framing, sideways: sideways)
+        // A picture wider than the glass of any iPhone leaves ground above and below
+        // anyway. It wins nothing by an edge through what people look at, with a part of
+        // that outside.
+        let isStrict = sideways && !isTrim && !frame.isVideo && frame.aspect * keep > 0.57
         // Beside a face that looks away there is more head than its box says.
         let heads = !sideways ? [] : facesThatMatter(framing.faces + frame.faces).map {
             span($0, sideways: true, before: 0.35, after: 0.35)
@@ -150,6 +154,10 @@ public enum CropWindow {
             if !isSliver, letters.contains(where: { line in
                 line.contains(start) && start > 0.002 || line.contains(end) && end < 0.998
             }) { return nil }
+            if isStrict,
+               attention.height(at: start) >= lookedAt && attention.share(from: 0, to: start) > 0.05
+                || attention.height(at: end - 1e-9) >= lookedAt
+                && attention.share(from: end, to: 1) > 0.05 { return nil }
             let looked = attention.share(from: start, to: end)
             let stood = objects.share(from: start, to: end)
             // Of two windows that show as much, the one whose edges pass beside
@@ -216,6 +224,9 @@ public enum CropWindow {
 
     private static let steps = 160
 
+    /// The share of the strongest pull from which people look at a place.
+    private static let lookedAt = 0.6
+
     /// The faces of a picture without those in the crowd behind.
     static func facesThatMatter(in frame: TemplateFrame) -> [NormalizedRect] {
         facesThatMatter(frame.framing.map(\.faces) ?? frame.faces)
@@ -271,6 +282,11 @@ public enum CropWindow {
         // Somebody as high in a panorama as in any other picture is a small part of it.
         let share = frame.aspect >= PageMetrics.panorama ? frame.aspect * 3 / 4 : 1
         let animals = framing.animals.filter { area($0) * share > 0.01 }
+        // Whatever is longer than any animal and wider than half the picture is a row of them.
+        held += animalsInFront(in: framing).filter {
+            area($0) * share > 0.01
+                && ($0.width < 0.5 || $0.width * frame.aspect < 2.5 * $0.height)
+        }.map { spared($0, framing, sideways: sideways) }
         if isTrim {
             // One that lies along the edge would lose more of itself than its paws.
             held += animals.map { span($0, before: sideways ? -0.13 : 0, after: -0.13) }
@@ -291,6 +307,35 @@ public enum CropWindow {
         }
         held += animals.map { span($0, before: -0.05, after: -0.05) }
         return held
+    }
+
+    /// The animals among what stands in front, where no cat or dog was found: whatever has
+    /// nobody in it. Of a flock only the near ones count.
+    static func animalsInFront(in framing: PhotoFraming) -> [NormalizedRect] {
+        guard framing.animals.isEmpty, let inFront = framing.inFront else { return [] }
+        let animals = peopleThatMatter(in: inFront).filter { animal in
+            !(framing.faces + framing.people).contains(where: animal.contains(centreOf:))
+        }
+        let largest = animals.map(area).max() ?? 0
+        return animals.count > 3 ? animals.filter { area($0) >= largest / 2 } : animals
+    }
+
+    /// What has to stay of an animal of which nobody knows where its head is. Where people
+    /// look nothing goes, and elsewhere an eighth: that is a tail or a back. One from edge
+    /// to edge the camera has cut already, or it is a portrait, and a quarter may go.
+    private static func spared(
+        _ animal: NormalizedRect, _ framing: PhotoFraming, sideways: Bool
+    ) -> ClosedRange<Double> {
+        let gaze = Profile(sideways ? framing.attentionColumns : framing.attentionRows)
+        let whole = span(animal, sideways: sideways, before: 0, after: 0)
+        let length = whole.upperBound - whole.lowerBound
+        let most = length < 0.85 ? 0.13 : 0.25
+        /// Inwards from one end, a hundredth of its length at a time.
+        func kept(from end: Double, _ inwards: Double) -> Double {
+            let steps = stride(from: 0, through: most, by: 0.01).map { end + inwards * $0 * length }
+            return steps.prefix { gaze.height(at: $0) < 0.15 }.last ?? end
+        }
+        return kept(from: whole.lowerBound, 1)...kept(from: whole.upperBound, -1)
     }
 
     /// The height of letters that can be read on the page.

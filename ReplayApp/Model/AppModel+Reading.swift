@@ -285,9 +285,10 @@ extension AppModel {
     }
 
     /// Whether it is known what a page may not cut off. Of a wide clip an earlier version
-    /// asked the still only, and whoever is in it moves.
+    /// asked the still only, and whoever is in it moves. Nor did it ask where a horse stands.
     private func isMeasured(_ id: String) -> Bool {
-        guard let framing = persisted.signals[id]?.framing else { return false }
+        guard let signals = persisted.signals[id], let framing = signals.framing,
+              !framing.shouldAskWhatIsInFront(signals.sceneLabels) else { return false }
         return framing.peopleInFilm != nil || assetsByStableID[id]?.isWideClip != true
     }
 
@@ -489,6 +490,7 @@ extension AppModel {
                         // while its film was away.
                         framing: isUnmeasured || isUnread && record.mediaType == .video,
                         still: isUnmeasured && !isUnread ? persisted.signals[id]?.framing : nil,
+                        labels: persisted.signals[id]?.sceneLabels ?? [],
                         header: (isShown || unjudged.contains(id))
                             && Self.headerIsUnread(record),
                         smile: takes.contains(id)
@@ -673,8 +675,10 @@ extension AppModel {
             let words: Bool
             let rest: Bool
             let framing: Bool
-            /// What was measured of a clip's still before. Then only its film is asked.
+            /// What was measured of it before. Then only what is missing is asked.
             let still: PhotoFraming?
+            /// What the scan says it shows.
+            let labels: [SceneLabel]
             let header: Bool
             /// Who smiles, of a picture with other takes.
             let smile: Bool
@@ -735,12 +739,14 @@ extension AppModel {
         }
         var isAway = !isClip && asked.words && readable == nil
         let needsCopy = readable == nil && !isAway
-            && (asked.framing && asked.still == nil || !isClip && (asked.words || asked.smile))
+            && (asked.framing && asked.still?.shouldAskWhatIsInFront(asked.labels) != false
+                || !isClip && (asked.words || asked.smile))
         let copy = needsCopy
             ? await pictures.copy(id, isClip ? PicturesToRead.longestSide : 512) : nil
         let image = readable?.image ?? copy
         let isHere = image != nil || asked.still != nil
-        async let framing = asked.framing && asked.still == nil ? measure(image) : asked.still
+        async let framing = asked.framing
+            ? measure(image, known: asked.still, labels: asked.labels) : nil
         async let expression = asked.smile ? lookWhoSmiles(in: image) : nil
         var words: (lines: [RecognizedTextLine], longestSide: Double)?
         var whole: VisionAnalysis?
@@ -786,11 +792,12 @@ extension AppModel {
         // A film's is read off the film, which had to come first.
         let probe = asked.header && isClip ? await pictures.file(id, false) : await said
         var measured = await framing
-        measured?.peopleInFilm = people
+        measured?.peopleInFilm = people ?? asked.still?.peopleInFilm
         // Behind the lock screen iOS refuses to look, and the clip is asked again. With the app
         // in front it is the film's own fault, and it is judged by its still, like one whose
         // film lies in iCloud.
-        if !wasLookedThrough, await vision.isRefusedInBackground(whenReading: false) {
+        if !wasLookedThrough || measured?.shouldAskWhatIsInFront(asked.labels) == true,
+           await vision.isRefusedInBackground(whenReading: false) {
             measured = nil
         }
         let smile = await expression
@@ -841,15 +848,23 @@ extension AppModel {
     }
 
     /// Vision works on the thread that asks, so it is asked on one of its own.
-    nonisolated static func measure(_ image: CGImage?) async -> PhotoFraming? {
-        guard let image else { return nil }
+    ///
+    /// - Parameter known: what was measured before and is not measured again.
+    nonisolated static func measure(
+        _ image: CGImage?, known: PhotoFraming? = nil, labels: [SceneLabel] = []
+    ) async -> PhotoFraming? {
+        guard let image, known?.shouldAskWhatIsInFront(labels) != false else { return known }
         if let pretended = FramingReader.pretended { return pretended.still }
         let start = ContinuousClock.now
         // Behind a reader it runs as such, like the task it is part of.
         let isWaitedFor = Task.currentPriority >= .userInitiated
         let framing = await withCheckedContinuation { answer in
             DispatchQueue.global(qos: isWaitedFor ? .userInitiated : .utility).async {
-                answer.resume(returning: autoreleasepool { FramingReader.read(image) })
+                answer.resume(returning: autoreleasepool {
+                    (known ?? FramingReader.read(image)).map {
+                        FramingReader.asked($0, whatIsInFrontIn: image, labels: labels)
+                    }
+                })
             }
         }
         await StageProfiler.shared.record(

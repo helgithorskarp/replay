@@ -59,7 +59,7 @@ public struct TileWindow: Hashable, Sendable {
     /// is in it and at least a tenth as wide as it.
     public func showsSomebody(of frame: TemplateFrame) -> Bool {
         let framing = frame.framing
-        return ((framing?.faces ?? []) + frame.faces + (framing?.animals ?? [])).contains {
+        return ((framing?.faces ?? []) + frame.faces + (framing.map(Self.animals) ?? [])).contains {
             let (x, y) = ($0.x + $0.width / 2, $0.y + $0.height / 2)
             return $0.width >= 0.1 * rect.width
                 && x > rect.x && x < rect.x + rect.width
@@ -74,6 +74,10 @@ public struct TileWindow: Hashable, Sendable {
         let faces = (frame.framing?.faces ?? []) + frame.faces
         if !faces.isEmpty { return faces }
         guard let framing = frame.framing else { return [] }
-        return framing.people.isEmpty ? framing.animals : framing.people
+        return framing.people.isEmpty ? animals(in: framing) : framing.people
+    }
+
+    private static func animals(in framing: PhotoFraming) -> [NormalizedRect] {
+        framing.animals + CropWindow.animalsInFront(in: framing)
     }
 }

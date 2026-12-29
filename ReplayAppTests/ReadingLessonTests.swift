@@ -41,6 +41,28 @@ final class ReadingLessonTests: XCTestCase {
         XCTAssertTrue(saved.needsFraming("old"))
     }
 
+    /// An earlier version did not ask where a horse stands. The feed that is up stays, and
+    /// the picture is asked about that once.
+    @MainActor
+    func testAnAnimalNobodyFoundIsAskedAboutOnceAndItsPostStays() async {
+        let horse = [SceneLabel("animal", confidence: 0.6)]
+        let model = makeModel(["horse", "house"], isInTheFeed: true, labels: ["horse": horse])
+        XCTAssertTrue(model.isCleared(post(of: "horse")))
+        XCTAssertTrue(model.needsFraming("horse"))
+        XCTAssertFalse(model.needsFraming("house"))
+
+        let box = ReplayCore.NormalizedRect(x: 0.1, y: 0.2, width: 0.7, height: 0.6)
+        model.persisted.signals["horse"]?.framing?.inFront = [box]
+        XCTAssertFalse(model.needsFraming("horse"))
+        model.persisted.signals["horse"]?.framing?.inFront = []
+        XCTAssertFalse(model.needsFraming("horse"), "nothing in front is an answer")
+
+        // What was measured before is not measured again, and does not get lost.
+        let known = PhotoFraming(peopleInFilm: [box])
+        let withoutPicture = await AppModel.measure(nil, known: known, labels: horse)
+        XCTAssertEqual(withoutPicture, known)
+    }
+
     /// A clip is chosen by one moment of it. When the rest is looked at behind the
     /// reader and turns out to be somebody's screen, it does not get in.
     @MainActor
@@ -91,7 +113,7 @@ final class ReadingLessonTests: XCTestCase {
     @MainActor
     private func makeModel(
         _ ids: [String], madeByReplay: Set<String> = [],
-        isMeasured: Bool = true, isInTheFeed: Bool = false
+        isMeasured: Bool = true, isInTheFeed: Bool = false, labels: [String: [SceneLabel]] = [:]
     ) -> AppModel {
         let model = AppModel(photoLibrary: PhotoLibraryAdapter())
         var state = PersistedReplayState()
@@ -106,6 +128,7 @@ final class ReadingLessonTests: XCTestCase {
             )
             signals.textReadLongestSide = 1_024
             if isMeasured { signals.framing = PhotoFraming() }
+            signals.sceneLabels = labels[id] ?? []
             state.signals[id] = signals
         }
         if isInTheFeed { state.feedState.queue = ids.map(post(of:)) }
