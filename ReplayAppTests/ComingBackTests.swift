@@ -228,6 +228,20 @@ final class ComingBackTests: XCTestCase {
         )
         let third = await madeAnew()
         XCTAssertEqual(third.map(\.orderedAssetIDs), first.map(\.orderedAssetIDs))
+
+        // The version before called this post something else. The song they chose for it
+        // is still the one it plays.
+        var post = third[2]
+        post.id = "as it was called before"
+        model.persisted.feedState.queue[2] = post
+        let given = model.song(for: post)?.id
+        model.playAnotherSong(for: post)
+        let chosen = model.song(for: post)?.id
+        XCTAssertNotEqual(chosen, given)
+        let fourth = await madeAnew()
+        let same = try XCTUnwrap(fourth.first { $0.orderedAssetIDs == post.orderedAssetIDs })
+        XCTAssertNotEqual(same.id, post.id)
+        XCTAssertEqual(model.song(for: same)?.id, chosen)
     }
 
     /// Jumping to a page does not read the ones above it.
