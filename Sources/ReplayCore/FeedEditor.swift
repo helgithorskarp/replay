@@ -411,6 +411,11 @@ extension FeedRanker {
 
     // MARK: - What a post keeps, and what it opens on
 
+    /// The posts the feed has before this pass adds any.
+    private static func postsStanding(in context: RankingContext) -> [PostSpec] {
+        RuleSwitches.isDisabled("rank.barKnowsTheFeed") ? [] : context.postsCounted
+    }
+
     static func editPosts(
         selected: inout [Int],
         prepared: inout [PreparedPost],
@@ -431,10 +436,15 @@ extension FeedRanker {
         // is more often filler than not, and the bottom quarter of what this feed is
         // about to show. The first keeps a strong library from losing good frames to
         // a quota; the second keeps a plain library from losing half its pages.
+        //
+        // What stands in the feed already is a part of it. Measured without it, the few
+        // posts that come behind a finished feed would be a short feed of their own, and
+        // run where the same posts did not run when the feed was made.
         let floor = context.configuration.minimumShrunkenStoryAssets
-        let inStories = selected
-            .filter { prepared[$0].spec.orderedAssetIDs.count > floor }
-            .flatMap { prepared[$0].spec.orderedAssetIDs }
+        let standing = postsStanding(in: context).map(\.orderedAssetIDs)
+        let inStories = (standing + selected.map { prepared[$0].spec.orderedAssetIDs })
+            .filter { $0.count > floor }
+            .joined()
             .compactMap { desk.worth[$0] }
             .sorted()
         let quarter = inStories.isEmpty ? 0 : inStories[
@@ -595,13 +605,14 @@ extension FeedRanker {
         // A post runs on its best frame: if nobody would stop for the best thing in
         // it, showing the post does not help.
         guard !RuleSwitches.isDisabled("rank.editorWithdraws") else { return outcome }
-        let best = selected.map { index in
-            prepared[index].spec.orderedAssetIDs.map { id in
+        func best(of ids: [String]) -> Double {
+            ids.map { id in
                 assetsByID[id]?.isFavorite == true ? 1
                     : desk.isDoubted(id) ? 0 : (desk.worth[id] ?? 1)
             }.max() ?? 1
         }
-        let ranked = best.sorted()
+        let best = selected.map { best(of: prepared[$0].spec.orderedAssetIDs) }
+        let ranked = (standing.map(best(of:)) + best).sorted()
         let share = ranked.isEmpty ? 0 : ranked[
             Int(Double(ranked.count - 1) * EditorOverrides.double("POSTQ", 0.40))
         ]
@@ -1136,8 +1147,8 @@ extension FeedRanker {
             frames: frames, rarity: rarity, samplePairs: 100_000
         ) ?? 0)
         let loose = looseBar.map { max($0, leastAlike) } ?? max(strict, 0.71)
-        let lengths = selected
-            .map { prepared[$0].spec.orderedAssetIDs.count }
+        let lengths = (postsStanding(in: context) + selected.map { prepared[$0].spec })
+            .map(\.orderedAssetIDs.count)
             .filter { $0 > 1 }.sorted()
         guard !lengths.isEmpty else { return nil }
         return RepeatBars(

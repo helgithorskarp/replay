@@ -547,8 +547,12 @@ public enum ReplayPipeline {
         // The walls move too: the bar a picture has to reach is set by the pictures
         // looked at so far. What was good enough to be shown is not taken away because
         // better ones turned up.
-        let shownPostIDs = RuleSwitches.isDisabled("stream.shownOutlivesTwin")
-            ? [] : repairProtectedIDs
+        //
+        // A finished feed gives nothing back, read or not. The twin of a picture nobody has
+        // come to yet would be told a second time.
+        let isStanding = feedIsFinished && !RuleSwitches.isDisabled("stream.unreadOutlivesTwin")
+        let shownPostIDs = RuleSwitches.isDisabled("stream.shownOutlivesTwin") ? []
+            : isStanding ? Set(workingFeedState.queue.map(\.id)) : repairProtectedIDs
         let shownAssetIDs = Set(
             workingFeedState.queue
                 .filter { shownPostIDs.contains($0.id) }

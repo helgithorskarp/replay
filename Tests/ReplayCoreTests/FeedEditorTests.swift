@@ -793,10 +793,11 @@ struct FeedEditorTests {
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
 
     /// Runs the editor over one post in a library that also holds enough
-    /// unrelated frames for the roll's own bars to exist.
+    /// unrelated frames for the roll's own bars to exist. With `areStanding` the
+    /// neighbours are a finished feed, and the post comes to it alone.
     private func edited(
         _ frames: [Frame], neighbours: Int = 40, others: Double? = nil,
-        cluster: String? = nil
+        cluster: String? = nil, areStanding: Bool = false
     ) -> (ids: [String]?, outcome: FeedRanker.EditOutcome) {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
@@ -834,8 +835,13 @@ struct FeedEditorTests {
             weights[63] = 10
             configuration.junkProbe = JunkProbe(weights: weights, bias: -5)
         }
+        var state = FeedState()
+        if areStanding {
+            state.queue = prepared.dropFirst().map(\.spec)
+            prepared = Array(prepared.prefix(1))
+        }
         let context = RankingContext(
-            assets: assets, signals: signals, clusters: [],
+            assets: assets, signals: signals, clusters: [], feedState: state,
             referenceDate: start.addingTimeInterval(86_400 * 400),
             deviceTimeZone: .gmt, configuration: configuration, worthByID: worth
         )
@@ -1193,6 +1199,23 @@ struct FeedEditorTests {
         #expect(edited(plain, neighbours: 12, others: 0.47).ids == ["plain"])
         // The same post among forty others is the one nobody would miss.
         #expect(edited(plain, neighbours: 164, others: 0.47).ids == nil)
+    }
+
+    /// One post behind a finished feed is no short feed: it runs when it would have run
+    /// in the making of that feed.
+    @Test("A post that comes to a finished feed clears the bar of the whole feed")
+    func theBarOfAFinishedFeed() {
+        for areStanding in [false, true] {
+            func runs(_ worth: Double, neighbours: Int = 164) -> Bool {
+                edited(
+                    [Frame(id: "new", second: 0, worth: worth, axis: 0)],
+                    neighbours: neighbours, others: 0.47, areStanding: areStanding
+                ).ids != nil
+            }
+            #expect(!runs(0.45), "standing \(areStanding)")
+            #expect(runs(0.6), "standing \(areStanding)")
+            #expect(runs(0.45, neighbours: 12), "standing \(areStanding)")
+        }
     }
 
     @Test("A pet collection stops at its best handful, each a different picture")

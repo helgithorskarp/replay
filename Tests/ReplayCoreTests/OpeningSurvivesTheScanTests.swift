@@ -169,17 +169,21 @@ struct OpeningSurvivesTheScanTests {
         // Squeezed on the way: near enough to ask the pixels, not to do without.
         try add("forward", after: 400 * 86_400, off: 0.30, camera: nil)
 
-        func ships(plates: Bool) -> Bool {
+        // Somebody is at that post, or the feed is finished and nobody has come to it.
+        func ships(plates: Bool, isFinished: Bool = false) -> Bool {
             var input = InventedRoll.input(assets: assets, signals: signals)
             if plates {
                 input.plates = [id: Scene(1).plate(), "forward": Scene(1).plate(gain: 0.9)]
             }
             input.feedState = FeedState().carryingPipelineResult(first)
-            var reveal = StreamingRevealState()
-            reveal.isOpen = true
-            reveal.revealedPostIDs = [shown.id]
-            input.feedState.streamingReveal = reveal
+            if !isFinished {
+                var reveal = StreamingRevealState()
+                reveal.isOpen = true
+                reveal.revealedPostIDs = [shown.id]
+                input.feedState.streamingReveal = reveal
+            }
             input.retainedQueueIsLocked = true
+            input.retainedQueueIsFinished = isFinished
             let result = ReplayPipeline.run(input)
             let queue = result.state.queue
             #expect(!result.dedupeResult.availableAssetIDs.contains(id))
@@ -188,5 +192,6 @@ struct OpeningSurvivesTheScanTests {
         }
         #expect(ships(plates: false))
         #expect(!ships(plates: true))
+        #expect(!ships(plates: true, isFinished: true))
     }
 }

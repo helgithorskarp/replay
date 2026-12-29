@@ -532,6 +532,56 @@ struct GatheredTests {
         #expect(news(known.map { var post = $0; post.madeOf = nil; return post }) == news(apart))
     }
 
+    /// The bars for a new post are read off the feed that stands there, and so is the share
+    /// of the pet.
+    @Test func aNewPostMeetsTheBarsOfTheFeedBeforeItWasGathered() {
+        func runs(worth: Double, dog: Bool = false, areGathered: Bool) -> Bool {
+            let others = (0..<40).map { "other\($0)" }, dogs = (0..<8).map { "dog\($0)" }
+            let ids = others + dogs + ["new"]
+            let assets = ids.enumerated().map { at, id in
+                AssetRecord(stableID: id, creationDate: Self.may.addingTimeInterval(Double(at) * 86_400))
+            }
+            let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+            var state = FeedState()
+            for lone in [others, dogs] {
+                for start in stride(from: 0, to: lone.count, by: 4) {
+                    let parts = lone[start..<start + 4].map {
+                        Self.spec([$0], at: byID[$0]!.creationDate, .heroShot)
+                    }
+                    var post = Self.spec(parts.flatMap(\.orderedAssetIDs), at: Self.may, .montage)
+                    post.provenance.clusterID = "gathered:\(lone[start])"
+                    post.madeOf = parts
+                    state.queue += areGathered ? [post] : parts
+                }
+            }
+            let signals = Dictionary(uniqueKeysWithValues: ids.enumerated().map { at, id in
+                (id, VisionSignals(assetID: id, aestheticScore: 0.6, featureVector: Self.axis(at)))
+            })
+            var prepared = [Self.prepared(Self.spec(["new"], at: byID["new"]!.creationDate, .heroShot))]
+            var selected = [0], sets = [Set(["new"])], recipes = ["new"]
+            var descriptors = [FeedRanker.storyDescriptor(
+                assetIDs: ["new"], lens: .day, assetsByID: byID, signals: signals
+            )]
+            _ = FeedRanker.editPosts(
+                selected: &selected, prepared: &prepared, descriptors: &descriptors,
+                candidateAssetSets: &sets, candidateRecipes: &recipes, assetsByID: byID,
+                assetSubjectKeys: Dictionary(uniqueKeysWithValues: (dogs + (dog ? ["new"] : [])).map { ($0, "dog") }),
+                looseBar: 0.7,
+                context: RankingContext(
+                    assets: assets, signals: signals, clusters: [], feedState: state,
+                    referenceDate: Self.may.addingTimeInterval(86_400 * 400), deviceTimeZone: .gmt,
+                    worthByID: Dictionary(uniqueKeysWithValues: ids.map { ($0, $0 == "new" ? worth : 0.47) })
+                )
+            )
+            return !selected.isEmpty
+        }
+        for areGathered in [false, true] {
+            #expect(!runs(worth: 0.45, areGathered: areGathered), "gathered \(areGathered)")
+            #expect(runs(worth: 0.6, areGathered: areGathered), "gathered \(areGathered)")
+            #expect(!runs(worth: 0.6, dog: true, areGathered: areGathered), "gathered \(areGathered)")
+        }
+    }
+
     /// Somebody turned pages while the feed was made again: what they saw alone comes back
     /// alone, and what had joined it is still there.
     @Test func whatTheReaderReachedComesBackAndTheRestStays() throws {

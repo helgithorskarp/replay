@@ -47,14 +47,14 @@ public enum RuleSwitches {
     ///
     /// The rule budget rests on this count: adding a switch requires retiring one.
     public static let knownNames: Set<String> = [
-        // editor (16): one question, "would anybody stop on this photograph", asked
+        // editor (17): one question, "would anybody stop on this photograph", asked
         // wherever a frame earns or loses its place: which frames a story draws, what
         // a post keeps, what it opens on, whether it runs, and what the reader meets
         // first.
         "interest.scenery",
         "rank.bestTakesTheSeat", "rank.editor", "rank.editorCollections", "rank.editorOpener",
         "rank.editorLooksAgain", "rank.editorRepeats", "rank.editorWithdraws",
-        "rank.interestQuality",
+        "rank.barKnowsTheFeed", "rank.interestQuality",
         "rank.lonePictureCarries", "rank.lonesOfAKind", "rank.plainPageGoes", "rank.plainPictureOpens",
         "rank.scrapsGo", "rank.storefront", "rank.subjectByPrint",
         // assembly (8)
@@ -175,10 +175,10 @@ public enum RuleSwitches {
         // sizes (4): what makes an album of pictures in the size of a page.
         "sizes.albumsByPause", "sizes.albumsInADay", "sizes.finishedAlbums",
         "sizes.heartsCount",
-        // stream (5)
+        // stream (6)
         "stream.lockIsAPromise", "stream.retirementResetsTheReader",
         "stream.rulesEpoch", "stream.shownOutlivesTwin",
-        "stream.shownOutlivesWalls",
+        "stream.shownOutlivesWalls", "stream.unreadOutlivesTwin",
         // verdict (8): repeats inside one post are handled by the draw, the page cap
         // and the last look.
         "verdict", "verdict.acquiredSolo", "verdict.namelessSolo",
