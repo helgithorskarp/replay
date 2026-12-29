@@ -415,6 +415,8 @@ struct SeasonsTests {
         // It stands behind everything that was there.
         #expect(after("subject:dog:2024M01", [cake]).filter { $0 != ["cake"] }
             == after("subject:dog:2024M01", []))
+        // What a quarter of the year left over tells no day either.
+        #expect(after("quarter:2024-Q2:residue:part-1", [cake]).contains(["cake"]))
         // A post about that day is about that day.
         #expect(!after("day:20", [cake]).contains(["cake"]))
         // An hour of it is told as on any other day.

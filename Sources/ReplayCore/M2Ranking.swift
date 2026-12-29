@@ -583,7 +583,10 @@ public enum FeedRanker {
             guard includedIndices.insert(parent).inserted else { continue }
             eligible.append(base[parent])
         }
-        guard !eligible.isEmpty else {
+        // Where nobody made a post of anything, the last pass still may (`tellMore`).
+        guard !eligible.isEmpty
+                || context.telling != nil && !RuleSwitches.isDisabled("last.neverNothing")
+        else {
             return result(
                 prepared: prepared,
                 selected: [],

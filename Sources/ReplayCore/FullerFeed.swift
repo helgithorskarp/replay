@@ -1024,7 +1024,10 @@ extension FeedRanker {
             && !context.isFirstChapter
         let posts = context.postsCounted.map(\.orderedAssetIDs)
             + selected.map { prepared[$0].spec.orderedAssetIDs }
-        guard !RuleSwitches.isDisabled("rank.fullerFeed"), !posts.isEmpty,
+        // A library nothing was told of is measured by itself, and the best of it is its feed.
+        let yardstick = posts.isEmpty && isComplete && !RuleSwitches.isDisabled("last.neverNothing")
+            ? [context.offered.sorted()] : posts
+        guard !RuleSwitches.isDisabled("rank.fullerFeed"), !yardstick.isEmpty,
               !context.worthByID.isEmpty, !context.offered.isEmpty
         else { return outcome }
         var left = Leftovers(
@@ -1034,7 +1037,7 @@ extension FeedRanker {
             alike: max(
                 looseBar ?? context.configuration.coherenceAttachDistance, leastAlike
             ),
-            posts: posts, everythingIsKnown: isComplete, repeats: repeats
+            posts: yardstick, everythingIsKnown: isComplete, repeats: repeats
         )
         let choices = context.feedState.readerChoices
         /// Pictures that are the best take of their moment, and those of them to be told.
@@ -1166,13 +1169,15 @@ extension FeedRanker {
                 tellings[event, default: 0] += 1
             }
         }
-        /// A page of what a season left over is about no occasion, and neither is a collection.
+        /// A page of what a season left over is about no occasion, unless all of it is of one,
+        /// and neither is a collection.
         func isOfOneOccasion(_ spec: PostSpec) -> Bool {
-            spec.archetype != .thenAndNow
+            let cluster = spec.provenance.clusterID
+            return spec.archetype != .thenAndNow
                 && RankingPolicy.occasionScaleLenses.contains(spec.provenance.lens)
-                && !["subject:", "-kind", "residue", gathered].contains(
-                    where: spec.provenance.clusterID.contains
-                )
+                && !["subject:", "-kind", gathered].contains(where: cluster.contains)
+                && (!cluster.contains("residue")
+                    || Set(spec.orderedAssetIDs.map { context.eventOfAsset[$0] ?? $0 }).count == 1)
         }
         /// The same for one that stays: a post that mostly repeats what was hidden goes in the
         /// end, and nothing it takes in may save it.
@@ -1672,7 +1677,10 @@ extension FeedRanker {
         // of any other, behind everything, so that nothing moves for it. One picture needs a seat
         // that is free, or to be better than one that got a seat.
         if isComplete, !RuleSwitches.isDisabled("last.collectionTellsItself") {
-            func isCollection(_ spec: PostSpec) -> Bool { left.subject(collectedIn: spec) != nil }
+            func isCollection(_ spec: PostSpec) -> Bool {
+                left.subject(collectedIn: spec) != nil
+                    || spec.provenance.clusterID.contains("residue") && !isOfOneOccasion(spec)
+            }
             // Whoever put a collection away has not put its days away, and neither has who put
             // away a year of flowers.
             let away = Set(choices.hidden.filter {

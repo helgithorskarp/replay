@@ -1425,6 +1425,20 @@ struct FullerFeedTests {
         #expect(rest == before.map { $0.map(\.id) })
     }
 
+    /// What a quarter of the year left over may all be of one day. Then it is the post of
+    /// that day, and takes in what else there is of it.
+    @Test func aRemainderOfOneDayTellsIt() {
+        let gate = Frame(id: "gate", day: 15, minute: 60, axis: 56, worth: 0.7)
+        func after(_ second: Frame) -> [String] {
+            var posts = pairs
+            posts[5] = [posts[5][0], second]
+            return feed(posts, leaving: [gate], names: [5: "quarter:2023-Q4:residue:part-1"])
+                .first { $0.contains("o5") } ?? []
+        }
+        #expect(after(pairs[5][1]).contains("gate"))
+        #expect(!after(Frame(id: "other", day: 16, axis: 58)).contains("gate"))
+    }
+
     /// Pressed twice, and the focus missed once. The prints say two pictures, and the
     /// pixels say one.
     @Test func aPostNobodyToldShowsNoShotTwice() {
@@ -1961,9 +1975,17 @@ struct FullerFeedTests {
         #expect(feed(before, leaving: untold + better, limit: 40).count == 23)
     }
 
-    /// An empty feed has nothing to say about what would be good enough for it.
-    @Test func nothingIsAddedToNothing() {
-        #expect(feed([], leaving: untold).isEmpty)
+    /// Where no post was made of anything, what is there says itself what is good enough,
+    /// once all of it was looked at. No page and no paper is ever that.
+    @Test func whereNothingWasToldTheBestIsTheFeed() {
+        #expect(feed([], leaving: untold) == [["x", "y"]])
+        #expect(feed([], leaving: untold, looked: 0.5).isEmpty)
+        #expect(feed([], leaving: untold, first: true).isEmpty)
+        #expect(feed([], leaving: untold.map {
+            var paper = $0
+            paper.junk = 1
+            return paper
+        }).isEmpty)
     }
 
     @Test func aTinyPictureHasRoomBesideOthersAndNoPageToItself() {
