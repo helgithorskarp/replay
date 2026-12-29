@@ -47,7 +47,7 @@ public enum RuleSwitches {
     ///
     /// The rule budget rests on this count: adding a switch requires retiring one.
     public static let knownNames: Set<String> = [
-        // editor (17): one question, "would anybody stop on this photograph", asked
+        // editor (18): one question, "would anybody stop on this photograph", asked
         // wherever a frame earns or loses its place: which frames a story draws, what
         // a post keeps, what it opens on, whether it runs, and what the reader meets
         // first.
@@ -55,7 +55,8 @@ public enum RuleSwitches {
         "rank.bestTakesTheSeat", "rank.editor", "rank.editorCollections", "rank.editorOpener",
         "rank.editorLooksAgain", "rank.editorRepeats", "rank.editorWithdraws",
         "rank.barKnowsTheFeed", "rank.interestQuality",
-        "rank.lonePictureCarries", "rank.lonesOfAKind", "rank.plainPageGoes", "rank.plainPictureOpens",
+        "rank.lonePictureCarries", "rank.lonesOfAKind", "rank.oneJourneyOnePost",
+        "rank.plainPageGoes", "rank.plainPictureOpens",
         "rank.scrapsGo", "rank.storefront", "rank.subjectByPrint",
         // assembly (8)
         "assembly.carouselExemption", "assembly.heroAspect",

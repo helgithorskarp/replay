@@ -199,7 +199,7 @@ extension FeedRanker {
     }
 
     /// The posts this one is told by. One that only got pictures back is still one post.
-    private static func parts(of spec: PostSpec) -> [PostSpec] {
+    static func parts(of spec: PostSpec) -> [PostSpec] {
         spec.madeOf.flatMap { $0.count > 1 ? $0 : nil } ?? [spec]
     }
 }

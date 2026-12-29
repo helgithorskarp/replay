@@ -1739,7 +1739,12 @@ extension FeedRanker {
                 candidateAssetSets: &sets, candidateRecipes: &recipes,
                 assetsByID: assetsByID, pageLaw: pageLaw, context: context
             )
-            _ = gather(selected: &staying, prepared: &posts, assetsByID: assetsByID, context: context)
+            // A journey counts as the posts it is made of: whoever travels a lot would have
+            // fewer of their dog otherwise.
+            _ = gather(
+                selected: &staying, prepared: &posts, assetsByID: assetsByID, context: context,
+                withJourneys: false
+            )
             return (staying, posts)
         }
 

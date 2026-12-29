@@ -41,6 +41,8 @@ struct InventedDay {
     var isComplete = false
     /// The towns there are.
     var towns: [GazetteerFixture.Row] = []
+    /// Where the forty-four were taken, for whoever asks what is away from it.
+    var home: Coordinate?
 
     private static let start = Date(timeIntervalSince1970: 1_754_870_400)
 
@@ -61,7 +63,7 @@ struct InventedDay {
         let days = (1...44).map {
             Shot(
                 id: "other-\($0)", day: -45 * $0, hour: 12, event: "e\($0)", worth: 0.75,
-                junk: $0 % 10 == 0 ? 0.4 : 0.01
+                junk: $0 % 10 == 0 ? 0.4 : 0.01, spot: home
             )
         }
         let shots = drawn + days + left + queued + beside
@@ -133,6 +135,7 @@ struct InventedDay {
         state.queue = queued.map { shot in
             var post = kept([shot.id])
             post.id = "up:\(shot.id)"
+            post.provenance.clusterID = "day:\(shot.id)"
             return post
         }
         if !hidden.isEmpty {
@@ -158,6 +161,8 @@ struct InventedDay {
                 assets: assets, signals: signals, clusters: clusters, feedState: state,
                 referenceDate: start.addingTimeInterval(400 * 86_400),
                 deviceTimeZone: .gmt, configuration: configuration,
+                placeIdentity: home == nil
+                    ? .empty : PlaceIdentity.build(assets: assets, deviceTimeZone: .gmt),
                 placeNamer: namer,
                 eventOfAsset: Dictionary(uniqueKeysWithValues: shots.map { ($0.id, $0.event) }),
                 worthByID: Dictionary(uniqueKeysWithValues: shots.map { ($0.id, $0.worth) }),

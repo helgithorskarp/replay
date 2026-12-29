@@ -3,9 +3,9 @@ import Foundation
 /// Lone pictures that belong together become one post.
 ///
 /// Whoever has a small child takes a picture of it nearly every day, and each was a post of
-/// its own, one after the other. A rule says which of them belong together, and one step
-/// makes the post. It stands where the first of them stood and keeps that one's id, and
-/// nothing else moves.
+/// its own, one after the other. So was what a week away left over beside the posts of its
+/// days. A rule says which of them belong together, and one step makes the post. It stands
+/// where the first of them stood and keeps that one's id, and nothing else moves.
 extension FeedRanker {
     /// What a gathered post is known by. It tells no occasion: under the name of one of its
     /// days, the next pass would take it for a telling of that day.
@@ -15,7 +15,7 @@ extension FeedRanker {
     /// Nearer than this two pictures are the same one again.
     private static let sameAgain = 0.4
 
-    /// A post of one still picture.
+    /// A post of one still picture, or a small one of a journey.
     private struct Lone {
         var at: Int
         var index: Int
@@ -29,7 +29,7 @@ extension FeedRanker {
     /// before and took one in.
     static func gather(
         selected: inout [Int], prepared: inout [PreparedPost],
-        assetsByID: [String: AssetRecord], context: RankingContext
+        assetsByID: [String: AssetRecord], context: RankingContext, withJourneys: Bool = true
     ) -> (gone: [Int], grown: [PostSpec]) {
         // As `tellTogether`: a first feed does not wait for it. And what comes into a finished
         // one is new, and has a place in front. In a month that was made in spring nobody
@@ -68,12 +68,12 @@ extension FeedRanker {
             free.removeAll { one in group.contains { $0.index == one.index } }
         }
         /// Puts them into the one of them that comes first.
-        func join(_ group: [Lone], byTheClock: Bool = false) {
+        func join(_ group: [Lone], byTheClock: Bool = false, opening: String? = nil) {
             guard let host = group.min(by: { $0.at < $1.at }) else { return }
             prepared[host.index] = together(
                 prepared[host.index],
                 group.filter { $0.index != host.index }.map { prepared[$0.index].spec },
-                byTheClock: byTheClock, assetsByID: assetsByID, context: context
+                byTheClock: byTheClock, opening: opening, assetsByID: assetsByID, context: context
             )
             gone += group.map(\.index).filter { $0 != host.index }
             take(group)
@@ -121,6 +121,32 @@ extension FeedRanker {
         if !RuleSwitches.isDisabled("rank.lonesOfAKind") {
             for group in lookalikes(among: free, context: context) { join(group, byTheClock: true) }
         }
+        if withJourneys, !RuleSwitches.isDisabled("rank.oneJourneyOnePost"),
+           let journeys = Journeys(context.placeIdentity, configuration: context.configuration) {
+            // Clips too. What came by message says when it came, and not when that was.
+            let small = selected.enumerated().compactMap { at, index -> Lone? in
+                let spec = prepared[index].spec, ids = spec.orderedAssetIDs
+                guard queue.count + at >= untouchedPosts, !gone.contains(index), ids.count <= 3,
+                      spec.archetype != .thenAndNow, !isJudged(spec),
+                      spec.captionInputs?.holiday == nil,
+                      !spec.provenance.clusterID.contains("subject:"),
+                      !ids.contains(where: {
+                          context.prints.contains($0)
+                              || context.arrived.contains($0) && assetsByID[$0]?.coordinate == nil
+                      }),
+                      let id = ids.first, let day = day(id) else { return nil }
+                return Lone(at: queue.count + at, index: index, id: id, day: day)
+            }
+            let desk = EditorDesk(context: context, assetsByID: assetsByID)
+            for group in journeys.groups(
+                small.map { ($0, prepared[$0.index].spec.orderedAssetIDs) },
+                assetsByID: assetsByID, context: context, day: day
+            ) {
+                join(group, opening: openingFrame(
+                    of: group.flatMap { prepared[$0.index].spec.orderedAssetIDs }, desk: desk
+                ))
+            }
+        }
         selected.removeAll(where: Set(gone).contains)
         return (gone, grown)
     }
@@ -131,19 +157,18 @@ extension FeedRanker {
     }
 
     /// The post with these pictures too, by the clock, and unless it is told by nothing else,
-    /// behind the one it opens on.
+    /// behind the one it opens on, which for a journey is `opening`.
     private static func together(
-        _ host: PreparedPost, _ guests: [PostSpec], byTheClock: Bool = false,
+        _ host: PreparedPost, _ guests: [PostSpec], byTheClock: Bool = false, opening: String? = nil,
         assetsByID: [String: AssetRecord], context: RankingContext
     ) -> PreparedPost {
         func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
         var post = host
-        let parts = (host.spec.madeOf ?? [host.spec]) + guests
+        let posts = [host.spec] + guests, parts = posts.flatMap(parts)
         for guest in guests { post.spec.cropRects.merge(guest.cropRects) { own, _ in own } }
-        let first = byTheClock ? [] : host.spec.orderedAssetIDs.prefix(1)
-        post.spec.orderedAssetIDs = first
-            + (host.spec.orderedAssetIDs.dropFirst(first.count) + guests.flatMap(\.orderedAssetIDs))
-            .sorted { (date($0), $0) < (date($1), $1) }
+        let first = byTheClock ? [] : [opening ?? host.spec.orderedAssetIDs[0]]
+        post.spec.orderedAssetIDs = first + posts.flatMap(\.orderedAssetIDs)
+            .filter { !first.contains($0) }.sorted { (date($0), $0) < (date($1), $1) }
         // What somebody met alone while this was made comes back alone, and a page that was
         // full stays a page.
         post.spec.madeOf = parts
@@ -157,11 +182,14 @@ extension FeedRanker {
             post.spec.provenance.clusterID = gathered + post.spec.orderedAssetIDs[0]
         }
         refreshCaptionAfterTrim(&post, assetsByID: assetsByID, context: context)
-        // A place only if it is the place of every one of them.
+        // A place only if it is the place of every one of them. On a journey the namer has asked
+        // that of each, and one that does not know where it was goes by the one before it. In a
+        // month it can be from anywhere.
         let places = Set((parts + [post.spec]).map {
             $0.captionInputs.flatMap(TimePlaceCaption.placeName)
         })
-        if places.count > 1, var inputs = post.spec.captionInputs {
+        if opening == nil || context.placeNamer == nil, places.count > 1,
+           var inputs = post.spec.captionInputs {
             (inputs.placeName, inputs.venueName) = (nil, nil)
             restamp(&post, from: inputs)
         }
@@ -213,6 +241,109 @@ extension FeedRanker {
             groups[other] = []
         }
         return groups.filter { $0.count >= least }.map { $0.map { things[$0] } }
+    }
+
+    /// What the posts of a journey left over.
+    ///
+    /// Four days in a town can end in four posts of one picture, each somewhere else in the
+    /// feed. Together they are what somebody shows who comes home. The pictures of a journey
+    /// need nothing else in common, and at home one day has nothing to do with the next.
+    /// But the same people twice are told already, and a street beside them says less.
+    private struct Journeys {
+        /// So many pictures are a post, and not one more page beside another.
+        private static let least = 3, most = 8
+        /// From one of its posts to the next.
+        private static let longestPause = 3
+        /// Somebody who was there on so many days around that time lived there, if only for a
+        /// summer (`homeMinimumDistinctDays`).
+        private static let around = 548
+        /// A picture without a place was taken where they were on the days beside it.
+        private static let beside = 2
+        /// So far apart are two pictures of the same people or thing on one day (`tellTogether`).
+        private static let sameThing = 0.78
+
+        private let identity: PlaceIdentity
+        private let configuration: TuningConfiguration
+        /// The days with a place, and whether it was one away from home.
+        private var awayOnDay: [Int: Bool] = [:]
+
+        /// Nil where nobody knows where home is: then nobody knows either what is away from it.
+        init?(_ identity: PlaceIdentity, configuration: TuningConfiguration) {
+            guard identity.livedInHome != nil || identity.homeOfASmallLibrary != nil else { return nil }
+            self.identity = identity
+            self.configuration = configuration
+            for place in identity.places {
+                let days = daysAway(around: place.centre)
+                for day in place.dayIndices { awayOnDay[day] = isStrange(days, on: day) }
+            }
+        }
+
+        /// The days somebody was around here, or nil where they live or go all the time.
+        private func daysAway(around spot: Coordinate) -> [Int]? {
+            let near = identity.places.indices.filter {
+                ReplayGeography.distanceKilometers(from: identity.places[$0].centre, to: spot)
+                    < configuration.tripDistanceFromHomeKilometers
+            }
+            guard !near.contains(where: { $0 == identity.homeIndex || identity.places[$0].isRegular })
+            else { return nil }
+            return near.flatMap { identity.places[$0].dayIndices }
+        }
+
+        private func isStrange(_ days: [Int]?, on day: Int) -> Bool {
+            guard let days else { return false }
+            return days.count { abs($0 - day) <= Self.around } < configuration.homeMinimumDistinctDays
+        }
+
+        private func isAway(_ asset: AssetRecord, on day: Int) -> Bool {
+            if let spot = asset.coordinate { return isStrange(daysAway(around: spot), on: day) }
+            let nearest = [-1, 1].compactMap { side in
+                (0...Self.beside).lazy.compactMap { awayOnDay[day + side * $0] }.first
+            }
+            return nearest.contains(true) && !nearest.contains(false)
+        }
+
+        func groups(
+            _ small: [(post: Lone, ids: [String])], assetsByID: [String: AssetRecord],
+            context: RankingContext, day: (String) -> Int?
+        ) -> [[Lone]] {
+            func look(_ id: String, _ other: String) -> Double? {
+                ReplayMath.vectorDistance(
+                    context.signals[id]?.featureVector ?? [], context.signals[other]?.featureVector ?? []
+                )
+            }
+            func isNew(_ id: String, beside others: [String]) -> Bool {
+                others.allSatisfy { look(id, $0).map { $0 >= sameAgain } ?? false }
+            }
+            /// Each of its pictures has another of the same thing beside it.
+            func isTold(_ ids: [String]) -> Bool {
+                ids.count > 1 && ids.allSatisfy { id in
+                    ids.contains { $0 != id && look(id, $0).map { $0 <= Self.sameThing } ?? true }
+                }
+            }
+            var groups: [(posts: [Lone], ids: [String], first: Int, last: Int)] = []
+            let away = small.compactMap { post, ids -> (post: Lone, ids: [String], first: Int, last: Int)? in
+                let days = ids.compactMap(day)
+                guard !isTold(ids), days.count == ids.count, let first = days.min(), let last = days.max(),
+                      ids.allSatisfy({ id in
+                          assetsByID[id].map { isAway($0, on: day(id) ?? first) } ?? false
+                      }) else { return nil }
+                return (post, ids, first, last)
+            }.sorted { ($0.first, $0.last, $0.post.id) < ($1.first, $1.last, $1.post.id) }
+            for one in away {
+                if let group = groups.last, one.first - group.last <= Self.longestPause,
+                   max(one.last, group.last) - group.first < TimePlaceCaption.dayRangeLongest,
+                   group.ids.count + one.ids.count <= Self.most,
+                   !(group.last...max(group.last, one.first)).contains(where: { awayOnDay[$0] == false }),
+                   one.ids.allSatisfy({ isNew($0, beside: group.ids) }) {
+                    groups[groups.count - 1] = (
+                        group.posts + [one.post], group.ids + one.ids, group.first, max(one.last, group.last)
+                    )
+                } else {
+                    groups.append(([one.post], one.ids, one.first, one.last))
+                }
+            }
+            return groups.filter { $0.posts.count > 1 && $0.ids.count >= Self.least }.map(\.posts)
+        }
     }
 
     /// Which lone pictures show the small child of the house in one month.
@@ -305,7 +436,11 @@ extension RankingContext {
     var postsCounted: [PostSpec] {
         feedState.queue.flatMap { post -> [PostSpec] in
             guard post.provenance.clusterID.hasPrefix(FeedRanker.gathered) else { return [post] }
-            return post.orderedAssetIDs.map { id in
+            let pairs = (post.madeOf ?? []).filter {
+                $0.orderedAssetIDs.count > 1 && $0.orderedAssetIDs.allSatisfy(post.orderedAssetIDs.contains)
+            }
+            let paired = Set(pairs.flatMap(\.orderedAssetIDs))
+            return pairs + post.orderedAssetIDs.filter { !paired.contains($0) }.map { id in
                 if let part = post.madeOf?.first(where: { $0.orderedAssetIDs == [id] }) { return part }
                 var lone = post
                 (lone.orderedAssetIDs, lone.archetype, lone.madeOf) = ([id], .heroShot, nil)
