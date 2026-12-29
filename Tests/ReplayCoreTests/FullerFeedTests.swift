@@ -262,6 +262,15 @@ struct FullerFeedTests {
         (1...20).map { [Frame(id: "o\($0)", day: $0 * 3, axis: 2 * ($0 % 28))] }
     }
 
+    /// Fifty posts more, all of the same two people, so that the feed shows by itself how good
+    /// a picture has to be.
+    private var hundred: [[Frame]] {
+        (1...50).map { day in
+            [Frame(id: "h\(day)", day: day * 5 + 2, axis: 0),
+             Frame(id: "i\(day)", day: day * 5 + 2, minute: 40, axis: 4)]
+        }
+    }
+
     // MARK: - A first feed
 
     /// The door counts the posts a first feed is chosen from. A post nobody told is none
@@ -870,9 +879,9 @@ struct FullerFeedTests {
 
     /// Interesting, and worse than anything the feed shows.
     @Test func whatIsWorseThanTheWeakestStaysOut() {
-        #expect(feed([told], leaving: [
+        #expect(feed([told] + hundred, leaving: [
             Frame(id: "poster", day: 0, minute: 30, axis: 8, worth: 0.5, junk: 0.2)
-        ]) == [["a", "c"]])
+        ])[0] == ["a", "c"])
     }
 
     @Test func threePicturesOfOneThingAreEnough() {
@@ -952,7 +961,7 @@ struct FullerFeedTests {
         }
         let own = (0..<20).map { Frame(id: "own\($0)", day: 200 + $0, axis: 2 * $0, worth: 0.1) }
         #expect(feed([told], leaving: own + [from("friend", junk: 0)]).first == ["a", "friend", "c"])
-        #expect(feed([told], leaving: own + [from("poster", junk: 0.1)]).first == ["a", "c"])
+        #expect(feed([told] + hundred, leaving: own + [from("poster", junk: 0.1)]).first == ["a", "c"])
     }
 
     /// Apps save their pictures as large as the screen, and some of them are an evening.
@@ -979,7 +988,7 @@ struct FullerFeedTests {
             sent("three", axis: 28), sent("four", axis: 32), sent("five", axis: 36),
             sent("odd", axis: 40, junk: 0.1),
         ]
-        #expect(Set(feed([own], leaving: left)[0]) == ["one", "two", "three", "four", "five"])
+        #expect(Set(feed([own] + hundred, leaving: left)[0]) == ["one", "two", "three", "four", "five"])
     }
 
     /// The walls hold back what was saved in one go. It may join a post, and is never one
@@ -2160,6 +2169,55 @@ struct FullerFeedTests {
         }).isEmpty)
     }
 
+    // MARK: - A dozen photographs
+
+    /// Somebody has hardly any, or gave the app a handful. The robin that would be too plain for
+    /// a post of its own beside others is all they see, and a door latch is not even that.
+    @Test func whereNothingElseIsToldTheBestThereIsIs() {
+        let robin = Frame(id: "robin", day: 100, axis: 12, worth: 0.42, junk: 0.1, faces: 0)
+        #expect(feed([], leaving: [robin]) == [["robin"]])
+        #expect(feed([told], leaving: [robin]) == [["a", "c"]])
+        #expect(feed([], leaving: [robin], looked: 0.5).isEmpty)
+        var latch = robin
+        latch.junk = 0.3
+        #expect(feed([], leaving: [latch]).isEmpty)
+        // One of each day, and of a day the best.
+        var plainer = robin, later = robin
+        (plainer.id, plainer.minute, plainer.worth) = ("plainer", 0.2, 0.41)
+        (later.id, later.day, later.axis) = ("later", 103, 20)
+        #expect(Set(feed([], leaving: [robin, plainer, later])) == [["robin"], ["later"]])
+    }
+
+    /// Twelve pictures do not say whether this phone signs what it takes, so the junk probe
+    /// speaks for one without a camera's name. It has to be surer, and the shape has to fit.
+    @Test func anUnsignedPictureIsTheBestThereIsWhenTheProbeIsRatherSure() {
+        func alone(junk: Double, size: (Int, Int) = (3024, 4032)) -> Bool {
+            !feed([], leaving: [Frame(
+                id: "x", day: 100, axis: 12, worth: 0.6, junk: junk, header: false, place: false,
+                size: size
+            )]).isEmpty
+        }
+        #expect(alone(junk: 0.1))
+        #expect(!alone(junk: 0.25))
+        #expect(!alone(junk: 0.1, size: (1500, 1000)))
+    }
+
+    /// A quarter of two photographs is the better one, and nothing would do beside it. Where a
+    /// feed shows a hundred, they say themselves how good one has to be.
+    @Test func aFewPhotographsSayLittleAboutHowGoodOneHasToBe() {
+        let fireworks = Frame(id: "x", day: 200, axis: 56, worth: 0.7, faces: 2)
+        func shown(beside days: Int) -> Bool {
+            let up = (0..<days).map { day in
+                [Frame(id: "o\(day)", day: day, axis: 2 * (day % 28), worth: 0.9),
+                 Frame(id: "q\(day)", day: day, minute: 40, axis: 2 * ((day + 9) % 28), worth: 0.9)]
+            }
+            return feed(up, leaving: [fireworks]).contains(["x"])
+        }
+        #expect(shown(beside: 1))
+        #expect(shown(beside: 10))
+        #expect(!shown(beside: 60))
+    }
+
     @Test func aTinyPictureHasRoomBesideOthersAndNoPageToItself() {
         func asset(_ id: String, _ long: Int) -> AssetRecord {
             AssetRecord(
@@ -2307,7 +2365,11 @@ struct FullerFeedTests {
             if let day { after.remove(at: day) }
             #expect(after == before.map { $0.map(\.id) })
         }
-        #expect(feed(before, leaving: walk(place: false, header: nil)).count == 21)
+        let long = before + hundred + (1...5).map {
+            [Frame(id: "w\($0)", day: 300 + $0, axis: 60, worth: 0.3)]
+        }
+        #expect(feed(long, leaving: walk(place: true, header: nil)).count == long.count + 1)
+        #expect(feed(long, leaving: walk(place: false, header: nil)).count == long.count)
         #expect(feed(before, leaving: walk(place: true, header: true), looked: 0.6).count == 21)
     }
 

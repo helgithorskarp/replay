@@ -695,6 +695,28 @@ struct OneDayTests {
         #expect(made(of: noon, around: first).queue == first.queue)
     }
 
+    /// Somebody has one photograph, and it is a plain one.
+    @Test func aHandfulOfPhotographsMakesAFeed() {
+        var (assets, _) = InventedRoll.days(1, framesPerDay: 1)
+        let id = assets[0].stableID
+        let signal = VisionSignals(
+            assetID: id, aestheticScore: 0.7, featureVector: Array(repeating: 0.125, count: 64)
+        )
+        func made(junk: Double) -> [[String]] {
+            var input = InventedRoll.input(assets: assets, signals: [id: signal])
+            let numbers = 64 + JunkProbe.assetScalars(asset: assets[0], signal: signal).count
+            func says(_ odds: Double) -> JunkProbe {
+                JunkProbe(weights: Array(repeating: 0, count: numbers), bias: odds)
+            }
+            input.configuration.worthinessProbe = says(-0.3)
+            input.configuration.junkProbe = says(junk)
+            return ReplayPipeline.run(input).state.queue.map(\.orderedAssetIDs)
+        }
+        assets[0].hasCameraMetadata = true
+        #expect(made(junk: -2) == [[id]])
+        #expect(made(junk: 0.5).isEmpty)
+    }
+
     /// The same through all of the making of a feed: every heart is on the post it was given to.
     @Test func aFeedMadeAnewKeepsWhatWasLovedWhole() {
         let first = ReplayPipeline.run(noonAndEvening(10)).state.queue

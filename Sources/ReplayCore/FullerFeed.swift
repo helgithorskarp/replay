@@ -78,6 +78,10 @@ extension FeedRanker {
     /// The least page a picture has to bring with it when it joins a post. Where it
     /// brings less it only makes the others smaller.
     static let roomOfItsOwn = 0.2
+    /// So many photographs show by themselves how good one has to be, and where a feed shows
+    /// hundreds, these are its bars.
+    private static let enoughToGoBy = 100.0
+    private static let usual = (least: 0.3, fair: 0.9, strong: 1.25)
     /// Kilometres within which pictures of one day are of one place.
     private static let samePlace = 1.0
     /// Three pictures say that somebody spent a while there, also when two of them look
@@ -222,9 +226,19 @@ extension FeedRanker {
             let worth = Set(posts.joined()).filter { !desk.isClip($0) && desk.worth[$0] != nil }
                 .map(merit).sorted()
             if !worth.isEmpty {
-                least = worth[Int(0.03 * Double(worth.count))]
-                fair = worth[Int(0.15 * Double(worth.count))]
-                strong = worth[Int(0.25 * Double(worth.count))]
+                /// A quarter of three photographs is the best of them, and no other would do
+                /// beside it. The fewer there are, the more the usual counts, and only for
+                /// letting more in.
+                let known = min(1, Double(worth.count) / enoughToGoBy)
+                func bar(_ share: Double, usual: Double) -> Double {
+                    let own = worth[Int(share * Double(worth.count))]
+                    guard everythingIsKnown, !RuleSwitches.isDisabled("full.fewSayLittle")
+                    else { return own }
+                    return min(own, known * own + (1 - known) * usual)
+                }
+                least = bar(0.03, usual: usual.least)
+                fair = bar(0.15, usual: usual.fair)
+                strong = bar(0.25, usual: usual.strong)
             }
             if everythingIsKnown, !RuleSwitches.isDisabled("full.wildIsNoPet") {
                 let strangers = met.filter { kind, met in
@@ -462,6 +476,19 @@ extension FeedRanker {
                     && (desk.presence(id) == 0 || signal.peopleWithoutAFace > 0)
                 || shows(["outdoor"], 0.7) && (isSure || desk.appeal(id) >= good + 0.04)
                 || desk.appeal(id) >= loneLeftoverBar
+        }
+
+        /// What is told where a feed would have nothing in it, though it would be too plain for
+        /// a post of its own anywhere else: more speaks for it than against it. A dozen pictures
+        /// do not say whether this phone signs what it takes, so an unsigned one counts too when
+        /// the junk probe is rather sure of it.
+        func isTheBestThereIs(_ id: String) -> Bool {
+            guard let asset = desk.assetsByID[id], isStrong(id), merit(id) >= 0 else { return false }
+            guard hasArrived(id) else { return isFit(asset) }
+            return junk(id) <= 0.25
+                && (CaptureShapes.isAPhonesPhotograph(asset) || shapes.isPrint(asset))
+                && !isMadeOnAScreen(id, shapes: shapes, desk: desk) && !desk.isMadeOnAScreen(id)
+                && !cameInWithClutter(id, shapes: shapes, desk: desk)
         }
 
         func isFit(_ asset: AssetRecord) -> Bool { isFit(asset, beside: []) }
@@ -1249,6 +1276,8 @@ extension FeedRanker {
         var born: [String: [Int]] = [:]
         /// Those of `pressed` whose turn has come.
         var asked: Set<String> = []
+        /// What a feed that would be empty tells.
+        var best: Set<String> = []
         /// Generation knows the take that was kept. Its post shows the better one.
         func post(_ event: String, _ ids: [String]) -> PreparedPost? {
             guard ids.count == 1, let known = kept[ids[0]], let asset = assetsByID[ids[0]]
@@ -1281,6 +1310,9 @@ extension FeedRanker {
             ) {
             case .publish, .decline(check: "singleMomentPost"),
                  .trim(dropping: _, check: "singleMomentPost"):
+                add(post, to: event)
+            case .decline(check: "acquiredSolo") where best.contains(whole[0]),
+                 .decline(check: "namelessSolo") where best.contains(whole[0]):
                 add(post, to: event)
             // That nothing in it has a name says little where somebody pressed again.
             case .decline(check: "namelessSolo") where isAsked: add(post, to: event)
@@ -2117,10 +2149,34 @@ extension FeedRanker {
             )
             outcome.told += behind
         }
+        /// Somebody has a dozen photographs, or gave the app a handful to see what it does.
+        /// The robin in them is no post beside a hundred others, and better than nothing.
+        func tellTheBestThereIs() {
+            guard isComplete, posts.isEmpty, new.isEmpty,
+                  !RuleSwitches.isDisabled("last.bestThereIs") else { return }
+            best = context.offered.filter {
+                !gone.contains($0) && !left.isARepeat($0) && !left.isLikeOne(of: hidden, $0)
+                    && context.eventOfAsset[$0] != nil && left.isTheBestThereIs($0)
+            }
+            let days = Dictionary(grouping: best.sorted()) { context.eventOfAsset[$0] ?? "" }
+            for (event, pool) in days.sorted(by: {
+                (left.best(of: $1.value), $0.key) < (left.best(of: $0.value), $1.key)
+            }) where told[event] == nil {
+                tell(event, left.choose(from: pool, joining: [], beside: [], shown: shown))
+            }
+            let born = new.map(\.index)
+            weave(
+                born, into: &selected,
+                prepared: prepared, assetsByID: assetsByID, context: context,
+                isAboutCompanion: left.isAboutCompanion
+            )
+            outcome.told += born
+        }
         guard !hearts.isEmpty else {
             keepWhatTheyLovedInOnePost(beside: [])
             tellHappenings()
             tellTheRestOfTheDay()
+            tellTheBestThereIs()
             addAnotherMoment()
             return outcome
         }
@@ -2334,6 +2390,7 @@ extension FeedRanker {
         outcome.told += marked
         tellHappenings()
         tellTheRestOfTheDay()
+        tellTheBestThereIs()
         addAnotherMoment()
         return outcome
     }
