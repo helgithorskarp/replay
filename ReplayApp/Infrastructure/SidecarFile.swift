@@ -202,7 +202,8 @@ struct WriteBatch {
 /// time while it reads a library, so it would be the one to fill the phone up.
 func requireRoomForTheReader(besides bytes: Int, at url: URL) throws {
     #if DEBUG
-    if PhoneState.told("REPLAY_DISK_FULL") == "1" { throw POSIXError(.ENOSPC) }
+    // "nearly" has room for the index and for nothing beside it.
+    if ["1", "nearly"].contains(PhoneState.told("REPLAY_DISK_FULL")) { throw POSIXError(.ENOSPC) }
     #endif
     var disk = statfs()
     guard statfs(url.deletingLastPathComponent().path, &disk) == 0 else { return }

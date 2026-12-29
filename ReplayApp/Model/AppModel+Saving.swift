@@ -87,8 +87,10 @@ extension AppModel {
         do {
             try await write()
             // The small file nearly always fits. That says nothing about the
-            // index still waiting for room.
-            if storageIsFull, theIndex || !(indexNeedsSaving || indexIsBeingSaved) {
+            // index still waiting for room. And the index may fit where the journal of a
+            // pass does not: that pass would be stopped, and begun again, without end.
+            if storageIsFull, theIndex || !(indexNeedsSaving || indexIsBeingSaved),
+               await persistence.hasRoomForTheJournal() {
                 storageIsFull = false
                 await FirstOpenTrace.shared.mark("save.recovered")
             }

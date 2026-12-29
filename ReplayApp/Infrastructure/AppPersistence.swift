@@ -604,6 +604,12 @@ actor AppPersistence {
         )
     }
 
+    /// Whether what a pass learns can be written down. The journal leaves room for the
+    /// reader's own file, and does not count what iOS might clear away.
+    func hasRoomForTheJournal() -> Bool {
+        (try? requireRoomForTheReader(besides: 0, at: visionJournalURL)) != nil
+    }
+
     #if DEBUG
     /// The screens that speak about a full iPhone, without filling one.
     private static var pretendsToBeFull: Bool { PhoneState.told("REPLAY_DISK_FULL") == "1" }

@@ -394,6 +394,17 @@ final class PhoneStateTests: XCTestCase {
         await model.checkpointNow()
         XCTAssertFalse(model.storageIsFull)
         XCTAssertNoThrow(try requireRoomForTheReader(besides: 1, at: here))
+        // A pass was stopped because its journal had no room. That the index still fits is
+        // no reason to begin it again: it would be stopped at the same place.
+        PhoneState.tell(["REPLAY_DISK_FULL": "nearly"])
+        model.storageIsFull = true
+        model.indexNeedsSaving = true
+        await model.checkpointNow()
+        XCTAssertFalse(model.indexNeedsSaving)
+        XCTAssertTrue(model.storageIsFull)
+        PhoneState.tell(["REPLAY_DISK_FULL": "0"])
+        await model.checkpointNow()
+        XCTAssertFalse(model.storageIsFull)
         try await phone.end()
     }
 
