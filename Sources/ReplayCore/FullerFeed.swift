@@ -1928,6 +1928,7 @@ extension FeedRanker {
         }
         guard !hearts.isEmpty else {
             tellHappenings()
+            addAnotherMoment()
             return outcome
         }
         let all = left.knowing(hearts.map(\.stableID), marked: chosen.keys), before = new.count
@@ -2129,6 +2130,7 @@ extension FeedRanker {
         )
         outcome.told += marked
         tellHappenings()
+        addAnotherMoment()
         return outcome
     }
 

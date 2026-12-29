@@ -193,6 +193,17 @@ struct FullerFeedTests {
             looseBar: loose ?? alike, gone: gone, repeats: repeats,
             pageLaw: PageLaw(assetsByID: byID, signals: signals), context: context
         )
+        if together {
+            // What comes after it, in the order of the ranking.
+            _ = FeedRanker.tellTogether(
+                selected: &selected, prepared: &prepared, descriptors: &descriptors,
+                candidateAssetSets: &sets, candidateRecipes: &recipes, assetsByID: byID,
+                pageLaw: PageLaw(assetsByID: byID, signals: signals), context: context
+            )
+            _ = FeedRanker.gather(
+                selected: &selected, prepared: &prepared, assetsByID: byID, context: context
+            )
+        }
         let held = state.queue.map { old in outcome.rejoined.first { $0.id == old.id } ?? old }
         let new = selected.map { prepared[$0].spec }
         // The last sweep of the pipeline.
