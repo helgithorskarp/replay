@@ -94,6 +94,35 @@ extension View {
     }
 }
 
+/// How far a page has gone up off the glass, in points.
+@Observable @MainActor
+final class PageDeparture {
+    private(set) var gone: CGFloat = 0
+
+    func follow(_ gone: CGFloat) {
+        if self.gone != gone { self.gone = gone }
+    }
+}
+
+/// The words of a post that goes up are gone before they come to the name of the
+/// app and the buttons beside it. Only this and the words are drawn again for it,
+/// not the page.
+struct WordsLeaveBeforeTheTop: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let departure: PageDeparture
+    private let growth = CaptionGrowth()
+
+    func body(content: Content) -> some View {
+        let glass = ReplayStyle.glass
+        // At the accessibility sizes they can stand on the picture, over its lower
+        // edge, and that is up to as far again.
+        let reach = (glass.height - glass.captionTop + growth.points(on: glass.width))
+            * (typeSize.isAccessibilitySize ? 2 : 1)
+        let left = glass.height - reach - departure.gone - ReplayStyle.headerFloor
+        content.opacity(min(1, max(0, left / 80)))
+    }
+}
+
 /// A name on the left and glass on the right. The name fades and the glass
 /// materialises, both by the same clock.
 private struct TopLine<Controls: View>: View {

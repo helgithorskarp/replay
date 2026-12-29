@@ -39,6 +39,8 @@ final class PagerState {
     @ObservationIgnored var messageFrame: CGRect?
     /// The words of each page that has been on the glass.
     @ObservationIgnored private var captions: [String: CaptionButton] = [:]
+    /// How far each of them has gone up.
+    @ObservationIgnored private var departures: [String: PageDeparture] = [:]
     /// False while a page is on its way.
     @ObservationIgnored fileprivate(set) var isStill: () -> Bool = { true }
     /// The reader is going to another post.
@@ -56,6 +58,13 @@ final class PagerState {
         if let known = captions[id] { return known }
         let new = CaptionButton()
         captions[id] = new
+        return new
+    }
+
+    func departure(of id: String) -> PageDeparture {
+        if let known = departures[id] { return known }
+        let new = PageDeparture()
+        departures[id] = new
         return new
     }
 
@@ -531,6 +540,7 @@ struct FeedPagerView: UIViewRepresentable {
         private func followFront(anew: Bool = false) {
             guard hasLaidOut, let collectionView, let parent,
                   collectionView.bounds.height > 0, !pages.isEmpty else { return }
+            followDeparture(in: collectionView)
             let index = min(max(0, offsetPage(
                 height: collectionView.bounds.height, in: collectionView
             )), pages.count - 1)
@@ -553,6 +563,17 @@ struct FeedPagerView: UIViewRepresentable {
             // nothing about the card the feed is waiting on.
             if parent.kind == .feed, parent.look.isOnTail != (id == nil) {
                 parent.look.isOnTail = id == nil
+            }
+        }
+
+        /// Tells the page at the top of the glass how far it has gone, and the one
+        /// below it that it has not begun to.
+        private func followDeparture(in collectionView: UICollectionView) {
+            let height = collectionView.bounds.height, offset = collectionView.contentOffset.y
+            let first = Int((offset / height).rounded(.down))
+            for index in [first, first + 1] where pageIDs.indices.contains(index) {
+                activeState.departure(of: pageIDs[index])
+                    .follow(max(0, offset - CGFloat(index) * height))
             }
         }
 

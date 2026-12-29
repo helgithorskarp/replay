@@ -130,6 +130,7 @@ private struct PostWords: View {
             }
         }
         .clearsForLooking()
+        .modifier(WordsLeaveBeforeTheTop(departure: pager.departure(of: post.id)))
         // A swipe that starts on the words belongs to the pictures beneath, and
         // `CaptionPress` finds a tap.
         .allowsHitTesting(false)

@@ -139,6 +139,49 @@ final class PageInFrontTests: XCTestCase {
         }
     }
 
+    /// Whoever turns the page sends its words up, and the name of the app stands there.
+    func testTheWordsOfAPageThatLeavesDoNotRunThroughTheName() async throws {
+        let name = "The old lighthouse at the far end"
+        let model = model([
+            post("first", photographs: 1, place: name), post("next", photographs: 1),
+        ])
+        let window = try open(model)
+        let isThere = try await until { pagers(in: window).first?.visibleCells.isEmpty == false }
+        XCTAssertTrue(isThere)
+        let pager = pagers(in: window)[0]
+        // Beside the name and before the buttons, where only the long words reach.
+        func light(at y: CGFloat) -> CGFloat {
+            brightest(in: CGRect(x: 110, y: y - 20, width: 90, height: 40), of: window)
+        }
+        let line = window.bounds.height - ReplayStyle.footCentre
+        let areWritten = try await until { light(at: line) > 0.7 }
+        XCTAssertTrue(areWritten, "the words stand at the foot")
+        let way = line - ReplayStyle.wordmarkCentre
+        // Half way up they are still there, and under the name they are not.
+        for (gone, isSeen) in [(way / 2, true), (way, false), (way - 40, false), (0, true)] {
+            pager.contentOffset.y = gone
+            try await Task.sleep(for: .milliseconds(500))
+            XCTAssertEqual(light(at: line - gone) > 0.7, isSeen, "\(gone) points up")
+        }
+    }
+
+    private func brightest(in part: CGRect, of window: UIWindow) -> CGFloat {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(bounds: part, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        guard let source = image.cgImage else { return 0 }
+        var bytes = [UInt8](repeating: 0, count: source.width * source.height)
+        CGContext(
+            data: &bytes, width: source.width, height: source.height, bitsPerComponent: 8,
+            bytesPerRow: source.width, space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        )?.draw(source, in: CGRect(x: 0, y: 0, width: source.width, height: source.height))
+        return CGFloat(bytes.max() ?? 0) / 255
+    }
+
     /// The heart and share are back while the photograph still opens out of its light.
     /// The words turn it round then, and the buttons at their end do not.
     func testWhileThePhotographOpensTheButtonsAreNotTheWords() async throws {
