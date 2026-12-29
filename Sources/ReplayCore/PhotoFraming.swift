@@ -12,6 +12,9 @@ public struct PhotoFraming: Codable, Hashable, Sendable {
     public var faces: [NormalizedRect]
     /// Whole people, with or without a face that was found.
     public var people: [NormalizedRect]
+    /// Who matters at the other moments of a wide clip, which the still does not show.
+    /// `nil` when nobody has looked: a photograph, or a clip measured by its still alone.
+    public var peopleInFilm: [NormalizedRect]?
     /// Cats, dogs and whatever else Vision names an animal.
     public var animals: [NormalizedRect]
     /// Lines of lettering. One cut through its letters looks like a mistake.
@@ -40,6 +43,7 @@ public struct PhotoFraming: Codable, Hashable, Sendable {
     public init(
         faces: [NormalizedRect] = [],
         people: [NormalizedRect] = [],
+        peopleInFilm: [NormalizedRect]? = nil,
         animals: [NormalizedRect] = [],
         words: [NormalizedRect] = [],
         attentionColumns: [UInt8] = [],
@@ -50,6 +54,7 @@ public struct PhotoFraming: Codable, Hashable, Sendable {
     ) {
         self.faces = faces.filter(\.isFinite)
         self.people = people.filter(\.isFinite)
+        self.peopleInFilm = peopleInFilm?.filter(\.isFinite)
         self.animals = animals.filter(\.isFinite)
         self.words = words.filter(\.isFinite)
         self.attentionColumns = attentionColumns

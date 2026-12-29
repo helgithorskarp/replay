@@ -38,10 +38,11 @@ enum FramingReader {
     }
 
     /// Everybody who matters in a clip, at a moment of each of its thirds. The still that
-    /// stands for it shows where they were once, and they move.
-    nonisolated static func people(in film: AVAsset) async -> [ReplayCore.NormalizedRect] {
+    /// stands for it shows where they were once, and they move. `nil` when one of these
+    /// moments could not be looked at: that is not the same as nobody there.
+    nonisolated static func people(in film: AVAsset) async -> [ReplayCore.NormalizedRect]? {
         guard let length = try? await film.load(.duration).seconds, length.isFinite, length > 0
-        else { return [] }
+        else { return nil }
         let generator = AVAssetImageGenerator(asset: film)
         generator.appliesPreferredTrackTransform = true
         // The size a photograph is read at.
@@ -56,13 +57,18 @@ enum FramingReader {
         let look = pretended?.people ?? everybody
         var found: [ReplayCore.NormalizedRect] = []
         for moment in [time(1), time(3), time(5)] {
-            guard let image = try? await generator.image(at: moment).image else { continue }
-            // Vision works on the thread that asks.
-            let seen = await withCheckedContinuation { answer in
-                DispatchQueue.global(qos: isWaitedFor ? .userInitiated : .utility).async {
-                    answer.resume(returning: autoreleasepool { look(image) })
+            var seen: [ReplayCore.NormalizedRect]?
+            // Twice: what iOS refused while the app was away can fail when it is back.
+            for _ in 0..<2 where seen == nil {
+                guard let image = try? await generator.image(at: moment).image else { continue }
+                // Vision works on the thread that asks.
+                seen = await withCheckedContinuation { answer in
+                    DispatchQueue.global(qos: isWaitedFor ? .userInitiated : .utility).async {
+                        answer.resume(returning: autoreleasepool { look(image) })
+                    }
                 }
             }
+            guard let seen else { return nil }
             found += CropWindow.peopleThatMatter(in: seen)
         }
         return found
@@ -71,12 +77,12 @@ enum FramingReader {
     /// What a test says of a poster and of who is in a frame of its film. No simulator
     /// can say either.
     @TaskLocal nonisolated static var pretended:
-        (still: PhotoFraming, people: @Sendable (CGImage) -> [ReplayCore.NormalizedRect])?
+        (still: PhotoFraming, people: @Sendable (CGImage) -> [ReplayCore.NormalizedRect]?)?
 
-    nonisolated private static func everybody(in image: CGImage) -> [ReplayCore.NormalizedRect] {
+    nonisolated private static func everybody(in image: CGImage) -> [ReplayCore.NormalizedRect]? {
         let people = everybody()
         ask([people], about: image)
-        return boxes(people.results, atLeast: 0.6)
+        return people.results.map { boxes($0, atLeast: 0.6) }
     }
 
     nonisolated private static func everybody() -> VNDetectHumanRectanglesRequest {

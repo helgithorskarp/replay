@@ -677,14 +677,17 @@ extension AppModel {
         var words: (lines: [RecognizedTextLine], longestSide: Double)?
         var whole: VisionAnalysis?
         // A page can show a part of a wide clip, and whoever is in it at another moment
-        // than the poster's is not cut out of that.
+        // than the poster's is not cut out of that. Where one of its moments could not be
+        // looked at, the clip has not been measured.
         let isWide = isClip && asked.framing && record.pixelWidth > record.pixelHeight
-        var people: [ReplayCore.NormalizedRect] = []
+        var people: [ReplayCore.NormalizedRect]?
+        var wasLookedThrough = true
         var wasRefused = false
         if !asked.words {
             // Only measured.
             if isWide, let film = await pictures.film(id, false) {
                 people = await FramingReader.people(in: film)
+                wasLookedThrough = people != nil
             }
         } else if isClip {
             var film = await pictures.film(id, false)
@@ -694,7 +697,10 @@ extension AppModel {
             }
             isAway = film == nil
             if let film {
-                if isWide { people = await FramingReader.people(in: film) }
+                if isWide {
+                    people = await FramingReader.people(in: film)
+                    wasLookedThrough = people != nil
+                }
                 do {
                     (whole, words) = try await vision.read(
                         film, assetID: id, looksAgain: asked.rest
@@ -712,9 +718,7 @@ extension AppModel {
         // A film's is read off the film, which had to come first.
         let probe = asked.header && isClip ? await pictures.file(id, false) : await said
         var measured = await framing
-        if isWide, let still = measured?.people {
-            measured?.people = CropWindow.peopleThatMatter(in: still) + people
-        }
+        if wasLookedThrough { measured?.peopleInFilm = people } else { measured = nil }
         let smile = await expression
         await StageProfiler.shared.record(
             "app.text-read", duration: start.duration(to: .now), itemCount: 1

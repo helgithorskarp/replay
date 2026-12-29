@@ -19,6 +19,7 @@ extension TemplateFrame {
         _ aspect: Double,
         across: ClosedRange<Double> = 0.35...0.65, down: ClosedRange<Double> = 0.35...0.65,
         faces: [NormalizedRect] = [], people: [NormalizedRect] = [],
+        inFilm: [NormalizedRect]? = nil,
         animals: [NormalizedRect] = [], words: [NormalizedRect] = [],
         light: UInt8 = 60, isVideo: Bool = false, pixelWidth: Int? = nil, looks: Double = 0.5
     ) -> TemplateFrame {
@@ -30,7 +31,7 @@ extension TemplateFrame {
         return TemplateFrame(
             aspect: aspect, faces: faces,
             framing: PhotoFraming(
-                faces: faces, people: people, animals: animals, words: words,
+                faces: faces, people: people, peopleInFilm: inFilm, animals: animals, words: words,
                 attentionColumns: profile(across), attentionRows: profile(down),
                 objectColumns: profile(across), objectRows: profile(down),
                 light: Array(
@@ -415,7 +416,7 @@ struct OnePictureTests {
         // It moves to a face, and two faces far apart keep the clip whole.
         let aside = try page(clip([box(0.08, 0.3, 0.1, 0.2)]))
         #expect(aside.name == "clip" && aside.crops[0].x < 0.08)
-        #expect(try page(clip([box(0.01, 0.3, 0.1, 0.2), box(0.89, 0.3, 0.1, 0.2)])).name == "whole")
+        #expect(try page(clip([box(0.05, 0.3, 0.1, 0.2), box(0.85, 0.3, 0.1, 0.2)])).name == "whole")
         // A photograph is never seen that way.
         #expect(try page(.made(16.0 / 9, across: 0...1)).name == "whole")
     }
@@ -423,8 +424,12 @@ struct OnePictureTests {
     /// Two people at the two sides whose faces were found in no moment.
     @Test("Nobody is cut out of a wide clip", arguments: phones)
     func nobodyIsCutOut(phone: PageSize) throws {
-        func seen(_ people: [NormalizedRect], _ aspect: Double = 16.0 / 9) throws -> PageComposition {
-            try page(.made(aspect, across: 0...1, people: people, isVideo: true), on: phone)
+        func seen(
+            _ people: [NormalizedRect], onStill: [NormalizedRect] = [], _ aspect: Double = 16.0 / 9
+        ) throws -> PageComposition {
+            try page(.made(
+                aspect, across: 0...1, people: onStill, inFilm: people, isVideo: true
+            ), on: phone)
         }
         let left = box(0.05, 0.25, 0.15, 0.6), right = box(0.7, 0.2, 0.15, 0.65)
         for people in [[left, right], [left, box(0.3, 0.3, 0.1, 0.5), box(0.5, 0.2, 0.1, 0.6), right]] {
@@ -437,19 +442,20 @@ struct OnePictureTests {
         }
         // From one side to the other it stands whole.
         #expect(try seen([box(-0.01, 0.2, 0.2, 0.7), box(0.85, 0.2, 0.16, 0.7)]).crops == [.full])
+        // One of the two is on the still, the other comes later.
+        #expect(try lost(left, seen([right], onStill: [left]).crops[0]) < 1e-9)
         // One alone, somebody small behind them and a clip with nobody are seen as before.
-        for (people, aspect) in [([right], 16.0 / 9), (CropWindow.peopleThatMatter(in: [right, box(0.02, 0.4, 0.04, 0.1)]), 16.0 / 9), ([], 1.5)] {
-            let page = try seen(people, aspect)
+        for (people, aspect) in [([right], 16.0 / 9), ([right, box(0.02, 0.4, 0.04, 0.1)], 16.0 / 9), ([], 1.5)] {
+            let page = try seen([], onStill: people, aspect)
             #expect(page.name == "clip")
             #expect(abs(page.crops[0].width * aspect - max(0.75, phone.width / phone.roomHeight)) < 1e-6)
             #expect(people.isEmpty || lost(right, page.crops[0]) < 0.17)
         }
-        // What a scan found of faces is a reason too, before anybody has measured.
+        // A face is a reason too, and beside it there are hair and a shoulder.
         let faces = [box(0.1, 0.3, 0.1, 0.2), box(0.75, 0.3, 0.1, 0.2)]
-        let unmeasured = try page(TemplateFrame(aspect: 16.0 / 9, faces: faces, isVideo: true), on: phone)
-        #expect(unmeasured.name == "clip" && faces.allSatisfy { lost($0, unmeasured.crops[0]) < 1e-9 })
-        // Beside the face there are hair and a shoulder.
-        #expect(unmeasured.crops[0].x + unmeasured.crops[0].width > 0.94)
+        let two = try page(.made(16.0 / 9, faces: faces, inFilm: [], isVideo: true), on: phone)
+        #expect(two.name == "clip" && faces.allSatisfy { lost($0, two.crops[0]) < 1e-9 })
+        #expect(two.crops[0].x + two.crops[0].width > 0.94)
     }
 
     /// They stand further off than somebody who comes near the lens at another moment, or
@@ -463,7 +469,7 @@ struct OnePictureTests {
             ([left, right, near, left, right], 0...1.0), ([left, right, near], 0.4...0.6),
             ([farLeft, farRight], 0...1), ([farLeft, farRight, near], 0...1),
         ] {
-            let page = try page(.made(16.0 / 9, across: eye, people: people, isVideo: true), on: phone)
+            let page = try page(.made(16.0 / 9, across: eye, inFilm: people, isVideo: true), on: phone)
             #expect(people.allSatisfy { lost($0, page.crops[0]) < 1e-9 }, "\(people.count) \(eye)")
             #expect(page.crops[0].width < 0.86)
         }
@@ -472,6 +478,37 @@ struct OnePictureTests {
         #expect(CropWindow.peopleThatMatter(in: [left, near, right]) == [near])
         #expect(CropWindow.peopleThatMatter(in: [farLeft, farRight]) == [farLeft, farRight])
         #expect(CropWindow.peopleThatMatter(in: [box(0.05, 0.2, 0.03, 0.11)]).isEmpty)
+    }
+
+    /// A clip that an earlier version measured keeps everybody its still showed, also far
+    /// behind, and is not measured again.
+    @Test("A clip nobody has looked through keeps the page it had", arguments: phones)
+    func aClipOfAnEarlierVersion(phone: PageSize) throws {
+        func seen(_ aspect: Double, _ people: [NormalizedRect], _ faces: [NormalizedRect] = []) throws -> PageComposition {
+            try page(.made(aspect, across: 0...1, faces: faces, people: people, isVideo: true), on: phone)
+        }
+        let near = box(0.1, 0.1, 0.25, 0.85), far = box(0.93, 0.4, 0.02, 0.08)
+        #expect(try seen(16.0 / 9, [near, far]) == seen(16.0 / 9, [near]))
+        // Somebody near the lens, with a small one far behind.
+        let her = box(0.0821, 0.0045, 0.9229, 0.99), child = box(0.0748, 0.4157, 0.0749, 0.2667)
+        let face = [box(0.4489, 0.0709, 0.2061, 0.2748)]
+        #expect(try seen(4.0 / 3, [her, child], face) == seen(4.0 / 3, [her], face))
+        // Two far apart did not change the window, nor did two faces.
+        let two = [box(0.05, 0.25, 0.15, 0.6), box(0.7, 0.2, 0.15, 0.65)]
+        #expect(try abs(seen(16.0 / 9, two).crops[0].width * 16 / 9
+            - max(0.75, phone.width / phone.roomHeight)) < 1e-6)
+        let faces = [box(0.05, 0.3, 0.1, 0.2), box(0.85, 0.3, 0.1, 0.2)]
+        for frame in [
+            TemplateFrame(aspect: 16.0 / 9, faces: faces, isVideo: true),
+            .made(16.0 / 9, faces: faces, isVideo: true),
+        ] { #expect(try page(frame, on: phone).name == "whole") }
+        // And the file it is in opens as it did.
+        let old = Data(#"{"faces":[],"people":[],"animals":[],"words":[],"attentionColumns":[],"attentionRows":[],"objectColumns":[],"objectRows":[],"light":[]}"#.utf8)
+        #expect(try JSONDecoder().decode(PhotoFraming.self, from: old).peopleInFilm == nil)
+        for people in [nil, [], two] {
+            let framing = PhotoFraming(people: [her], peopleInFilm: people)
+            #expect(try JSONDecoder().decode(PhotoFraming.self, from: JSONEncoder().encode(framing)) == framing)
+        }
     }
 
     @Test("Every shape, every subject, every phone", arguments: phones)

@@ -324,7 +324,9 @@ final class ReachTests: XCTestCase {
         }
         XCTAssertEqual(looked.withLock { $0 }, 3)
         let framing = try XCTUnwrap(model.persisted.signals["clip"]?.framing)
-        XCTAssertEqual(framing.people, [near, left, right, near, left, right])
+        // Everything that shows the still asks only who is on it.
+        XCTAssertEqual(framing.people, still.people)
+        XCTAssertEqual(framing.peopleInFilm, [left, right, near, left, right])
         let page = try XCTUnwrap(PageComposer.compose([TemplateFrame(
             aspect: 16.0 / 9, framing: framing, isVideo: true, pixelWidth: 3_840
         )], shape: .full, on: .reference))
@@ -348,10 +350,53 @@ final class ReachTests: XCTestCase {
             _ = await model.read(["clip"], width: { 1 }, passGen: model.passGeneration)
             XCTAssertEqual(looked.withLock { $0 }, 0)
             XCTAssertTrue(model.needsWords("clip"))
+            XCTAssertNotNil(model.persisted.signals["clip"]?.framing)
+            XCTAssertNil(model.persisted.signals["clip"]?.framing?.peopleInFilm)
             model.picturesToRead.film = film
             _ = await model.read(["clip"], width: { 1 }, passGen: model.passGeneration)
         }
         XCTAssertEqual(looked.withLock { $0 }, 3)
+        XCTAssertEqual(model.persisted.signals["clip"]?.framing?.peopleInFilm?.count, 6)
+    }
+
+    /// Its words were read before and its poster can be measured, but one moment of its film
+    /// cannot be looked at. That is not nobody there, so nothing is written down.
+    @MainActor
+    func testAWideClipWhoseFilmCouldNotBeLookedThroughIsNotMeasured() async throws {
+        struct NotNow: Error {}
+        for (isAway, canBeDecoded) in [(true, false), (true, true), (false, false), (false, true)] {
+            let (model, left, right, _) = try await wideClip()
+            model.persisted.signals["clip"]?.textReadLongestSide = 1_024
+            let film = model.picturesToRead.film
+            if isAway {
+                model.vision = VisionAdapter(isInBackground: { true }, refusal: { throw NotNow() })
+            }
+            if !canBeDecoded {
+                model.picturesToRead.film = { _, _ in AVURLAsset(url: URL(filePath: "/nothing.mov")) }
+            }
+            let looked = OSAllocatedUnfairLock(initialState: 0)
+            let pass = Task {
+                await FramingReader.$pretended.withValue((PhotoFraming(), { _ in
+                    looked.withLock { $0 += 1; return $0 } == 1 ? [left, right] : nil
+                })) {
+                    _ = await model.read(["clip"], width: { 1 }, passGen: model.passGeneration)
+                }
+                return Task.isCancelled
+            }
+            let hasStopped = await pass.value
+            XCTAssertNil(model.persisted.signals["clip"]?.framing)
+            // Behind the lock screen it stays unasked, and is measured when the app is back.
+            // With the app on screen it is the film's own fault: the pass goes on, and nobody
+            // asks again before the next start.
+            XCTAssertEqual(hasStopped, isAway)
+            XCTAssertEqual(model.needsFraming("clip"), isAway)
+            guard isAway else { continue }
+            model.picturesToRead.film = film
+            await FramingReader.$pretended.withValue((PhotoFraming(), { _ in [left, right] })) {
+                _ = await model.read(["clip"], width: { 1 }, passGen: model.passGeneration)
+            }
+            XCTAssertEqual(model.persisted.signals["clip"]?.framing?.peopleInFilm?.count, 6)
+        }
     }
 
     @MainActor

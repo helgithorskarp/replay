@@ -21,24 +21,32 @@ public enum CropWindow {
     /// The best window of the shape `aspect`, or nil when a window of that
     /// shape loses something that matters or less than `least` of the pull
     /// stays in it.
+    ///
+    /// - Parameter isPlayed: a page plays a clip, so whoever is in it at another moment
+    ///   counts as well. Everywhere else its still stands for it.
     public static func solve(
-        _ frame: TemplateFrame, aspect: Double, keeping least: Double
+        _ frame: TemplateFrame, aspect: Double, keeping least: Double, isPlayed: Bool = false
     ) -> Solved? {
-        solve(frame, frame.framing, aspect: aspect, keeping: least)
+        var framing = frame.framing
+        if !isPlayed { framing?.peopleInFilm = nil }
+        return solve(frame, framing, aspect: aspect, keeping: least)
     }
 
     /// The window a wide clip is seen through when nothing else fits. Nobody
     /// framed a clip the way one frames a photograph, so only a face or somebody,
     /// at any moment that was looked at, may refuse it. Then it is as wide as all
-    /// of them need, and there is none when that is the whole clip.
+    /// of them need, and there is none when that is the whole clip, or when nobody
+    /// has looked through it: then only a face counts.
     public static func forClip(_ frame: TemplateFrame, aspect: Double) -> Solved? {
         var framing = frame.framing ?? PhotoFraming()
         framing.animals = []
         framing.words = []
+        if framing.peopleInFilm == nil { framing.people = [] }
         if let window = solve(frame, framing, aspect: aspect, keeping: 0) { return window }
+        guard let people = everybody(in: framing) else { return nil }
         // Then they need all of themselves. Of somebody known by the face alone that is
         // the hair and the shoulders beside it.
-        let held = framing.people.map { span($0, sideways: true, before: 0, after: 0) }
+        let held = people.map { span($0, sideways: true, before: 0, after: 0) }
             + facesThatMatter(framing.faces + frame.faces).map {
                 span($0, sideways: true, before: 1, after: 1)
             }
@@ -213,12 +221,10 @@ public enum CropWindow {
         return moment.filter { $0.height >= 0.45 * tallest && area($0) > 0.005 }
     }
 
-    /// Those of a wide clip are of several moments, and who matters was asked in each.
-    private static func peopleThatMatter(
-        of frame: TemplateFrame, _ framing: PhotoFraming
-    ) -> [NormalizedRect] {
-        frame.isVideo && frame.aspect > 1 ? framing.people
-            : peopleThatMatter(in: framing.people).filter { area($0) > 0.015 }
+    /// Those of a clip that was looked through, on its still and later. Who matters is
+    /// asked in each moment.
+    private static func everybody(in framing: PhotoFraming) -> [NormalizedRect]? {
+        framing.peopleInFilm.map { peopleThatMatter(in: framing.people) + $0 }
     }
 
     private static func area(_ box: NormalizedRect) -> Double { box.width * box.height }
@@ -253,9 +259,12 @@ public enum CropWindow {
         if isTrim {
             // One that lies along the edge would lose more of itself than its paws.
             held += animals.map { span($0, before: sideways ? -0.13 : 0, after: -0.13) }
-            return sideways ? held : held + framing.people.map { span($0, before: 0, after: -1) }
+            return sideways ? held : held
+                + (everybody(in: framing) ?? framing.people).map { span($0, before: 0, after: -1) }
         }
-        held += peopleThatMatter(of: frame, framing).map { person in
+        let people = everybody(in: framing)
+            ?? peopleThatMatter(in: framing.people).filter { area($0) > 0.015 }
+        held += people.map { person in
             let face = faces.filter(person.contains(centreOf:)).map(\.height).max()
             // How much of a person may go on either side. A shoulder may, of
             // somebody near; of a whole figure that is a hand. Where no face

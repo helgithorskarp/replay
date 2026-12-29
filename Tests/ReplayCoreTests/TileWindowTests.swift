@@ -26,6 +26,25 @@ import Testing
         #expect(window.keepsEverybody)
     }
 
+    /// A tile shows the still of a clip. Where somebody walks later is no reason to leave
+    /// them out of it.
+    @Test func aTileOfAClipAsksWhoIsOnItsStill() {
+        for walk in [[0.05, 0.2, 0.45, 0.7], [0.8, 0.6, 0.4, 0.2], [0.02, 0.3, 0.45, 0.6], [0.05, 0.5, 0.6, 0.7]] {
+            let people = walk.map { NormalizedRect(x: $0, y: 0.3, width: 0.12, height: 0.6) }
+            func tile(_ later: [NormalizedRect]?) -> TileWindow {
+                TileWindow(of: TemplateFrame(
+                    aspect: 16.0 / 9,
+                    framing: PhotoFraming(people: [people[0]], peopleInFilm: later), isVideo: true
+                ), aspect: threeByFour)
+            }
+            let window = tile(Array(people.dropFirst()))
+            #expect(window == tile(nil))
+            #expect(window.keepsEverybody)
+            let kept = min(people[0].x + 0.12, window.rect.x + window.rect.width) - max(people[0].x, window.rect.x)
+            #expect(kept > 0.8 * 0.12)
+        }
+    }
+
     @Test func theWindowHasTheShapeOfTheTile() {
         for aspect in [0.4, 0.56, 0.75, 1.0, 1.5, 3.0] {
             let rect = TileWindow(of: TemplateFrame(aspect: aspect), aspect: threeByFour).rect
