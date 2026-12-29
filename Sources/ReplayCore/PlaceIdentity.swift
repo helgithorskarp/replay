@@ -343,6 +343,18 @@ public struct PlaceIdentity: Sendable, Equatable {
             ? home : nil
     }
 
+    /// The home of somebody with few pictures, who never makes those 30 days. They were
+    /// there in five different months at least and in more than half of all, and no journey
+    /// is like that.
+    var homeOfASmallLibrary: Place? {
+        guard livedInHome == nil, let homeIndex, places.indices.contains(homeIndex)
+        else { return nil }
+        func months(_ days: [Int]) -> Int { Set(days.map { $0 / 30 }).count }
+        let there = months(places[homeIndex].dayIndices)
+        return there >= 5 && there * 2 > months(places.flatMap(\.dayIndices))
+            ? places[homeIndex] : nil
+    }
+
     /// Ground this person is on all the time: home, or a regular place.
     func isRegularGround(_ coordinate: Coordinate) -> Bool {
         guard let index = nearestPlace(to: coordinate) else { return false }

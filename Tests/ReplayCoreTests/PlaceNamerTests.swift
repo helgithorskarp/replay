@@ -1151,4 +1151,33 @@ struct PlaceNamerTests {
         }
         #expect(try name([Fixture.london], weekend).town == "London")
     }
+
+    /// Eight days in one town are home when they are spread over a year, and a journey when
+    /// they follow each other. Somebody with few pictures had their own town over every post.
+    @Test(arguments: [(1, false, "London"), (40, false, nil), (40, true, "London")] as [(Int, Bool, String?)])
+    func aSmallLibraryHasAHomeToo(every days: Int, livesElsewhere: Bool, says town: String?) throws {
+        let (roll, signals) = InventedRoll.days(8 + (livesElsewhere ? 12 : 0), framesPerDay: 4)
+        let assets = roll.enumerated().map { offset, frame in
+            var frame = frame
+            let day = offset / 4, isInLondon = day < 8
+            frame.creationDate = Date(
+                timeIntervalSince1970: 1_717_243_200 + Double(offset % 4) * 600
+                    + 86_400 * Double(isInLondon ? day * days : (day - 8) * 40 + 20)
+            )
+            frame.coordinate = isInLondon
+                ? Coordinate(latitude: 51.5085, longitude: -0.1257)
+                : Coordinate(latitude: 43.5513, longitude: 7.0128)
+            return frame
+        }
+        var input = InventedRoll.input(assets: assets, signals: signals)
+        input.placeNames = try Fixture.resolver([Fixture.london, Fixture.cannes])
+        let there = Set(assets.prefix(32).map(\.stableID))
+        let posts = ReplayPipeline.run(input).state.queue.filter { !there.isDisjoint(with: $0.orderedAssetIDs) }
+        #expect(!posts.isEmpty)
+        for post in posts {
+            #expect(post.captionInputs?.placeName == town)
+            #expect((post.headline == "London") == (town != nil))
+            #expect(!post.headline.isEmpty)
+        }
+    }
 }

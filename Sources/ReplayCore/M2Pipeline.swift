@@ -1403,6 +1403,12 @@ public enum ReplayPipeline {
         var state = workingFeedState
         state.hiddenAssetIDs = rawInput.feedState.hiddenAssetIDs
         state.readerChoices = rawInput.feedState.readerChoices
+        func worded(_ post: PostSpec, moved: Set<String>) -> PostSpec {
+            let post = post.keeping(movedClocks, of: moved)
+            return rankingContext.placeNamer?.withoutHome(
+                post, of: post.orderedAssetIDs.compactMap { includedAssetsByID[$0] }
+            ) ?? post
+        }
         // More of its own minute may join a post that nobody has been to. While the library
         // is read, one that was read stays as it was, for whoever swipes back to it. In a
         // finished feed it joins that one too: no other post will tell it.
@@ -1411,7 +1417,7 @@ public enum ReplayPipeline {
             if let place = state.queue.firstIndex(where: { $0.id == post.id }) {
                 let joined = Set(post.orderedAssetIDs)
                     .subtracting(state.queue[place].orderedAssetIDs)
-                state.queue[place] = post.keeping(movedClocks, of: joined)
+                state.queue[place] = worded(post, moved: joined)
             }
         }
         if let guests { state.queue = guests.putBack(into: state.queue) }
@@ -1421,8 +1427,9 @@ public enum ReplayPipeline {
         // holds even if a future producer forgets. The retained copy wins, since the
         // reader may have seen it.
         var queueIDs = Set(state.queue.map(\.id))
+        rankingResult.posts = rankingResult.posts
+            .map { worded($0, moved: Set($0.orderedAssetIDs)) }
         let novelPosts = rankingResult.posts.filter { queueIDs.insert($0.id).inserted }
-            .map { $0.keeping(movedClocks, of: Set($0.orderedAssetIDs)) }
         if novelPosts.count != rankingResult.posts.count {
             errors.append(
                 "queue-append dropped \(rankingResult.posts.count - novelPosts.count) duplicate post id(s)"

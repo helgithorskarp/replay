@@ -88,7 +88,13 @@ extension PostSpec {
         // Somebody has read what the day is called. It keeps that name while it is the same
         // day, which it is not when the pictures have been given another date since.
         if wasOneDay, TimePlaceCaption.localEnds(inputs) == ends { inputs.holiday = feast }
+        return post.saying(inputs)
+    }
+
+    /// This post in the words for these facts.
+    func saying(_ inputs: CaptionInputs) -> PostSpec {
         let caption = TimePlaceCaption.write(inputs: inputs)
+        var post = self
         post.captionInputs = inputs
         post.headline = caption.copy.headline
         post.subhead = caption.copy.subhead

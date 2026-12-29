@@ -653,10 +653,31 @@ public final class PlaceNamer: @unchecked Sendable {
     /// A front door between two towns still belongs to the one with the
     /// stronger claim on it.
     private var homeTown: String? {
-        placeIdentity.livedInHome.flatMap {
-            let answer = town(at: $0.centre)
-            return answer.name ?? answer.rivals.first
+        placeIdentity.livedInHome.flatMap { townName(at: $0.centre) }
+    }
+
+    private func townName(at spot: Coordinate) -> String? {
+        let answer = town(at: spot)
+        return answer.name ?? answer.rivals.first
+    }
+
+    /// A finished post without the town where somebody with few pictures lives. It stood
+    /// over nearly every post of theirs. Which posts there are and in which order was
+    /// worked out with it, and stays so.
+    func withoutHome(_ post: PostSpec, of members: [AssetRecord]) -> PostSpec {
+        guard !RuleSwitches.isDisabled("caption.smallHome"),
+              let home = placeIdentity.homeOfASmallLibrary?.centre,
+              var inputs = post.captionInputs, !inputs.placeWasRead,
+              let said = inputs.placeName, !pinnedNames.contains(said)
+        else { return post }
+        let spots = members.compactMap(Self.position)
+        let near = spots.count {
+            ReplayGeography.distanceKilometers(from: $0, to: home)
+                <= PlaceIdentity.membershipRadiusKilometres
         }
+        guard said == townName(at: home) || near > 0 && near * 2 >= spots.count else { return post }
+        inputs.placeName = nil
+        return post.saying(inputs)
     }
 
     // MARK: - Lookups, once per spot
