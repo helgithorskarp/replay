@@ -98,6 +98,10 @@ extension PostSpec {
         return isToldWithZones || archetype != .thenAndNow ? zoneOfThePhoneThen : .current
     }
 
+    /// The moment one of its pictures is told at, on a page of its own and in a file that is
+    /// sent, also where its camera ran on another zone's clock.
+    public func spokenDate(of asset: AssetRecord) -> Date { onItsOwnClock(asset).creationDate }
+
     private var zoneOfThePhoneThen: TimeZone {
         captionInputs?.deviceTimeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
     }

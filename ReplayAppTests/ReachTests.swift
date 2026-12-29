@@ -164,6 +164,57 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.shareName(for: [.photo(assetID: "a")], of: read), "Manstu 2024-03-05")
     }
 
+    /// Nobody knows when an old print was taken, only when it was scanned. The post says so,
+    /// and what is sent of it does not claim more.
+    @MainActor
+    func testWhatIsSentOfOldPrintsNamesNoDay() throws {
+        let model = makeModel(["a", "b"], copies: [], cloud: Cloud())
+        var here = Calendar(identifier: .gregorian)
+        here.timeZone = .current
+        let scanned = try XCTUnwrap(here.date(from: DateComponents(year: 2024, month: 3, day: 5, hour: 15)))
+        for at in 0..<2 { model.persisted.assets[at].creationDate = scanned }
+        model.rebuildAssetIndex()
+        var post = Self.post(of: "a")
+        post.orderedAssetIDs = ["a", "b"]
+        post.captionInputs = CaptionInputs(
+            startDate: scanned, endDate: scanned, season: .spring,
+            deviceTimeZoneIdentifier: TimeZone.current.identifier, assetCount: 2
+        )
+        let sent: [ShareItem] = [.photo(assetID: "a"), .photo(assetID: "b")]
+        XCTAssertEqual(model.shareName(for: sent, of: post), "Manstu 2024-03-05")
+        let sitting = #"[{"start":\#(scanned.timeIntervalSinceReferenceDate),"#
+            + #""end":\#(scanned.timeIntervalSinceReferenceDate + 3_600),"longSide":2400}]"#
+        post.captionInputs?.savedIn = try JSONDecoder().decode([SavingSession].self, from: Data(sitting.utf8))
+        XCTAssertEqual(model.shareTitle(for: [sent[0]], of: post), "Saved in March 2024")
+        XCTAssertEqual(model.shareTitle(for: sent, of: post), "2 photos, saved in March 2024")
+        XCTAssertEqual(model.shareName(for: sent, of: post), "Manstu")
+        XCTAssertTrue(ReplayMark.isNamed("Manstu 02.jpg"))
+    }
+
+    /// A borrowed camera ran eight hours fast, and the post was told with that put right.
+    @MainActor
+    func testWhatIsSentOfABorrowedCameraSaysTheDayOfThePost() throws {
+        let model = makeModel(["a"], copies: [], cloud: Cloud())
+        var here = Calendar(identifier: .gregorian)
+        here.timeZone = .current
+        let party = try XCTUnwrap(here.date(from: DateComponents(year: 2024, month: 3, day: 9, hour: 20)))
+        let recorded = party.addingTimeInterval(8 * 3_600)
+        model.persisted.assets[0].creationDate = recorded
+        model.rebuildAssetIndex()
+        var post = Self.post(of: "a")
+        post.captionInputs = CaptionInputs(
+            startDate: party, endDate: party, season: .spring,
+            deviceTimeZoneIdentifier: TimeZone.current.identifier, assetCount: 1
+        )
+        XCTAssertEqual(model.shareName(for: [.photo(assetID: "a")], of: post), "Manstu 2024-03-10")
+        let moved = #"{"a":{"recorded":\#(recorded.timeIntervalSinceReferenceDate),"#
+            + #""told":\#(party.timeIntervalSinceReferenceDate)}}"#
+        post.captionInputs?.movedClocks = try JSONDecoder()
+            .decode([String: MovedClock].self, from: Data(moved.utf8))
+        XCTAssertEqual(model.shareName(for: [.photo(assetID: "a")], of: post), "Manstu 2024-03-09")
+        XCTAssertEqual(model.shareTitle(for: [.photo(assetID: "a")], of: post), post.caption().date)
+    }
+
     /// Then and now have a day for each page, and somebody has read those too.
     @MainActor
     func testThenAndNowKeepTheirDaysWhenTheirFilesAreReadLater() async throws {

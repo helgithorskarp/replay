@@ -168,11 +168,12 @@ extension AppModel {
     }
 
     /// "Manstu 2025-07-04": the day of the first photograph sent, where it was
-    /// taken. `ReplayMark.isNamed` knows these names again.
+    /// taken. `ReplayMark.isNamed` knows these names again. The day of an old print is not
+    /// known, only when it was scanned.
     func shareName(for items: [ShareItem], of post: PostSpec) -> String {
-        guard let id = items.first?.assetIDs.first,
+        guard post.captionInputs?.savedIn == nil, let id = items.first?.assetIDs.first,
               let record = assetRecord(for: id) else { return ReplayMark.software }
-        let day = record.creationDate.formatted(
+        let day = post.spokenDate(of: record).formatted(
             Date.ISO8601FormatStyle(timeZone: post.spokenTimeZone(of: record))
                 .year().month().day()
         )
@@ -180,15 +181,18 @@ extension AppModel {
     }
 
     /// "5 July 2025", or "5 photos, 5 July 2025": the head of the share sheet. Never
-    /// the place, which no file carries.
+    /// the place, which no file carries. Of old prints what the post says, "Saved in March
+    /// 2026".
     func shareTitle(for items: [ShareItem], of post: PostSpec) -> String {
         let records = items.flatMap(\.assetIDs).compactMap { assetRecord(for: $0) }
-        let days = records.map(\.creationDate)
+        let days = records.map(post.spokenDate(of:))
         guard let first = days.min(), let last = days.max() else { return ReplayMark.software }
-        let date = SpokenDate.span(
+        let isSaved = post.captionInputs?.savedIn != nil
+        var date = isSaved ? post.caption().date : SpokenDate.span(
             first, last, timeZone: records.first.map(post.spokenTimeZone(of:)) ?? .current
         )
         guard items.count > 1 else { return date }
+        if isSaved { date = date.prefix(1).lowercased() + date.dropFirst() }
         if case .post = items[0] { return "\(Self.counted(items.count, "picture")), \(date)" }
         let videos = records.count { $0.mediaType == .video }
         return "\(Self.counted(photos: records.count - videos, videos: videos)), \(date)"
