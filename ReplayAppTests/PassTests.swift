@@ -20,6 +20,8 @@ final class PassTests: XCTestCase {
     override func tearDown() async throws {
         DeferredFetchGate.shared.pretended = nil
         PretendPhone.removeLibraryFile()
+        // Where the reader of a feed that was made anew is.
+        UserDefaults.standard.removeObject(forKey: AppModel.resumePostIDDefaultsKey)
     }
 
     // MARK: A phone
@@ -811,6 +813,94 @@ final class PassTests: XCTestCase {
             XCTAssertNotNil(state.checkpoint.lastCompletedAt)
             XCTAssertEqual(state.feedState.queue, model.persisted.feedState.queue)
         }
+    }
+
+    /// So many days of so many photographs, a while apart, each day of its own kind, and
+    /// nothing arranged yet.
+    private func days(_ count: Int, of each: Int) throws -> (AppModel, [[AssetRecord]]) {
+        let size = 160
+        var all: [[AssetRecord]] = [], signals: [String: VisionSignals] = [:]
+        for day in 0..<count {
+            var records: [AssetRecord] = []
+            for n in 0..<each {
+                let id = "d\(day)-\(n)"
+                var record = AssetRecord(
+                    stableID: id,
+                    creationDate: .now.addingTimeInterval(
+                        -(500 + 9 * Double(day)) * 86_400 + Double(n) * 1_500
+                    ),
+                    mediaType: .photo, pixelWidth: 3_000, pixelHeight: 4_000,
+                    hasCameraMetadata: true
+                )
+                record.coordinate = Coordinate(latitude: 40 + Double(day) / 3, longitude: 10)
+                records.append(record)
+                var vector = [Float](repeating: 0, count: size)
+                vector[day] = 0.87
+                vector[count + (day * each + n) % (size - count)] = 0.5
+                var signal = VisionSignals(
+                    assetID: id, aestheticScore: 0.8, featureVector: vector.map { .init($0) }
+                )
+                signal.textReadLongestSide = 1_024
+                signal.framing = PhotoFraming()
+                signal.sceneLabels = [
+                    SceneLabel("mountain", confidence: 0.9), SceneLabel("sky", confidence: 0.8),
+                ]
+                signals[id] = signal
+            }
+            all.append(records)
+        }
+        let model = makeModel([], posts: [])
+        model.musicLibrary = try MusicLibrary.load()
+        for record in all.joined() {
+            model.persisted.assets.append(record)
+            model.persisted.signals[record.stableID] = signals[record.stableID]
+            model.persisted.checkpoint.scoredAssetIDs.insert(record.stableID)
+        }
+        model.rebuildAssetIndex()
+        return (model, all)
+    }
+
+    /// While its post was short an arrangement found a picture in it that is not theirs.
+    func testWhatAnArrangementRefusedStaysOutOfAPostMadeWhole() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, all) = try days(18, of: 5)
+        let made = await model.rebuiltFeed(readingThrough: .max, passGen: model.passGeneration)
+        model.apply(try XCTUnwrap(made))
+        let saved = Set(all.prefix(6).map { $0[1].stableID })
+        func holding() -> Int {
+            model.persisted.feedState.queue.count { !saved.isDisjoint(with: $0.orderedAssetIDs) }
+        }
+        XCTAssertEqual(holding(), 6)
+        let away = Set(model.persisted.feedState.queue.compactMap(\.orderedAssetIDs.last))
+            .subtracting(saved)
+        for id in away {
+            model.persisted.signals[id]?.textReadLongestSide = nil
+            model.clearedAssetIDs.remove(id)
+        }
+        model.persisted.checkpoint.copies = away
+        model.picturesToRead = Self.pictures(away: away)
+        DeferredFetchGate.shared.pretended = Self.underground
+        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+        XCTAssertEqual(model.persisted.checkpoint.shortened?.count, away.count)
+        // Their files say now that no camera took them, and they have the size of a page.
+        for at in model.persisted.assets.indices
+        where saved.contains(model.persisted.assets[at].stableID) {
+            model.persisted.assets[at].hasCameraMetadata = false
+            model.persisted.assets[at].coordinate = nil
+            model.persisted.assets[at].pixelWidth = 900
+            model.persisted.assets[at].pixelHeight = 1_200
+        }
+        model.rebuildAssetIndex()
+        model.owe(saved)
+        await catchUp(model)
+        XCTAssertEqual(holding(), 0)
+        let whole = (model.persisted.checkpoint.shortened ?? []).flatMap(\.whole.orderedAssetIDs)
+        XCTAssertFalse(whole.isEmpty)
+        XCTAssertTrue(saved.isDisjoint(with: whole), "they would come back with the others")
+        DeferredFetchGate.shared.pretended = Self.home
+        await catchUp(model)
+        XCTAssertEqual(holding(), 0)
+        XCTAssertTrue(away.isSubset(of: model.persisted.feedState.queue.flatMap(\.orderedAssetIDs)))
     }
 }
 #endif

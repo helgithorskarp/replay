@@ -35,6 +35,16 @@ extension AppModel {
             }
             short.append(ShortenedPost(whole: post, after: after))
         }
+        // What has left one of them for any other reason stays out of it.
+        for at in short.indices {
+            guard let was = before.first(where: { $0.id == short[at].whole.id }),
+                  let post = now.first(where: { $0.id == was.id }) else { continue }
+            let refused = Set(was.orderedAssetIDs).subtracting(post.orderedAssetIDs)
+                .filter { !waitsToBeRead($0) }
+            if !refused.isEmpty, let whole = without(short[at].whole, refused.contains) {
+                short[at].whole = whole
+            }
+        }
         persisted.checkpoint.shortened = short.isEmpty ? nil : short
     }
 
