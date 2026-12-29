@@ -114,6 +114,8 @@ extension AppModel {
         isEnough: () -> Bool = { false },
         patience: Double = .infinity
     ) async -> ReplayPipelineOutput? {
+        await lookAtWhatWasPutAway(passGen: passGen)
+        guard !Task.isCancelled, passGen == passGeneration else { return nil }
         // What reading taught is put into the same feed. With the photographs that
         // were looked at meanwhile it would be another one, with an opening of its
         // own to read.
@@ -216,6 +218,23 @@ extension AppModel {
         )
         keepWhatWasReached(since: promised, in: &output)
         return output
+    }
+
+    /// Looks at the photographs that are never to be shown, and offers them to nobody.
+    ///
+    /// They are in no plan, so on a new iPhone nobody has looked at them, and what nobody has
+    /// looked at has no other takes (`SameShot.others`): the one taken two seconds later would
+    /// be shown. So this comes before any feed is arranged, once for each.
+    func lookAtWhatWasPutAway(passGen: Int) async {
+        let unknown = persisted.feedState.hiddenAssetIDs.filter {
+            assetsByStableID[$0] != nil && !isLeftOut($0)
+                && !persisted.checkpoint.scoredAssetIDs.contains($0)
+        }
+        guard !unknown.isEmpty else { return }
+        _ = await look(
+            at: LookLine(unknown.sorted()), readsHeaders: false, glancesAtClips: true,
+            waitsForTheHeat: false, passGen: passGen
+        ) { _ in nil }
     }
 
     /// Of what the ranking wants to know about other takes, by the photograph it shows,

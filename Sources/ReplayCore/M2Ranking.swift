@@ -87,6 +87,12 @@ public enum PostMaterializer {
 public struct RankingContext: Sendable {
     public var assets: [AssetRecord]
     public var signals: [String: VisionSignals]
+    /// Without those of what is never to be shown: that is known by its looks, and no bar of
+    /// the library is read off it.
+    var measured: [String: VisionSignals] {
+        let hidden = feedState.hiddenAssetIDs
+        return hidden.isEmpty ? signals : signals.filter { !hidden.contains($0.key) }
+    }
     public var clusters: [ClusterCandidate]
     public var feedState: FeedState
     public var referenceDate: Date
@@ -1694,7 +1700,7 @@ public enum FeedRanker {
         // show it.
         let ruling = PostVerdict.rule(
             on: selected.map { prepared[$0] },
-            signals: context.signals,
+            signals: context.measured,
             configuration: context.configuration,
             // The whole library, not the feed: the acquisition arm asks whether any of the
             // reader's own cameras ever wrote a frame's pixel shape.
@@ -1837,7 +1843,7 @@ public enum FeedRanker {
         if !partitionContract.insertedIndices.isEmpty {
             let judged = PostVerdict.rule(
                 on: partitionContract.insertedIndices.map { prepared[$0] },
-                signals: context.signals,
+                signals: context.measured,
                 configuration: context.configuration,
                 assets: context.assets,
                 faceAreaBar: context.faceAreaBar,
@@ -5551,7 +5557,7 @@ public enum FeedRanker {
         func mintVerdictContext() -> PostVerdict.Context {
             if let builtVerdictContext { return builtVerdictContext }
             let built = PostVerdict.Context(
-                signals: context.signals,
+                signals: context.measured,
                 assets: context.assets,
                 faceAreaBar: context.faceAreaBar,
                 worthByID: context.worthByID

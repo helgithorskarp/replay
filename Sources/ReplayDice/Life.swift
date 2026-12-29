@@ -181,7 +181,9 @@ struct Life {
         guard one != other, let shot = library.shot[one], shot == library.shot[other],
               (library.embeddings[one] == nil) == (library.embeddings[other] == nil)
         else { return false }
-        return [one, other].allSatisfy { library.signals[$0]?.featureVector.count == 64 }
+        return [one, other].allSatisfy { id in
+            library.signals[id].map { $0.featureVector.count == 64 && $0.featureVector.contains { $0 != 0 } } == true
+        }
     }
 
     /// Read before, by the photographs and not by what the app wrote down: at least half of

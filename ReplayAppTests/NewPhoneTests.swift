@@ -120,6 +120,33 @@ final class NewPhoneTests: XCTestCase {
         XCTAssertEqual(new.hiddenItems.map(\.assetIDs), [["new-7", "new-8"], ["new-5", "new-6"]])
     }
 
+    /// Only what somebody has looked at has other takes. Before the first feed is arranged the
+    /// app looks at what is never to be shown, and it still is in no plan.
+    func testWhatIsNeverToBeShownIsLookedAtBeforeAFeedIsMade() async throws {
+        _ = try await oldPhone()
+        let new = try await movedOver()
+        await new.reconcile(with: library(on: "new"))
+        XCTAssertTrue(new.persisted.checkpoint.scoredAssetIDs.isEmpty)
+        let plan = await new.chapterPlan(limit: 100)
+        XCTAssertEqual(plan.frames.count, 10)
+        XCTAssertTrue(Set(plan.frames).isDisjoint(with: ["new-7", "new-8"]))
+
+        _ = await new.rebuiltFeed(readingThrough: 0, passGen: new.passGeneration)
+        XCTAssertEqual(new.persisted.checkpoint.scoredAssetIDs, ["new-7", "new-8"])
+
+        // It is nothing to choose a feed from, and joins none when it comes out of iCloud.
+        var state = new.persisted
+        for id in ["new-1", "new-7"] {
+            state.signals[id] = VisionSignals(assetID: id, aestheticScore: 0.5)
+        }
+        state.ioFailureReasons = [
+            "new-2": AppModel.deferredFetchReason, "new-8": AppModel.deferredFetchReason,
+        ]
+        new.replacePersistedStateForTesting(state)
+        XCTAssertEqual(new.offeredAndLookedAt, 1)
+        XCTAssertEqual(new.deferredAssetCount, 1)
+    }
+
     /// Whoever has hearts from an earlier version gets the marks with the first thing that
     /// is written, and a mark of nothing else.
     func testHeartsFromAnEarlierVersionGetTheirMarks() async throws {

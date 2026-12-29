@@ -53,6 +53,7 @@ extension AppModel {
     /// - Parameter glancesAtClips: whether one moment of a clip will do for now.
     /// - Parameter leavesCopies: whether to pass over those that are only in iCloud as
     ///   long as there is no network that brings what they would be shown with.
+    /// - Parameter waitsForTheHeat: whether to stand still while the phone is too hot.
     /// - Parameter afterEach: called with the number looked at so far. It may
     ///   rebuild the feed, and may end the scan.
     func look(
@@ -60,6 +61,7 @@ extension AppModel {
         readsHeaders: Bool,
         glancesAtClips: Bool = false,
         leavesCopies: Bool = false,
+        waitsForTheHeat: Bool = true,
         passGen: Int,
         afterEach: (Int) async -> PassInterruption?
     ) async -> PassInterruption? {
@@ -173,7 +175,7 @@ extension AppModel {
 
             while inFlight < lookingWidth, dispatchNext() {}
             while inFlight > 0 {
-                await coolDownIfNeeded(until: { line.isClosed })
+                if waitsForTheHeat { await coolDownIfNeeded(until: { line.isClosed }) }
                 guard let finished = await group.next() else { break }
                 inFlight -= 1
                 buffer.insert(finished, at: finished.sequence)

@@ -739,7 +739,7 @@ extension FeedRanker {
         }
 
         let judge = PostVerdict.Context(
-            signals: context.signals, assets: context.assets,
+            signals: context.measured, assets: context.assets,
             faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
         )
         /// A feed has an end, and life goes on behind it.

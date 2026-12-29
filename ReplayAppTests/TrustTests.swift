@@ -217,6 +217,43 @@ final class TrustTests: XCTestCase {
         }
     }
 
+    /// A photograph that is never to be shown is only in iCloud, and nothing else waits. It is
+    /// fetched all the same, once, so that its other takes are known, and no number says so.
+    @MainActor
+    func testWhatIsNeverToBeShownIsFetchedToo() async {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        addTeardownBlock { @MainActor in model.pendingSaveTask?.cancel() }
+        var state = PersistedReplayState()
+        state.assets = [
+            AssetRecord(stableID: "shown", creationDate: .now),
+            AssetRecord(stableID: "hidden", creationDate: .now),
+        ]
+        state.signals["shown"] = VisionSignals(assetID: "shown", aestheticScore: 0.5)
+        state.checkpoint.scoredAssetIDs = ["shown", "hidden"]
+        state.checkpoint.lastCompletedAt = .now
+        state.checkpoint.walls = PipelineRules.walls
+        state.feedState.rulesEpoch = PipelineRules.epoch
+        state.feedState.hiddenAssetIDs = ["hidden"]
+        state.ioFailureReasons = ["hidden": AppModel.deferredFetchReason]
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.deferredAssetCount, 0)
+        XCTAssertTrue(model.libraryIsSettled)
+        XCTAssertTrue(model.hasDeferredFetchWork)
+        XCTAssertTrue(model.someMayBeFetched(Self.onTheCharger))
+
+        // The pass that may fetch puts it back among those to look at, and looks at it.
+        model.persisted.checkpoint.scoredAssetIDs.remove("hidden")
+        await model.catchUp(
+            reason: .libraryChange, passGen: model.passGeneration, isOwed: false
+        )
+        XCTAssertTrue(model.persisted.checkpoint.scoredAssetIDs.contains("hidden"))
+
+        // Looked at, it waits for nothing more: nobody is shown its words.
+        state.signals["hidden"] = VisionSignals(assetID: "hidden", aestheticScore: 0.5)
+        model.replacePersistedStateForTesting(state)
+        XCTAssertFalse(model.hasDeferredFetchWork)
+    }
+
     /// Off the charger it is done in front of somebody, by a phone that can spare it.
     func testThePhoneInAHandIsSpared() {
         XCTAssertFalse(may(.libraryChange, isOpen: false, Self.atHome))

@@ -123,14 +123,14 @@ extension AppModel {
     ) async {
         isLookingAtChapter = true
         defer { isLookingAtChapter = false }
-        let already = persisted.signals.count
+        let already = offeredAndLookedAt
         let failedBefore = persisted.ioFailureReasons.count
         let waitedBefore = door.waited
         scan.stop = await look(
             at: line, readsHeaders: false, glancesAtClips: true, leavesCopies: true,
             passGen: passGen
         ) { count in
-            let known = persisted.signals.count
+            let known = offeredAndLookedAt
             let waited = door.waited
             let took = waited - waitedBefore
             door.pace = took > 1 ? Double(known - already) / took : nil
@@ -161,12 +161,12 @@ extension AppModel {
         // to come and what it came to may do.
         func anotherIsDue() -> Bool {
             // Too hot to look at more, so what there is has to do.
-            if isCoolingDown { return persisted.signals.count > door.arranged }
+            if isCoolingDown { return offeredAndLookedAt > door.arranged }
             if door.days.isWaiting {
                 return scan.hasEnded
                     || door.days.areLookedAt(persisted.checkpoint.scoredAssetIDs)
             }
-            let known = persisted.signals.count
+            let known = offeredAndLookedAt
             return known >= door.rules.nextArrangement(
                 after: door.arranged, posts: door.posts, waited: door.waited
             ) || scan.hasEnded && known > max(door.arranged, door.rules.firstArrangement)
@@ -242,7 +242,7 @@ extension AppModel {
                 if Task.isCancelled || passGen != passGeneration { return .stopped }
             }
             if scan.stop != nil { return .stopped }
-            let looked = persisted.signals.count
+            let looked = offeredAndLookedAt
             let nothingIsLeft = scan.hasEnded && plan.isWholeLibrary && !line.isClosed
             if !anotherIsDue(), !nothingIsLeft { return .needsMore }
             let before = persisted.checkpoint.scoredAssetIDs
@@ -353,6 +353,12 @@ extension AppModel {
         var readable: Int
         /// Whether the chapter is everything there is.
         var isWholeLibrary: Bool
+    }
+
+    /// How many were looked at. What is never to be shown is nothing to choose from.
+    var offeredAndLookedAt: Int {
+        persisted.signals.count
+            - persisted.feedState.hiddenAssetIDs.count { persisted.signals[$0] != nil }
     }
 
     /// The best occasions among the photographs that can be looked at. Those

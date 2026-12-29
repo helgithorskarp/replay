@@ -44,6 +44,7 @@ extension AppModel {
     var waitingInICloud: String {
         let waiting = library.filter {
             persisted.ioFailureReasons[$0.stableID] == Self.deferredFetchReason
+                && !persisted.feedState.hiddenAssetIDs.contains($0.stableID)
         }
         let kinds = libraryKinds(of: waiting)
         return Self.counted(deferredAssetCount, photos: kinds.photos, videos: kinds.videos)

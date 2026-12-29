@@ -460,14 +460,21 @@ final class AppModel {
         _ = persistedStateRevision
         return persisted.ioFailureReasons.count {
             $0.value == Self.deferredFetchReason && !isLeftOut($0.key)
+                && !persisted.feedState.hiddenAssetIDs.contains($0.key)
         }
     }
 
     /// Whether the background scheduler should be asking for network
     /// connectivity. Read by `BackgroundIndexing` on every foreground.
-    var hasDeferredFetchWork: Bool {
-        persisted.ioFailureReasons.contains {
+    var hasDeferredFetchWork: Bool { awaitedAssetCount > 0 }
+
+    /// All that a pass would ask iCloud for. What is never to be shown is looked at once, for
+    /// its other takes, and is in no number anybody reads.
+    var awaitedAssetCount: Int {
+        persisted.ioFailureReasons.count {
             $0.value == Self.deferredFetchReason && !isLeftOut($0.key)
+                && (persisted.signals[$0.key] == nil
+                    || !persisted.feedState.hiddenAssetIDs.contains($0.key))
         }
     }
 
@@ -872,7 +879,7 @@ final class AppModel {
         let reading = await DeferredFetchGate.shared.reading()
         indexingAllowsNetworkFetch = Self.passMayFetch(
             reason: reason,
-            waiting: deferredAssetCount,
+            waiting: awaitedAssetCount,
             hasFinishedAPass: persisted.checkpoint.lastCompletedAt != nil,
             isOpen: isOpen,
             reading: reading

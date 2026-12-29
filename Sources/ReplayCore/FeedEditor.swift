@@ -75,7 +75,7 @@ extension FeedRanker {
             configuration = context.configuration
             var faces: [Double] = []
             var looks: [Double] = []
-            for signal in context.signals.values {
+            for signal in context.measured.values {
                 looks.append(signal.aestheticScore)
                 for rect in signal.faceRects {
                     let area = rect.width * rect.height
@@ -1211,7 +1211,7 @@ extension FeedRanker {
     ) -> [Int] {
         guard !RuleSwitches.isDisabled("rank.refusedStepAside") else { return [] }
         let ruling = PostVerdict.rule(
-            on: selected.map { prepared[$0] }, signals: context.signals,
+            on: selected.map { prepared[$0] }, signals: context.measured,
             configuration: context.configuration, assets: context.assets,
             faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
         )

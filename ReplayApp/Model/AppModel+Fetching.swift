@@ -87,7 +87,7 @@ extension AppModel {
     func someMayBeFetched(_ reading: DeferredFetchGate.Reading) -> Bool {
         someCanBeRead(over: reading) || Self.passMayFetch(
             reason: .libraryChange,
-            waiting: deferredAssetCount,
+            waiting: awaitedAssetCount,
             hasFinishedAPass: persisted.checkpoint.lastCompletedAt != nil,
             isOpen: isOpen,
             reading: reading

@@ -233,6 +233,8 @@ extension AppModel {
                 await redraftUnread(passGen: passGen)
             }
         }
+        // Where nothing had to be arranged.
+        await lookAtWhatWasPutAway(passGen: passGen)
         if await passShouldLeave(passGen: passGen, at: "catchUp") { return }
         persisted.checkpoint.hasDeferredLibraryChange = false
         persisted.checkpoint.unrankedAssetIDs = nil

@@ -454,7 +454,7 @@ struct FeedEditorTests {
 
     // MARK: - What a page of loose ends is about
 
-    private func desk(_ frames: [Frame]) -> FeedRanker.EditorDesk {
+    private func desk(_ frames: [Frame], hidden: Set<String> = []) -> FeedRanker.EditorDesk {
         let assets = frames.map {
             AssetRecord(
                 stableID: $0.id, creationDate: start.addingTimeInterval($0.second),
@@ -471,13 +471,34 @@ struct FeedEditorTests {
             ))
         })
         let context = RankingContext(
-            assets: assets, signals: signals, clusters: [],
+            assets: assets.filter { !hidden.contains($0.stableID) }, signals: signals, clusters: [],
+            feedState: FeedState(hiddenAssetIDs: hidden),
             worthByID: Dictionary(uniqueKeysWithValues: frames.map { ($0.id, $0.worth) })
         )
         return FeedRanker.EditorDesk(
             context: context,
             assetsByID: Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         )
+    }
+
+    /// What is never to be shown is looked at, to know its other takes. What this library
+    /// usually looks like, and how near its faces are, is read off the others.
+    @Test func noBarIsReadOffWhatIsNeverToBeShown() {
+        func frames(_ count: Int, _ name: String, look: Double, face: Double) -> [Frame] {
+            (0..<count).map {
+                Frame(
+                    id: "\(name)\($0)", second: Double($0) * 86_400, worth: 0.5, look: look, axis: 0,
+                    faces: [NormalizedRect(x: 0.1, y: 0.1, width: face, height: face)]
+                )
+            }
+        }
+        let own = frames(5, "own", look: 0.4, face: 0.1)
+        let hidden = frames(9, "hidden", look: 0.9, face: 0.5)
+        let (alone, both) = (desk(own), desk(own + hidden, hidden: Set(hidden.map(\.id))))
+        #expect(both.medianFace == alone.medianFace)
+        #expect(both.aestheticMedian == alone.aestheticMedian)
+        #expect(both.aestheticSpread == alone.aestheticSpread)
+        #expect(both.signals["hidden0"] != nil, "and it is still known by its looks")
     }
 
     private func things(
