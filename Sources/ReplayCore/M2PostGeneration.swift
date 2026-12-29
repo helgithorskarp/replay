@@ -3926,11 +3926,14 @@ public enum PostCandidateGenerator {
                 bestVideoTrim(for: asset, signal: context.signals[asset.stableID])
             )
         })
-        let caption = captionInputs(
+        var caption = captionInputs(
             selected,
             cluster: cluster,
             context: context
         )
+        if archetype == .thenAndNow {
+            caption.dayWitness?.heard = selected.filter { $0.headerClock != nil }.map(\.stableID)
+        }
         let selectedIDs = Set(selected.map(\.stableID))
         // Event provenance is a claim, and some clusters decline to make it.
         //

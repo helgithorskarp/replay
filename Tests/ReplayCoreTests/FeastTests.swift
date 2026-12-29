@@ -510,6 +510,123 @@ import UniformTypeIdentifiers
         #expect(zone([silent]) == "Europe/Paris")
     }
 
+    /// A camera indoors writes no place, and the telephone wrote its last one hours earlier.
+    /// Where both clocks say the same time, the place says in which country it is.
+    @Test func aPlaceSomeHoursAwayNamesTheZoneOfAClockThatAgrees() throws {
+        let newYork = try #require(TimeZone(identifier: "America/New_York"))
+        /// The post of that day, with the head of its files saying this, and the last place
+        /// so many hours before.
+        func post(_ clock: Int?, _ hours: Double) throws -> (Library, PostSpec) {
+            var library = Library("2024-07-04T18:00:00Z")
+            library.varied()
+            for at in library.assets.indices {
+                library.assets[at].coordinate = nil
+                library.assets[at].timeZoneIdentifier = nil
+                library.assets[at].hasCameraMetadata = true
+                library.assets[at].headerClock = clock
+            }
+            for at in 0..<6 {
+                library.assets[at].creationDate = library.assets[24].creationDate - hours * 3_600 - Double(at) * 300
+                library.assets[at].coordinate = Coordinate(latitude: 40.71, longitude: -74)
+                library.assets[at].timeZoneIdentifier = "America/New_York"
+                library.assets[at].headerClock = nil
+                library.signals[library.assets[at].stableID]?.featureVector = (0..<16).map { $0 == at + 6 ? 1 : 0 }
+            }
+            let posts = library.posts(newYork)
+            try #require(posts.count == 1)
+            return (library, posts[0])
+        }
+        func said(_ post: PostSpec?) -> String? { post?.caption(for: Locale(identifier: "en_US")).date }
+        for hours in [2.0, 5, 10, 20] {
+            #expect(said(try post(nil, hours).1) == "Fourth of July 2024", "\(hours)")
+            let (library, told) = try post(-240, hours)
+            #expect(said(told) == "Fourth of July 2024", "\(hours)")
+            let known = Dictionary(uniqueKeysWithValues: library.assets.map { ($0.stableID, $0) })
+            let left = told.removing(
+                [told.orderedAssetIDs[0]], assets: known, deviceTimeZone: newYork, configuration: .default
+            )
+            #expect(said(left) == "Fourth of July 2024", "\(hours)")
+        }
+        // A camera on the time of somewhere else, and one a day and more away from any place.
+        #expect(said(try post(-420, 5).1) == "July 4, 2024")
+        #expect(said(try post(-240, 30).1) == "July 4, 2024")
+
+        func zone(_ date: String, _ clock: Int, _ hours: Double) throws -> String? {
+            var camera = AssetRecord(stableID: "camera", creationDate: try #require(ISO8601DateFormatter().date(from: date)))
+            camera.headerClock = clock
+            let phone = AssetRecord(
+                stableID: "phone", creationDate: camera.creationDate + hours * 3_600,
+                timeZoneIdentifier: "America/New_York"
+            )
+            return CaptionTimeResolver.resolve(
+                members: Array(HeaderClock.besidePlaces([camera, phone]).prefix(1)), deviceTimeZone: .gmt
+            ).startZoneIdentifier
+        }
+        // The clock of that moment, summer or winter, and no further than a neighbour lends.
+        #expect(try zone("2024-01-10T12:00:00Z", -300, 23.9) == "America/New_York")
+        #expect(try zone("2024-01-10T12:00:00Z", -300, 24.1) == HeaderClock.identifier(minutes: -300))
+        #expect(try zone("2024-01-10T12:00:00Z", -240, 10) == HeaderClock.identifier(minutes: -240))
+        #expect(try zone("2024-07-10T12:00:00Z", -240, -23.9) == "America/New_York")
+    }
+
+    /// Then and now have a date on each page. A telephone beside the camera knew the place
+    /// when the post was told, and that place says the day. What is read later says nothing.
+    @Test func thenAndNowSayTheDayOfThePlaceBesideThem() throws {
+        let days = try ["2019-03-05T20:00:00Z", "2024-03-05T20:00:00Z"].map {
+            try #require(ISO8601DateFormatter().date(from: $0))
+        }
+        /// The two pictures with these clocks, and the post told of them.
+        func told(_ clocks: [Int?], beside place: String?) throws -> ([AssetRecord], PostSpec) {
+            var shots = zip(["a", "b"], days).map { AssetRecord(stableID: $0, creationDate: $1) }
+            for at in shots.indices { shots[at].headerClock = clocks[at] }
+            let phone = place.map { zone in
+                zip(["p", "q"], days).map {
+                    AssetRecord(stableID: $0, creationDate: $1 + 3_600, timeZoneIdentifier: zone)
+                }
+            } ?? []
+            let candidate = try #require(PostCandidateGenerator.generate(
+                clusters: [ClusterCandidate(
+                    id: "anniversary", assetIDs: ["a", "b"], lens: .anniversary, confidence: 0.9,
+                    features: ClusterFeatures(season: .spring, seasonYear: 2024), cohesionScore: 0.9
+                )],
+                context: PostGenerationContext(
+                    assets: HeaderClock.besidePlaces(shots + phone),
+                    signals: Dictionary(uniqueKeysWithValues: (shots + phone).map {
+                        ($0.stableID, VisionSignals(
+                            assetID: $0.stableID, aestheticScore: 0.8,
+                            sceneLabels: [SceneLabel("street", confidence: 0.9)], featureVector: [0.4, 0.4]
+                        ))
+                    }),
+                    referenceDate: days[1] + 86_400 * 300, baseSeed: 41
+                )
+            ).first { $0.archetype == .thenAndNow })
+            let saved = try JSONEncoder().encode(candidate.captionInputs)
+            return (shots, PostSpec(
+                id: "post", archetype: .thenAndNow, orderedAssetIDs: ["a", "b"], cropRects: [:],
+                headline: "", subhead: "", trackID: "", seed: 1,
+                provenance: PostProvenance(lens: .anniversary, clusterID: "", candidateID: ""),
+                cohesionScore: 1, captionInputs: try JSONDecoder().decode(CaptionInputs.self, from: saved)
+            ))
+        }
+        func zones(_ clocks: [Int?], beside place: String?, readLater: [Int?]? = nil) throws -> [String] {
+            var (shots, post) = try told(clocks, beside: place)
+            for at in shots.indices { shots[at].headerClock = readLater?[at] ?? shots[at].headerClock }
+            return shots.map { post.spokenTimeZone(of: $0).identifier }
+        }
+        let tokyo = ["Asia/Tokyo", "Asia/Tokyo"], nine = try #require(HeaderClock.identifier(minutes: 540))
+        let phone = TimeZone.current.identifier
+        #expect(try zones([540, 540], beside: nil) == [nine, nine])
+        #expect(try zones([540, 540], beside: "Asia/Tokyo") == tokyo)
+        // A camera on the time of home beside the telephone.
+        #expect(try zones([-300, -300], beside: "Asia/Tokyo") == tokyo)
+        // Nobody knew the clock when it was told, or that of one page only.
+        #expect(try zones([nil, nil], beside: "Asia/Tokyo") == [phone, phone])
+        for clock in [540, -300] {
+            #expect(try zones([nil, nil], beside: "Asia/Tokyo", readLater: [clock, clock]) == [phone, phone])
+            #expect(try zones([nil, clock], beside: "Asia/Tokyo", readLater: [clock, clock]) == [phone, "Asia/Tokyo"])
+        }
+    }
+
     /// The day somebody has read stays when the picture that knew the place is deleted, though
     /// the post also has pictures that were told by the camera's own clock.
     @Test func theDayOfAPlaceStaysWhenItsPictureGoes() throws {

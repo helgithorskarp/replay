@@ -109,7 +109,11 @@ extension PostSpec {
         guard told != HeaderClock.identifier(minutes: clock) else { return asset }
         var asset = asset
         asset.headerClock = nil
-        if archetype != .thenAndNow { asset.timeZoneIdentifier = asset.timeZoneIdentifier ?? told }
+        // Of then and now, only one that named its clock when it was told was told by a zone of
+        // its own. The other may have it from the picture years away.
+        if archetype != .thenAndNow || captionInputs?.dayWitness?.heard?.contains(asset.stableID) == true {
+            asset.timeZoneIdentifier = asset.timeZoneIdentifier ?? told
+        }
         return asset
     }
 

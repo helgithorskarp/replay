@@ -686,6 +686,9 @@ public struct DayWitness: Codable, Hashable, Sendable {
     /// The library's clocks furthest west and furthest east, in seconds from Greenwich,
     /// where the pictures do not say which is theirs.
     var clocks: [Int]
+    /// Of then and now, the pictures whose own clock was known. A file that is read later
+    /// does not change the date on their page.
+    var heard: [String]?
 }
 
 /// A picture's date in the library, and the one its post was told with.
@@ -729,6 +732,10 @@ public enum HeaderClock {
     /// that was taken within this time of it, and then by one of the library within the other.
     static let reachInPost: TimeInterval = 12 * 3_600
     static let reachInLibrary: TimeInterval = 3 * 3_600
+    /// Where the clock says the same time as the nearest place, both name one zone, and only
+    /// the place says in which country it is. No day depends on it, so it may be as far away
+    /// as a neighbour that lends its zone (`nearestCaptionZoneIdentifier`).
+    static let reachInAgreement: TimeInterval = 24 * 3_600
 
     /// These pictures, and those without a place know the zone of the nearest one with a place.
     static func besidePlaces(_ assets: [AssetRecord]) -> [AssetRecord] {
@@ -748,9 +755,14 @@ public enum HeaderClock {
                 abs(places[at].creationDate.timeIntervalSince(asset.creationDate))
             }
             guard let nearest = [low - 1, low].filter(places.indices.contains).min(by: { gap($0) < gap($1) }),
-                  gap(nearest) <= reachInLibrary else { return asset }
+                  gap(nearest) <= (asset.headerClock == nil ? reachInLibrary : reachInAgreement),
+                  let zone = ReplayMath.placeTimeZoneIdentifier(for: places[nearest]),
+                  gap(nearest) <= reachInLibrary
+                      || TimeZone(identifier: zone)?.secondsFromGMT(for: asset.creationDate)
+                          == asset.headerClock.map({ $0 * 60 })
+            else { return asset }
             var asset = asset
-            asset.zoneOfPlaceBeside = ReplayMath.placeTimeZoneIdentifier(for: places[nearest])
+            asset.zoneOfPlaceBeside = zone
             return asset
         }
     }
