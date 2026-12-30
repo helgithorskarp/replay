@@ -157,6 +157,18 @@ struct ReaderChoicesTests {
         #expect(loaded.hidden.map(\.otherTakes) == [[]])
     }
 
+    @Test func aStoryHiddenInPartsIsRecognisedAsAWhole() {
+        var choices = ReaderChoices()
+        for part in [["a", "b"], ["c", "d"], ["e", "f"]] {
+            choices.hide(HiddenChoice(
+                post: .sample(id: part[0], assetIDs: part), hiddenAt: day, isStory: true
+            ))
+        }
+        #expect(choices.mostlyRepeatsAHiddenStory(["a", "c", "e"]))
+        #expect(choices.mostlyRepeatsAHiddenStory(["a", "c", "g", "h"]))
+        #expect(!choices.mostlyRepeatsAHiddenStory(["a", "c", "g", "h", "i"]))
+    }
+
     /// One hidden portrait does not take the whole day it was taken on.
     @Test func hidingOnePhotographDoesNotHideItsDay() {
         var choices = ReaderChoices()

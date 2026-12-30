@@ -130,18 +130,22 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
         id.prefix { $0 != "#" }.split(separator: ":").last.flatMap { UInt64($0) }
     }
 
-    /// Whether these photographs mostly tell a story the reader has hidden.
+    /// Whether these photographs mostly tell what the reader has hidden.
     ///
     /// Measured against the NEW post, because that is what the reader would be
     /// looking at: one photograph out of a hidden day is that day again, while
     /// a whole day that happens to contain one hidden portrait is not.
+    ///
+    /// All hidden stories count together. A night told in three posts is hidden with
+    /// three touches, and a fourth post made of all of them is that night again.
     public func mostlyRepeatsAHiddenStory(_ assetIDs: [String]) -> Bool {
-        guard !assetIDs.isEmpty else { return false }
-        return hidden.contains { choice in
-            guard choice.isStory else { return false }
-            let known = choice.otherTakes.union(choice.assetIDs)
-            return assetIDs.count(where: known.contains) * 2 >= assetIDs.count
+        let known = hidden.reduce(into: Set<String>()) { known, choice in
+            guard choice.isStory else { return }
+            known.formUnion(choice.assetIDs)
+            known.formUnion(choice.otherTakes)
         }
+        return !known.isEmpty && !assetIDs.isEmpty
+            && assetIDs.count(where: known.contains) * 2 >= assetIDs.count
     }
 
     /// What is left of a post, or nil when it lost photographs and the others mostly tell
