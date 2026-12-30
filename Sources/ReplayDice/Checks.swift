@@ -170,11 +170,12 @@ struct Checks {
         "July", "August", "September", "October", "November", "December",
     ]
 
-    /// Every day a picture may have been taken on, whatever clock it was read by.
+    /// Every day a picture may have been taken on, whatever clock it was read by. Before five
+    /// in the morning it may be told with the evening before.
     private func days(of date: Date) -> [(Int, Int, Int)] {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .gmt
-        return [-14.0, 0, 14].map { hours in
+        return [-19.0, 0, 14].map { hours in
             let parts = calendar.dateComponents([.year, .month, .day], from: date.addingTimeInterval(hours * 3_600))
             return (parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
         }
