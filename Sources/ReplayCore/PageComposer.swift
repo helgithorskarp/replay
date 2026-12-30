@@ -9,7 +9,7 @@ public struct PageComposition: Hashable, Sendable {
     public let rects: [NormalizedRect]
     /// Fractions of the picture, origin top-left. The picture is drawn at
     /// `rect / crop`, slid so that the crop lies on the box.
-    public let crops: [NormalizedRect]
+    public internal(set) var crops: [NormalizedRect]
     /// Of a panorama that stands high and glides, how it is shown where nothing moves: as
     /// the thin strip it is.
     public struct Strip: Hashable, Sendable { public let rect, crop: NormalizedRect }
@@ -73,6 +73,28 @@ public enum PageComposer {
     public static func compose(
         _ frames: [TemplateFrame], shape: PageShape, on page: PageSize = .reference,
         after previous: PageComposition? = nil
+    ) -> PageComposition? {
+        guard var composition = settled(frames, shape, on: page, after: previous) else { return nil }
+        func hidden(_ composition: PageComposition) -> [Double] {
+            covered(by: page.island + [page.wordmark, page.menu], composition, frames, on: page)
+                + [Double(facesUnderWords(composition, frames, on: page))]
+        }
+        // Every picture is slid under its box to where it loses less of a hand, a friend or
+        // an ear. The page is never another one for this, and no more of anybody comes under
+        // the words or the camera.
+        for (index, frame) in frames.enumerated() {
+            let before = composition
+            for window in CropWindow.gentler(frame, than: before.crops[index]) {
+                composition.crops[index] = window
+                if zip(hidden(composition), hidden(before)).allSatisfy({ $0 <= $1 + 1e-9 }) { break }
+                composition = before
+            }
+        }
+        return composition
+    }
+
+    static func settled(
+        _ frames: [TemplateFrame], _ shape: PageShape, on page: PageSize, after previous: PageComposition?
     ) -> PageComposition? {
         switch (shape, frames.count) {
         case (_, 0): return nil

@@ -175,6 +175,122 @@ public enum CropWindow {
         }
     }
 
+    /// The windows as large as this one that lose less of something people look at, and of
+    /// nothing that is known in the photograph more. The one that loses least comes first,
+    /// among equals the nearest. Empty where it is best as it is, and of a clip, which moves.
+    static func gentler(_ frame: TemplateFrame, than window: NormalizedRect) -> [NormalizedRect] {
+        guard let framing = frame.framing, !frame.isVideo, window.width < 1 - 1e-6 else { return [] }
+        let keep = window.width, things = known(in: frame, framing)
+        let gaze = Profile(framing.attentionColumns)
+        let first = window.x, seen = gaze.share(from: first, to: first + keep)
+        let before = things.map { $0.lost(from: first, keep) }
+        guard zip(things, before).contains(where: { $0.isLookedAt && $1 > leastWon }) else { return [] }
+        let grid = (0...steps).map { Double($0) / Double(steps) * (1 - keep) }
+        let ends = things.flatMap { [$0.span.lowerBound, $0.span.upperBound - keep] }
+        var found: [(lost: Double, away: Double, start: Double)] = []
+        for start in grid + ends where start >= 0 && start <= 1 - keep {
+            // Nor less of what people look at and nobody has a name for.
+            guard gaze.share(from: start, to: start + keep) >= seen - hair else { continue }
+            let after = things.map { $0.lost(from: start, keep) }
+            // Whoever is not on the page does not come in by half.
+            guard zip(things, zip(before, after)).allSatisfy({ thing, lost in
+                lost.1 <= lost.0 + hair
+                    && (lost.0 < thing.length - 1e-9 || lost.1 > lost.0 - hair || lost.1 < 1e-9)
+            }) else { continue }
+            let looked = things.indices.filter { things[$0].isLookedAt }
+            guard looked.contains(where: { before[$0] - after[$0] > leastWon }) else { continue }
+            let left = looked.reduce(0) { $0 + after[$1] }
+            found.append(((left * 1_000).rounded(), abs(start - first), start))
+        }
+        return found.sorted(by: <).map {
+            NormalizedRect(x: $0.start, y: window.y, width: keep, height: window.height)
+        }
+    }
+
+    /// Shares of a photograph's width: what nobody sees go, and the least worth moving for.
+    private static let hair = 0.005, leastWon = 0.01
+
+    /// Something of a photograph from left to right.
+    private struct Known {
+        let span: ClosedRange<Double>, isLookedAt: Bool
+        var length: Double { span.upperBound - span.lowerBound }
+        /// How much of it is outside a window that starts here.
+        func lost(from start: Double, _ keep: Double) -> Double {
+            length - max(0, min(span.upperBound, start + keep) - max(span.lowerBound, start))
+        }
+    }
+
+    /// Everything that is known in a photograph.
+    private static func known(in frame: TemplateFrame, _ framing: PhotoFraming) -> [Known] {
+        let gaze = Profile(framing.attentionColumns)
+        func all(_ box: NormalizedRect, _ air: Double = 0, isLookedAt: Bool = false) -> Known {
+            Known(span: span(box, sideways: true, before: air, after: air), isLookedAt: isLookedAt)
+        }
+        /// Either side by itself, where one is not to pay for the other.
+        func sides(_ box: NormalizedRect, _ air: Double = 0, isLookedAt: Bool = false) -> [Known] {
+            let span = all(box, air).span, middle = (span.lowerBound + span.upperBound) / 2
+            return [span.lowerBound...middle, middle...span.upperBound]
+                .map { Known(span: $0, isLookedAt: isLookedAt) }
+        }
+        func isLookedAt(_ box: NormalizedRect) -> Bool {
+            stride(from: max(0, box.x), through: min(1, box.x + box.width), by: 0.01)
+                .contains { gaze.height(at: $0) >= lookedAt }
+        }
+        let faces = framing.faces + frame.faces, near = facesThatMatter(faces)
+        let people = peopleThatMatter(in: framing.people).filter { area($0) > 0.015 }
+        let hands = hands(of: people, near, framing)
+        var things = (faces + framing.people + framing.words).map { all($0) }
+        things += (hands ?? []).map { Known(span: $0, isLookedAt: true) }
+        // Of somebody alone a shoulder may go for a hand.
+        things += people.flatMap {
+            hands == nil ? sides($0, isLookedAt: isLookedAt($0)) : [all($0, isLookedAt: isLookedAt($0))]
+        }
+        // Behind a face that looks away is more of the head, and long hair beside any. How
+        // far those reach who are known by the face alone nobody knows, but beside others
+        // seen from head to foot a small face has a body too, with arms.
+        let tallest = people.map(\.height).max() ?? 0
+        things += near.flatMap { face -> [Known] in
+            if framing.people.contains(where: { $0.contains(centreOf: face) }) { return sides(face, 0.8) }
+            return sides(face, 1.5)
+                + (face.height < 0.2 * tallest ? [all(face, 3, isLookedAt: true)] : [])
+        }
+        // An ear can stand far out of the box of an animal, at either end of it.
+        return things + (framing.animals + (framing.inFront ?? [])).flatMap {
+            sides($0, 0.05, isLookedAt: isLookedAt($0)) + sides($0, 0.15)
+        }
+    }
+
+    /// What somebody alone whose face is seen holds or points at: people look there too,
+    /// beside the face. A rise of the pull to two fifths of the strongest, down to a
+    /// quarter of its own height. Nil of anybody else.
+    private static func hands(
+        of people: [NormalizedRect], _ faces: [NormalizedRect], _ framing: PhotoFraming
+    ) -> [ClosedRange<Double>]? {
+        // Beside one of several it can as well be what lies behind them, and one box can be
+        // round two. One face can have been found twice.
+        guard people.count == 1, let face = faces.max(by: { area($0) < area($1) }),
+              people[0].contains(centreOf: face), faces.allSatisfy(face.contains(centreOf:))
+        else { return nil }
+        let bins = framing.attentionColumns, most = Double(bins.max() ?? 0)
+        func isIn(_ box: NormalizedRect, with air: Double, _ index: Int) -> Bool {
+            let place = (Double(index) + 0.5) / Double(bins.count)
+            return abs(place - box.x - box.width / 2) <= (0.5 + air) * box.width
+        }
+        return bins.indices.compactMap { index in
+            let own = bins[index]
+            guard own > 0, Double(own) >= 0.4 * most, isIn(people[0], with: 0, index),
+                  !isIn(face, with: 0.3, index), bins[max(0, index - 1)] <= own,
+                  bins[min(bins.count - 1, index + 1)] <= own else { return nil }
+            func foot(_ step: Int) -> Int {
+                var end = index
+                while bins.indices.contains(end + step), bins[end + step] <= bins[end],
+                      Double(bins[end + step]) > 0.25 * Double(own) { end += step }
+                return end
+            }
+            return Double(foot(-1)) / Double(bins.count)...Double(foot(1) + 1) / Double(bins.count)
+        }
+    }
+
     /// The windows with the share `keep` of the height of what a page shows of a
     /// photograph, the best first. None cuts what `solve` would not cut, and there is
     /// none of a photograph that nobody measured.
