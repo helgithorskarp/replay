@@ -20,7 +20,7 @@ struct OpeningView: View {
             if isWaiting {
                 opening.start(for: model, calm: reduceMotion)
             } else if !opening.isLanding {
-                opening.stop()
+                opening.stop(at: model.phase)
             }
         }
         .onDisappear { opening.stop() }

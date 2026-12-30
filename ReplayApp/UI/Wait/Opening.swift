@@ -127,8 +127,10 @@ final class Opening {
     }
 
     /// There will be no landing: the wait ended without a feed. The earth stays
-    /// for whoever has to say so.
-    func stop() {
+    /// for whoever has to say so. The next wait is one of its own, but for the one that was
+    /// only broken off.
+    func stop(at phase: AppPhase? = nil) {
+        if phase == .emptyLibrary { WaitMemory.forget() }
         shot?.cancel()
         shot = nil
         shown = []

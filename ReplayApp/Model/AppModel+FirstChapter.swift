@@ -23,9 +23,16 @@ extension AppModel {
         waitEstimate = WaitEstimate()
         waitIsFinishing = false
         updateWaitLine()
+        leftOut = excludedDateRanges.isEmpty ? (0, 0) : (
+            persisted.signals.keys.count(where: isLeftOut),
+            persisted.checkpoint.scoredAssetIDs.count(where: isLeftOut)
+        )
         // Somebody who comes back to a wait has had their patience tried already.
-        let resumes = !persisted.checkpoint.scoredAssetIDs.isEmpty
-        let door = DoorToOpen(waited: resumes ? OpeningDoor.standard.patience : 0)
+        let resumes = persisted.checkpoint.scoredAssetIDs.count > leftOut.tried
+        let door = DoorToOpen(
+            waited: max(waitedForTheFirst, resumes ? OpeningDoor.standard.patience : 0)
+        )
+        defer { if passGen == passGeneration { waitedForTheFirst = door.waited } }
         while true {
             let plan = await chapterPlan(
                 limit: chapterFrames, framesPerOccasion: OpeningScanPlan.framesAtFirst
@@ -79,7 +86,7 @@ extension AppModel {
 
     /// What the feed opens with can take minutes to come out of iCloud, and nobody waits
     /// longer than this for it when there is something to begin with.
-    private static let patienceWithICloud: Duration = .seconds(8)
+    static let patienceWithICloud: Duration = .seconds(8)
 
     /// What the arrangements have come to so far.
     @MainActor
@@ -125,10 +132,9 @@ extension AppModel {
         let already = offeredAndLookedAt
         let failedBefore = persisted.ioFailureReasons.count
         let waitedBefore = door.waited
-        scan.stop = await look(
-            at: line, readsHeaders: false, glancesAtClips: true, leavesCopies: true,
-            passGen: passGen
-        ) { count in
+        var before = 0, count = 0
+        func afterEach(_ since: Int) -> PassInterruption? {
+            count = before + since
             let known = offeredAndLookedAt
             let waited = door.waited
             let took = waited - waitedBefore
@@ -149,7 +155,37 @@ extension AppModel {
             )
             return nil
         }
+        func lookOn(at line: LookLine) async -> PassInterruption? {
+            before = count
+            return await look(
+                at: line, readsHeaders: false, glancesAtClips: true, leavesCopies: true,
+                passGen: passGen, afterEach: afterEach
+            )
+        }
+        scan.stop = await lookOn(at: line)
         scan.hasEnded = true
+        // iOS refused it behind another app. The arrangement beside it cannot be stopped, and
+        // whoever is back before that is done does not wait for it.
+        while scan.stop != nil, await somebodyIsBack(before: line, passGen: passGen) {
+            let coming = Set(line.upcoming(line.count))
+            let thrownAway = plan.frames.filter {
+                !coming.contains($0) && !persisted.checkpoint.scoredAssetIDs.contains($0)
+            }
+            scan.stop = nil
+            scan.hasEnded = false
+            scan.stop = await lookOn(at: LookLine(thrownAway))
+            if scan.stop == nil { scan.stop = await lookOn(at: line) }
+            scan.hasEnded = true
+        }
+    }
+
+    /// False when the pass has ended first.
+    private func somebodyIsBack(before line: LookLine, passGen: Int) async -> Bool {
+        while !Task.isCancelled, passGen == passGeneration, !line.isClosed {
+            if isSceneActive { return true }
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+        return false
     }
 
     /// Arranges what has been looked at, again and again while the looking goes
@@ -179,7 +215,8 @@ extension AppModel {
             let isStandingStill = isCoolingDown || isEnoughForTheHeat
             guard door.rules.stands(
                 posts: door.posts, looked: door.arranged,
-                tried: persisted.checkpoint.scoredAssetIDs.count, waited: door.waited,
+                tried: persisted.checkpoint.scoredAssetIDs.count - leftOut.tried,
+                waited: door.waited,
                 nothingIsLeft: nothingIsLeft, isStandingStill: isStandingStill
             ) else { return false }
             if waitIsFinishing || nothingIsLeft || isStandingStill { return true }
@@ -363,10 +400,13 @@ extension AppModel {
         var isWholeLibrary: Bool
     }
 
-    /// How many were looked at. What is never to be shown is nothing to choose from.
+    /// How many were looked at. What is never to be shown is nothing to choose from, and
+    /// neither is what was taken before the year the feed begins with.
     var offeredAndLookedAt: Int {
-        persisted.signals.count
-            - persisted.feedState.hiddenAssetIDs.count { persisted.signals[$0] != nil }
+        persisted.signals.count - leftOut.looked
+            - persisted.feedState.hiddenAssetIDs.count {
+                persisted.signals[$0] != nil && !isLeftOut($0)
+            }
     }
 
     /// The best occasions among the photographs that can be looked at. Those

@@ -93,6 +93,11 @@ final class AppModel {
     @ObservationIgnored var waitIsFinishing = false
     /// The line has said so, and does not take it back.
     @ObservationIgnored var waitSaidFinishing = false
+    /// Seconds somebody has waited for their first feed, also when the pass was broken off.
+    @ObservationIgnored var waitedForTheFirst = 0.0
+    /// Those that `Photos since` leaves out, of the photographs that were looked at and of
+    /// those that had their turn. Counted once for every first chapter.
+    @ObservationIgnored var leftOut = (looked: 0, tried: 0)
     /// What the first posts of the latest arrangement show.
     @ObservationIgnored var openingPhotographs: [String] = []
     /// Which of the reader's own songs each post plays. Never saved.
@@ -926,6 +931,8 @@ final class AppModel {
                 if let pendingIndexReason {
                     self.pendingIndexReason = nil
                     launchIndex(reason: pendingIndexReason)
+                } else if isStillWaitedFor {
+                    launchIndex(reason: .initial)
                 } else if !Task.isCancelled {
                     fetchWhatWaits()
                 }
@@ -1171,6 +1178,14 @@ final class AppModel {
         // Access can be withdrawn while a pass runs, and that screen stays.
         guard phase != .permissionDenied else { return }
         arrive()
+    }
+
+    /// The first pass has ended before it was finished, because iOS refused the work behind
+    /// another app, and somebody is back already. Whoever comes later begins it again
+    /// themselves (`ensurePassAlive`), and Start Over has let go of the task it called off.
+    private var isStillWaitedFor: Bool {
+        isSceneActive && indexTask != nil && persisted.checkpoint.lastCompletedAt == nil
+            && (phase == .indexing || phase == .ready)
     }
 
     func setSceneActive(_ active: Bool) {

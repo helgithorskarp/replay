@@ -16,6 +16,7 @@ extension AppModel {
         waitEstimate = WaitEstimate()
         waitIsFinishing = false
         waitSaidFinishing = false
+        waitedForTheFirst = 0
         openingPhotographs = []
         waitResumedUntil = nil
         waitStories = []

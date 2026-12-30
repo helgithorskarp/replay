@@ -1,0 +1,413 @@
+#if DEBUG
+import os
+import ReplayCore
+import SwiftUI
+import XCTest
+@testable import Replay
+
+/// Somebody waits for their first feed, or for another one, and does what people do
+/// meanwhile: they look at another app and come back, or choose another year.
+@MainActor
+final class FirstWaitTests: XCTestCase {
+    private struct NotNow: Error {}
+
+    /// Whatever a test that was stopped half way has left.
+    override func setUp() async throws { try await tearDown() }
+
+    override func tearDown() async throws {
+        PhoneState.tell()
+        DeferredFetchGate.shared.pretended = nil
+        PretendPhone.removeLibraryFile()
+        WaitMemory.forget()
+        UserDefaults.standard.removeObject(forKey: AppModel.resumePostIDDefaultsKey)
+    }
+
+    // MARK: Away and back
+
+    /// How often iOS has said no to somebody who looks. The mirror answers for every
+    /// photograph its index knows, so that takes a folder (`REPLAY_LIBRARY`) with some it
+    /// has never looked at.
+    private let refusals = OSAllocatedUnfairLock(initialState: 0)
+
+    private func waitToBeRefused(more already: Int = 0) async {
+        await until(20, "a look is refused") { refusals.withLock { $0 } > already }
+    }
+
+    /// A phone that looks at photographs. While `isRefused`, iOS keeps the readers from it.
+    private func waitingPhone(
+        isRefused: OSAllocatedUnfairLock<Bool>
+    ) async throws -> PretendPhone {
+        let records = await PhotoLibraryAdapter().fetchMetadata().filter { !$0.isScreenshot }
+        let photographs = records.filter { $0.mediaType == .photo }
+        try XCTSkipIf(photographs.count < 600, "only over a folder")
+        let phone = try PretendPhone()
+        phone.inLibrary = Set(photographs.prefix(600).map(\.stableID))
+        phone.writeLibrary()
+        PhoneState.tell(["REPLAY_PACE": "30"])
+        let refusals = refusals
+        phone.vision = VisionAdapter(
+            reader: WordReader { _, _ in
+                if isRefused.withLock({ $0 }) { throw NotNow() }
+                return []
+            },
+            isInBackground: { isRefused.withLock { $0 } },
+            refusal: {
+                guard isRefused.withLock({ $0 }) else { return }
+                refusals.withLock { $0 += 1 }
+                throw NotNow()
+            }
+        )
+        await phone.open()
+        await until(30, "it looks at photographs") { self.looked(phone) > 0 }
+        return phone
+    }
+
+    private func looked(_ phone: PretendPhone) -> Int {
+        phone.model.persisted.checkpoint.scoredAssetIDs.count
+    }
+
+    /// - Returns: after how many seconds.
+    @discardableResult
+    private func until(
+        _ seconds: Double, _ what: String, line: UInt = #line, _ isTrue: () -> Bool
+    ) async -> Double {
+        let began = ContinuousClock.now
+        while !isTrue(), ContinuousClock.now - began < .seconds(seconds) {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(isTrue(), what, line: line)
+        return (ContinuousClock.now - began) / .seconds(1)
+    }
+
+    private func leave(_ phone: PretendPhone) { phone.model.setSceneActive(false) }
+    private func comeBack(to phone: PretendPhone) {
+        phone.model.setSceneActive(true)
+        phone.model.ensurePassAlive()
+    }
+
+    /// The refusal ends the pass from inside. Whoever is back before it has ended waited for
+    /// the watchdog, half a minute.
+    func testAPassThatWasRefusedGoesOnForWhoeverIsBackAlready() async throws {
+        let phone = try await waitingPhone(isRefused: .init(initialState: false))
+        let model = phone.model
+        let passes = model.passesEnteredThisProcess
+        // As the reading of words does it when iOS says no.
+        model.indexTask?.cancel()
+        await until(5, "another pass") { model.passesEnteredThisProcess > passes }
+        let before = looked(phone)
+        await until(5, "and it goes on") { looked(phone) > before || model.phase == .ready }
+        try await phone.end()
+    }
+
+    /// One that is over when somebody comes back is begun again by coming back, and one that
+    /// nobody waits for stays ended.
+    func testAPassThatWasRefusedStaysEndedUntilSomebodyIsBack() async throws {
+        let phone = try await waitingPhone(isRefused: .init(initialState: false))
+        let model = phone.model
+        leave(phone)
+        model.indexTask?.cancel()
+        await until(5, "it ends") { !model.isIndexing }
+        let passes = model.passesEnteredThisProcess
+        try await Task.sleep(for: .seconds(0.5))
+        XCTAssertEqual(model.passesEnteredThisProcess, passes)
+        comeBack(to: phone)
+        let before = looked(phone)
+        await until(5, "it goes on") { looked(phone) > before || model.phase == .ready }
+        try await phone.end()
+    }
+
+    /// The arrangement that is being made cannot be stopped, and takes seconds of a large
+    /// library. The photographs are looked at again beside it.
+    func testLookingGoesOnBesideTheArrangementThatWasBeingMade() async throws {
+        try XCTSkipIf(PretendPhone.libraryFolder == nil, "nothing here can be refused")
+        let isRefused = OSAllocatedUnfairLock(initialState: false)
+        let phone = try await waitingPhone(isRefused: isRefused)
+        let model = phone.model
+        // No arrangement is ready before this says so.
+        let isHeld = OSAllocatedUnfairLock(initialState: true)
+        model.embeddingLoad = Task {
+            while isHeld.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        await until(30, "it arranges") { model.rebuildsRunning > 0 }
+        let passes = model.passesEnteredThisProcess
+        leave(phone)
+        isRefused.withLock { $0 = true }
+        await waitToBeRefused()
+        try await Task.sleep(for: .milliseconds(300))
+        isRefused.withLock { $0 = false }
+        comeBack(to: phone)
+        let before = looked(phone)
+        await until(1.5, "it goes on") { looked(phone) > before + 1 }
+        XCTAssertGreaterThan(model.rebuildsRunning, 0, "beside it")
+        XCTAssertEqual(model.passesEnteredThisProcess, passes)
+        isHeld.withLock { $0 = false }
+        await until(60, "a feed") { phone.look(); return model.phase == .ready }
+        try await phone.end()
+    }
+
+    /// Whoever starts over has called the pass off for good.
+    func testStartingOverBeginsNothingAgain() async throws {
+        let phone = try await waitingPhone(isRefused: .init(initialState: false))
+        let model = phone.model
+        await model.startOverFromScratch()
+        let passes = model.passesEnteredThisProcess
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(model.isIndexing)
+        XCTAssertEqual(model.passesEnteredThisProcess, passes)
+        XCTAssertEqual(model.phase, .needsPermission)
+        try await phone.end()
+    }
+
+    /// Away at any moment, for any time: it goes on, no photograph is lost, and what was
+    /// waited so far is not waited for again.
+    func testWheneverSomebodyComesBackTheWaitGoesOn() async throws {
+        let isRefused = OSAllocatedUnfairLock(initialState: false)
+        let phone = try await waitingPhone(isRefused: isRefused)
+        let model = phone.model
+        for milliseconds in [0, 5, 20, 40, 60, 90, 150, 300, 600, 30, 10] where model.phase == .indexing {
+            leave(phone)
+            let already = refusals.withLock { $0 }
+            isRefused.withLock { $0 = true }
+            try await Task.sleep(for: .milliseconds(milliseconds))
+            // Every other time for as long as it takes to be refused.
+            if milliseconds >= 60, PretendPhone.libraryFolder != nil {
+                await waitToBeRefused(more: already)
+            }
+            isRefused.withLock { $0 = false }
+            comeBack(to: phone)
+            let before = looked(phone)
+            let took = await until(8, "after \(milliseconds) ms") {
+                looked(phone) > before || model.phase != .indexing
+            }
+            print("BACK after \(milliseconds) ms: goes on after \(took) s, \(looked(phone)) looked at, "
+                + "\(refusals.withLock { $0 }) refused")
+            XCTAssertLessThan(took, 4, "after \(milliseconds) ms")
+        }
+        PhoneState.tell()
+        await until(90, "a feed") { phone.look(); return model.phase == .ready }
+        let lost = model.persisted.ioFailureReasons.map { id, reason in
+            "\(reason) \(model.assetsByStableID[id]?.mediaType.rawValue ?? "gone") "
+                + "\(model.persisted.signals[id] == nil ? "unseen" : "seen")"
+        }
+        XCTAssertEqual(lost, [])
+        try await phone.end()
+    }
+
+    func testAWaitThatWasBrokenOffHasNotBeenForNothing() async throws {
+        let isRefused = OSAllocatedUnfairLock(initialState: false)
+        let phone = try await waitingPhone(isRefused: isRefused)
+        let model = phone.model
+        try await Task.sleep(for: .seconds(1.5))
+        guard model.phase == .indexing else { throw XCTSkip("too quick for this") }
+        model.indexTask?.cancel()
+        await until(5, "it has ended") { model.waitedForTheFirst > 0 }
+        XCTAssertGreaterThan(model.waitedForTheFirst, 1)
+        model.beginWait()
+        XCTAssertEqual(model.waitedForTheFirst, 0, "and another wait is another one")
+        try await phone.end()
+    }
+
+    // MARK: The line
+
+    /// The next wait can be the real one, and its line stood nearly full from the first moment.
+    func testALineOfAWaitWithoutAFeedIsForgotten() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        for end in [AppPhase.emptyLibrary, .permissionDenied] {
+            WaitMemory.forget()
+            WaitMemory.line = 0.8
+            WaitMemory.counted = 40
+            let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+            model.phase = .indexing
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(
+                rootView: OpeningView(opening: Opening()).environment(model)
+            )
+            window.isHidden = false
+            defer { window.isHidden = true; model.passWatchdogTask?.cancel() }
+            try await Task.sleep(for: .seconds(0.5))
+            XCTAssertEqual(WaitMemory.line, 0.8, "one that was broken off goes on from there")
+            model.phase = end
+            try await Task.sleep(for: .seconds(0.5))
+            XCTAssertEqual(WaitMemory.line, end == .emptyLibrary ? 0 : 0.8)
+            XCTAssertEqual(WaitMemory.counted, end == .emptyLibrary ? 0 : 40)
+        }
+    }
+
+    // MARK: Another year, another feed
+
+    private static func read(_ id: String, at date: Date, look index: Int, isRead: Bool) -> VisionSignals {
+        var signals = VisionSignals(
+            assetID: id, aestheticScore: 0.8,
+            featureVector: (0..<64).map { $0 == index ? 1 : 0 }
+        )
+        if isRead { signals.textReadLongestSide = 1_024 }
+        signals.framing = PhotoFraming()
+        signals.sceneLabels = [
+            SceneLabel("mountain", confidence: 0.9), SceneLabel("sky", confidence: 0.8),
+        ]
+        return signals
+    }
+
+    /// A photograph every forty days, the latest first.
+    private func makeModel(_ count: Int, away: Set<Int> = []) throws -> AppModel {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        model.vision = VisionAdapter(reader: WordReader { _, _ in [] }, isInBackground: { false })
+        model.musicLibrary = try MusicLibrary.load()
+        var state = PersistedReplayState()
+        for index in 0..<count {
+            let id = "own-\(index)"
+            let date = Date.now.addingTimeInterval(-(500 + 40 * Double(index)) * 86_400)
+            state.assets.append(AssetRecord(
+                stableID: id, creationDate: date, mediaType: .photo,
+                pixelWidth: 3_000, pixelHeight: 4_000, hasCameraMetadata: true
+            ))
+            state.signals[id] = Self.read(
+                id, at: date, look: index % 64, isRead: !away.contains(index)
+            )
+            state.checkpoint.scoredAssetIDs.insert(id)
+        }
+        state.checkpoint.copies = Set(away.map { "own-\($0)" })
+        state.checkpoint.lastCompletedAt = .now
+        model.replacePersistedStateForTesting(state)
+        model.shownUnmeasuredAssetIDs = []
+        addTeardownBlock { @MainActor in
+            model.passGeneration &+= 1
+            model.pendingSaveTask?.cancel()
+            model.pendingReaderSave?.cancel()
+            model.passWatchdogTask?.cancel()
+        }
+        return model
+    }
+
+    /// Slow Wi-Fi. The feed opens on what is on the phone, and the others come in behind.
+    private func remake(here: Set<Int>, isInFront: Bool = true) async throws -> (AppModel, Double) {
+        DeferredFetchGate.shared.pretended = .init(
+            hasUnmeteredNetwork: true, hasExternalPower: false, hasEnoughBattery: true
+        )
+        let model = try makeModel(16, away: Set(0..<16).subtracting(here))
+        model.picturesToRead = PicturesToRead(
+            photograph: { id, _ in
+                do { try await Task.sleep(for: .seconds(20)) } catch { return nil }
+                return VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: true) }
+            },
+            film: { _, _ in nil }, copy: { _, _ in VisionAdapter.blankPicture() }
+        )
+        model.phase = .indexing
+        model.isSceneActive = isInFront
+        let began = ContinuousClock.now
+        let isMade = await model.remakeFeed(passGen: model.passGeneration)
+        XCTAssertTrue(isMade)
+        XCTAssertNotEqual(model.phase, .indexing)
+        return (model, (ContinuousClock.now - began) / .seconds(1))
+    }
+
+    func testAFeedMadeAnewOpensOnWhatIsOnThePhone() async throws {
+        let (model, took) = try await remake(here: Set(stride(from: 1, to: 16, by: 2)))
+        XCTAssertLessThan(took, 7, "enough of the first sixteen are here")
+        XCTAssertEqual(model.posts.count, DeviceFeedDefaults.openingPosts)
+        XCTAssertFalse(model.feedIsWhole, "and the others are read behind them")
+        XCTAssertGreaterThan(model.persisted.feedState.queue.count, model.posts.count)
+    }
+
+    func testAFeedMadeAnewDoesNotWaitForAllOfICloud() async throws {
+        let (model, took) = try await remake(here: [3, 6, 9, 12])
+        XCTAssertGreaterThan(took, 7, "there is a moment for them")
+        XCTAssertLessThan(took, 14)
+        XCTAssertEqual(model.posts.count, 4)
+        // Nothing is given up: the others keep their places and are read next.
+        XCTAssertGreaterThan(model.persisted.feedState.queue.count, 8)
+        XCTAssertFalse(model.feedIsWhole)
+    }
+
+    /// Nobody waits at night, so there is time for the best posts wherever they lie.
+    func testANightWaitsForICloud() async throws {
+        let (model, took) = try await remake(here: [3, 6, 9, 12], isInFront: false)
+        XCTAssertGreaterThan(took, 18)
+        XCTAssertGreaterThanOrEqual(model.posts.count, DeviceFeedDefaults.openingPosts)
+    }
+
+    /// Everything is on the phone and read: the opening is the one there always was.
+    func testAFeedMadeAnewOfWhatIsHereKeepsItsOrder() async throws {
+        let model = try makeModel(16)
+        let isMade = await model.remakeFeed(passGen: model.passGeneration)
+        XCTAssertTrue(isMade)
+        let queue = model.persisted.feedState.queue
+        let other = try makeModel(16)
+        let output = await other.rebuiltFeed(
+            readingThrough: 8, passGen: other.passGeneration,
+            placing: { other.inVisitOrder($0, lastVisitAt: other.lastActiveAt) }
+        )
+        XCTAssertGreaterThan(queue.count, 8)
+        XCTAssertEqual(
+            queue.map(\.orderedAssetIDs), output?.state.queue.map(\.orderedAssetIDs)
+        )
+    }
+
+    /// The app was closed at the second post and is open again when the year is chosen.
+    func testAnotherYearOpensAtTheFirstPostOfItsFeed() throws {
+        let model = try makeModel(12)
+        model.persisted.checkpoint.lastCompletedAt = nil
+        var reveal = StreamingRevealState()
+        reveal.isOpen = true
+        model.persisted.feedState.streamingReveal = reveal
+        model.persisted.feedState.rulesEpoch = PipelineRules.epoch
+        model.persisted.feedState.queue = (0..<6).map { index in
+            PostSpec(
+                id: "post-\(index)", archetype: .heroShot, orderedAssetIDs: ["own-\(index)"],
+                cropRects: [:], headline: "", subhead: "", trackID: "track", seed: 1,
+                provenance: PostProvenance(
+                    lens: .hero, clusterID: "\(index)", candidateID: "\(index)"
+                ),
+                cohesionScore: 1
+            )
+        }
+        model.phase = .ready
+        model.launchResumePostID = "post-1"
+        model.launchLastActiveAt = .now
+        UserDefaults.standard.set("post-1", forKey: AppModel.resumePostIDDefaultsKey)
+        let ids = ["post-0", "post-1", "post-2"]
+        XCTAssertEqual(model.launchOpening(in: ids).postID, "post-1")
+        let year = try XCTUnwrap(model.yearsToBeginWith.first)
+        model.begin(with: year)
+        model.passLaunchInFlight = nil
+        model.indexTask?.cancel()
+        XCTAssertNil(model.launchOpening(in: ids).postID)
+        XCTAssertNil(UserDefaults.standard.string(forKey: AppModel.resumePostIDDefaultsKey))
+    }
+
+    /// Nine hundred photographs before the year are looked at, and twenty since then. The
+    /// line stood at its end with the first one, and the choice was made out of twenty.
+    func testPhotographsBeforeTheYearAreNoWorkDone() async throws {
+        let model = try makeModel(40)
+        for index in 40..<940 {
+            let id = "old-\(index)"
+            model.persisted.assets.append(AssetRecord(
+                stableID: id, creationDate: Date(timeIntervalSince1970: 1_000_000_000),
+                mediaType: .photo, pixelWidth: 3_000, pixelHeight: 4_000
+            ))
+            model.persisted.signals[id] = VisionSignals(
+                assetID: id, aestheticScore: 0.5, featureVector: [1]
+            )
+            model.persisted.checkpoint.scoredAssetIDs.insert(id)
+        }
+        // Twenty more are still to be looked at.
+        for index in 0..<20 {
+            model.persisted.signals["own-\(index)"] = nil
+            model.persisted.checkpoint.scoredAssetIDs.remove("own-\(index)")
+        }
+        model.persisted.checkpoint.lastCompletedAt = nil
+        model.persisted.feedState.excludedDateRanges = [
+            AppModel.everything(before: Date(timeIntervalSince1970: 1_100_000_000)),
+        ]
+        model.rebuildAssetIndex()
+        model.phase = .indexing
+        PhoneState.tell(["REPLAY_PACE": "8"])
+        let making = Task { await model.makeFirstChapter(passGen: model.passGeneration) }
+        await until(10, "the line moves") { model.indexingProgress != nil }
+        XCTAssertLessThan(model.indexingProgress ?? 1, 0.9)
+        XCTAssertLessThanOrEqual(model.offeredAndLookedAt, 40)
+        making.cancel()
+        _ = await making.value
+    }
+}
+#endif

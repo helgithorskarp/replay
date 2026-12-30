@@ -51,7 +51,11 @@ extension AppModel {
         cancelShare()
         playback.suspendVideoPlayback()
         playback.transitionMusic(to: nil)
-        if persisted.checkpoint.lastCompletedAt == nil { forgetRetiredDraft() }
+        if persisted.checkpoint.lastCompletedAt == nil {
+            forgetRetiredDraft()
+            // The page of the old feed that this launch was to open on can be in the new one.
+            openVisit()
+        }
         phase = .indexing
         saveReaderSoon()
         guard isIndexing else { return launchIndex(reason: .exclusionsChanged) }

@@ -38,6 +38,8 @@ final class PretendPhone {
     var takenToday: Set<String> = []
     /// No photograph has writing on it. Reading takes a simulator a second for each.
     var readsNothing = false
+    /// Who looks at the photographs, where it is not the app's own.
+    var vision: VisionAdapter?
     /// `fails`, `slow`, or nil when iCloud answers at once.
     var iCloud: String?
 
@@ -112,6 +114,7 @@ final class PretendPhone {
         let model = AppModel(photoLibrary: PhotoLibraryAdapter())
         model.persistence = AppPersistence(root: folder)
         if readsNothing { model.vision = VisionAdapter(reader: WordReader { _, _ in [] }) }
+        if let vision { model.vision = vision }
         // A burst of changes is heard after a moment, and not after half a minute.
         model.libraryChangeCoalescer = LibraryChangeCoalescer(quietWindow: 0.15, maxDefer: 0.6)
         self.model = model

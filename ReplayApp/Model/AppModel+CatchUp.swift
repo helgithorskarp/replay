@@ -484,12 +484,30 @@ extension AppModel {
         rememberWhatWasLeftOut()
         // Its first posts are read before it opens, the others behind it. Of a large library
         // one arrangement takes long enough, and there would be up to five.
+        var opening: ArraySlice<PostSpec> = []
+        var readingSince: ContinuousClock.Instant?
         guard let output = await rebuiltFeed(
             readingThrough: DeviceFeedDefaults.openingPosts, passGen: passGen,
             placing: {
                 // Posts that were read go to the end, which brings a hard day forward.
-                HardDays(assets: self.assetsByStableID, signals: self.persisted.signals)
-                    .later(self.inVisitOrder($0, lastVisitAt: lastVisitAt))
+                let placed = OpeningOnThePhone.placing(
+                    self.inVisitOrder($0, lastVisitAt: lastVisitAt),
+                    isHere: { !self.isSceneActive || self.isOnThePhone($0) },
+                    hardDays: HardDays(
+                        assets: self.assetsByStableID, signals: self.persisted.signals
+                    )
+                )
+                opening = placed.prefix(DeviceFeedDefaults.openingPosts)
+                readingSince = readingSince ?? .now
+                return placed
+            },
+            // As on the very first open, nobody waits longer than that for what is in iCloud.
+            // A night has the time.
+            isEnough: {
+                self.isSceneActive
+                    && readingSince.map { .now - $0 > Self.patienceWithICloud } == true
+                    && self.depthInHand(of: opening)
+                        >= min(OpeningDoor.postsToBeginWith, opening.count)
             },
             patience: 2
         ) else { return false }

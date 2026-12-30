@@ -172,17 +172,6 @@ final class PassTests: XCTestCase {
         XCTAssertTrue(model.needsWords("clip"), "it is asked again")
     }
 
-    /// Somebody may be back before the pass has ended, and then nothing else begins it again.
-    func testAPassThatStoppedGoesOnWhenTheAppIsInFront() async {
-        for isInFront in [true, false] {
-            let model = makeModel([], posts: [])
-            model.persisted.checkpoint.lastCompletedAt = nil
-            model.isSceneActive = isInFront
-            await model.leave(.atBoundary, passGen: model.passGeneration)
-            XCTAssertEqual(model.pendingIndexReason, isInFront ? .initial : nil)
-        }
-    }
-
     // MARK: Nobody reads
 
     /// Neither reader has answered for longer than anybody waits. That is no verdict on the

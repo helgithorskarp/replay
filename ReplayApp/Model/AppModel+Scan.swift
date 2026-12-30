@@ -428,11 +428,7 @@ extension AppModel {
         // A pass that was replaced must not write over its replacement.
         guard passGen == passGeneration else { return }
         await savePersisted()
-        // The same work, from the same place, at a lower priority. Or what was refused
-        // behind another app, when somebody is back already: whoever comes later begins it
-        // again themselves (`ensurePassAlive`).
-        if stop == .demoteAfterReveal || isSceneActive && !Task.isCancelled {
-            retainPendingIndexReason(.initial)
-        }
+        // The same work, from the same place, at a lower priority.
+        if stop == .demoteAfterReveal { retainPendingIndexReason(.initial) }
     }
 }
