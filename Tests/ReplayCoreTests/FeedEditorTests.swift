@@ -35,6 +35,23 @@ struct FeedEditorTests {
         )
     }
 
+    @Test("The first ten posts leave lone pictures for later, unless they are much better")
+    func storiesComeFirst() {
+        /// Every third is a lone picture.
+        func lonePictures(of appeal: Double) -> [Int] {
+            let cards = (0..<40).map {
+                $0 % 3 == 0
+                    ? card(appeal, day: "\($0)", solo: true, look: $0)
+                    : card(0.6 - Double($0) / 1_000, day: "\($0)", look: $0)
+            }
+            return order(cards, slots: 20).enumerated()
+                .filter { $0.element % 3 == 0 }.map(\.offset)
+        }
+        let few = lonePictures(of: 0.66)
+        #expect(few.allSatisfy { $0 >= 10 } && few.count >= 3)
+        #expect(lonePictures(of: 0.9).filter { $0 < 10 }.count >= 3)
+    }
+
     @Test("The first post is one occasion with somebody in it, told in a few swipes")
     func theFirstPost() {
         let cards = [
@@ -46,9 +63,11 @@ struct FeedEditorTests {
             card(0.60, day: "f", look: 5),
         ]
         #expect(order(cards, slots: 3).first == 5)
-        // Later in the feed none of that is a rule, only the first page is: a
-        // lone picture may follow, and so may a view with nobody in it.
-        #expect(order(cards, after: [card(0.5, day: "z", look: 9)], slots: 2) == [0, 1])
+        // On the second page a view with nobody in it may follow, and further down a lone
+        // picture too.
+        #expect(order(cards, after: [card(0.5, day: "z", look: 9)], slots: 1) == [1])
+        let ten = (0..<10).map { card(0.5, day: "z\($0)", look: $0 + 9) }
+        #expect(order(cards, after: ten, slots: 2) == [0, 1])
     }
 
     @Test("A library with nobody in it still opens, on its strongest post")
@@ -401,14 +420,22 @@ struct FeedEditorTests {
     @Test("The best picture of a much photographed place is met early all the same")
     func aGreatPortraitFromHome() {
         // Nine posts from one place, the best of them handed over last.
-        let home = (0..<9).map {
-            card($0 == 8 ? 0.86 : 0.72, day: "h\($0)", solo: $0 == 8, place: "Harbour", look: $0)
+        func met(alone: Bool) -> [Int] {
+            let home = (0..<9).map {
+                card(
+                    $0 == 8 ? 0.86 : 0.72, day: "h\($0)", solo: alone && $0 == 8,
+                    place: "Harbour", look: $0
+                )
+            }
+            let others = (0..<27).map {
+                card(0.78 - Double($0) / 200, day: "o\($0)", look: $0 + 9)
+            }
+            return order(others + home, slots: 36)
         }
-        let others = (0..<27).map {
-            card(0.78 - Double($0) / 200, day: "o\($0)", look: $0 + 9)
-        }
-        let met = order(others + home, slots: 36)
-        #expect((met.firstIndex(of: 35) ?? 99) < 6, "\(met)")
+        #expect((met(alone: false).firstIndex(of: 35) ?? 99) < 6)
+        // A lone one waits for the stories that the feed begins with, and not much longer.
+        let met = met(alone: true)
+        #expect((met.firstIndex(of: 35) ?? 99) < 15, "\(met)")
         // The plain ones of the place still keep apart.
         let at = met.indices.filter { met[$0] >= 27 && $0 < 24 }
         #expect(zip(at, at.dropFirst()).allSatisfy { $1 - $0 > 1 }, "\(at)")
@@ -1629,7 +1656,9 @@ struct FeedEditorTests {
 
     @Test("A strong lone picture may follow another one, an equal one waits for a story")
     func lonePicturesInARow() {
-        let before = [card(0.9, day: "z", solo: true, look: 9)]
+        let before = (0..<10).map {
+            card(0.9, day: "z\($0)", solo: $0 % 2 == 1, look: $0 + 9)
+        }
         let story = card(0.70, day: "a", look: 0)
         #expect(order(
             [story, card(0.86, day: "b", solo: true, look: 1)], after: before, slots: 1

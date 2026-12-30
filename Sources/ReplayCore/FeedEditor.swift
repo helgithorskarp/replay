@@ -1382,6 +1382,11 @@ extension FeedRanker {
     /// pictures are what a reader judges the feed by.
     static let postsOpeningLarge = 3
 
+    /// How many posts at the top are where a stranger makes up their mind. A lone picture
+    /// gives up `lonePictureWaits` of its appeal there.
+    static let postsOfStories = 10
+    static let lonePictureWaits = 0.15
+
     /// Which cards come first, in order. Everything it weighs is on the cards,
     /// so the rule can be read, and tested, without a library.
     ///
@@ -1593,8 +1598,13 @@ extension FeedRanker {
             if !card.place.isEmpty { value += 0.03 }
             // A wide picture alone leaves most of the page empty.
             if place < postsOpeningLarge { value -= 0.3 * max(0, 0.6 - card.fill) }
-            // Lone pictures and stories, and the pet, all through the feed.
-            value += (card.solo ? 0.2 : -0.2) * lone
+            // Lone pictures and stories, and the pet, all through the feed. But one more lone
+            // picture tells a stranger less than a post of several does.
+            if place < postsOfStories, !RuleSwitches.isDisabled("feed.opensWithStories") {
+                if card.solo { value -= lonePictureWaits }
+            } else {
+                value += (card.solo ? 0.2 : -0.2) * lone
+            }
             for pet in pets where card.subjects.contains(pet.key) { value += 0.6 * pet.owed }
             return value
         }

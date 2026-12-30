@@ -80,9 +80,9 @@ public enum RuleSwitches {
         "days.endInTheNight",
         // dedupe (2)
         "dedupe.fileCopies", "dedupe.videoCopies",
-        // feed (2): where the feed ends, and the order of a new visit, which moves no
-        // post in or out, so no score depends on it.
-        "feed.endsWhileGood", "feed.visitOrder",
+        // feed (3): what the feed begins with, where it ends, and the order of a new visit,
+        // which moves no post in or out, so no score depends on it.
+        "feed.endsWhileGood", "feed.opensWithStories", "feed.visitOrder",
         // full (17): what the last pass adds behind everything else.
         "full.bestTake", "full.dayOut", "full.takesNeedNoSeat", "full.wildIsNoPet",
         "full.anotherMoment", "full.dayGoesOn", "full.nightGoesOn", "full.sentPicturesJoin",
