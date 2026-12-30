@@ -72,7 +72,7 @@ struct JourneyTests {
     private func feed(
         _ posts: [[Picture]], library: [Picture] = atHome, ahead: Int = 10,
         place: String? = nil, arrived: Set<String> = [], loved: [PostSpec] = [],
-        withJourneys: Bool = true, namer: Bool = false
+        elsewhere: Set<String> = [], withJourneys: Bool = true, namer: Bool = false
     ) throws -> [PostSpec] {
         let others = (0..<ahead).map { [Picture(id: "other\($0)", day: -500 - 9 * Double($0), spot: Self.home)] }
         var assets: [AssetRecord] = [], signals: [String: VisionSignals] = [:]
@@ -116,6 +116,9 @@ struct JourneyTests {
                     ]),
                     assets: assets, signals: signals, placeIdentity: places, deviceTimeZone: .gmt
                 ) : nil,
+                eventOfAsset: Dictionary(uniqueKeysWithValues: all.map {
+                    ($0.id, "event \($0.id)" + (elsewhere.contains($0.id) ? SessionClusterer.otherPhoneMark : ""))
+                }),
                 worthByID: Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0.worth) }),
                 prints: [], offered: Set(byID.keys), arrived: arrived
             ),
@@ -167,6 +170,37 @@ struct JourneyTests {
         #expect(pictures(try feed(away([40, 41, 45, 46]))) == [["a40"], ["a41"], ["a45"], ["a46"]])
         // No post is longer than a heading of days.
         #expect(try feed(away([40, 42, 44, 46, 48, 50])).map(\.orderedAssetIDs.count) == [4, 1, 1])
+    }
+
+    /// Two days out with a night at home between them are no journey from one town to the other.
+    @Test func aNightAtHomeEndsAJourney() throws {
+        let days = [
+            [Picture(id: "a", day: 40), Picture(id: "b", day: 40.1)],
+            [Picture(id: "c", day: 41, spot: Self.island)],
+        ]
+        func count(_ home: [Double], arrived: Set<String> = []) throws -> Int {
+            try feed(days, library: Self.atHome + home.map {
+                Picture(id: "at home \($0)", day: $0, spot: Self.home)
+            }, arrived: arrived).count
+        }
+        #expect(try count([]) == 1)
+        #expect(try count([40.4]) == 2)
+        #expect(try count([40.6]) == 2)
+        // They set out from there, and in the end they came back to it.
+        #expect(try count([39.7, 41.3]) == 1)
+        // Somebody else was at home, and sent it.
+        #expect(try count([40.4], arrived: ["at home 40.4"]) == 1)
+    }
+
+    /// Two people share a library, and for three days one of them is in another town.
+    @Test func twoPhonesInTwoTownsAreNoJourney() throws {
+        let days = away([40, 41.2, 42]) + [[Picture(id: "b41", day: 41, spot: Self.island)]]
+        #expect(try feed(days).count == 1)
+        #expect(Set(pictures(try feed(days, elsewhere: ["b41"])).map(Set.init))
+            == [["a40", "a41", "a42"], ["b41"]])
+        // The other one is at home. That ends no journey.
+        let home = Self.atHome + [Picture(id: "at home", day: 41, spot: Self.home)]
+        #expect(try feed(away([40, 41.2, 42]), library: home, elsewhere: ["at home"]).count == 1)
     }
 
     /// A week in one town is one stay, whatever of it other posts tell. Four days that nobody

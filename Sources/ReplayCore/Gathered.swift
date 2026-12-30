@@ -369,8 +369,10 @@ extension FeedRanker {
 
         private let identity: PlaceIdentity
         private let configuration: TuningConfiguration
-        /// The days with a place, and whether it was one away from home.
+        /// The days with a place, and whether one was away from home.
         private var awayOnDay: [Int: Bool] = [:]
+        /// The days with a place where they are at home. Whoever leaves or comes back has both.
+        private var homeOnDay: Set<Int> = []
 
         /// Nil where nobody knows where home is: then nobody knows either what is away from it.
         init?(_ identity: PlaceIdentity, configuration: TuningConfiguration) {
@@ -379,7 +381,11 @@ extension FeedRanker {
             self.configuration = configuration
             for place in identity.places {
                 let days = daysAway(around: place.centre)
-                for day in place.dayIndices { awayOnDay[day] = isStrange(days, on: day) }
+                for day in place.dayIndices {
+                    let isAway = isStrange(days, on: day)
+                    awayOnDay[day] = isAway || awayOnDay[day] == true
+                    if !isAway { homeOnDay.insert(day) }
+                }
             }
         }
 
@@ -402,7 +408,9 @@ extension FeedRanker {
         private func isAway(_ asset: AssetRecord, on day: Int) -> Bool {
             if let spot = asset.coordinate { return isStrange(daysAway(around: spot), on: day) }
             let nearest = [-1, 1].compactMap { side in
-                (0...Self.beside).lazy.compactMap { awayOnDay[day + side * $0] }.first
+                (0...Self.beside).lazy.map { day + side * $0 }.compactMap { day in
+                    awayOnDay[day].map { $0 && !homeOnDay.contains(day) }
+                }.first
             }
             return nearest.contains(true) && !nearest.contains(false)
         }
@@ -438,6 +446,23 @@ extension FeedRanker {
             _ small: [(post: Lone, ids: [String])], assetsByID: [String: AssetRecord],
             context: RankingContext, day: (String) -> Int?
         ) -> [[Lone]] {
+            // On these days two phones were in two towns, and nobody can say who went where.
+            let apart = Set(context.eventOfAsset
+                .filter { $0.value.contains(SessionClusterer.otherPhoneMark) }
+                .compactMap { day($0.key) })
+            lazy var byTheClock = assetsByID.values
+                .filter { $0.coordinate != nil && !context.arrived.contains($0.stableID) }
+                .sorted { ($0.creationDate, $0.stableID) < ($1.creationDate, $1.stableID) }
+            /// Whether they were at home between the two, as by night between two days out.
+            func wereHome(between some: [String], and others: [String]) -> Bool {
+                guard let end = some.compactMap({ assetsByID[$0]?.creationDate }).max(),
+                      let start = others.compactMap({ assetsByID[$0]?.creationDate }).min(), end < start
+                else { return false }
+                let next = byTheClock.partitioningIndex { $0.creationDate > end }
+                return byTheClock[next...].prefix { $0.creationDate < start }.contains { asset in
+                    day(asset.stableID).map { !apart.contains($0) && !isAway(asset, on: $0) } ?? false
+                }
+            }
             var groups: [(parts: [(post: Lone, ids: [String])], first: Int, last: Int)] = []
             let away = small.compactMap { post, ids -> (post: Lone, ids: [String], first: Int, last: Int)? in
                 let days = ids.compactMap(day)
@@ -452,15 +477,15 @@ extension FeedRanker {
                 let part = (post: one.post, ids: one.ids)
                 // A post that stands for itself does not end the journey it lies in.
                 guard let at = groups.lastIndex(where: { group in
-                    let ids = group.parts.flatMap(\.ids)
-                    return max(one.last, group.last) - group.first < TimePlaceCaption.dayRangeLongest
+                    let ids = group.parts.flatMap(\.ids), last = max(one.last, group.last)
+                    let inOneTown = areInOneTown(ids + one.ids, assetsByID)
+                    return last - group.first < TimePlaceCaption.dayRangeLongest
                         && ids.count + one.ids.count <= Self.most
-                        && goesOn(
-                            group.last, one.first,
-                            inOneTown: areInOneTown(ids + one.ids, assetsByID)
-                        )
+                        && goesOn(group.last, one.first, inOneTown: inOneTown)
+                        && (inOneTown || !(group.first...last).contains(where: apart.contains))
                         && !group.parts.contains { areTwo($0, part) }
                         && one.ids.allSatisfy { isNew($0, beside: ids, context: context) }
+                        && !wereHome(between: ids, and: one.ids)
                 }) else {
                     groups.append(([part], one.first, one.last))
                     continue
