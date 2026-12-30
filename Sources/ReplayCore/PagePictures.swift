@@ -10,6 +10,14 @@ public struct PagePicture: Hashable, Sendable {
     public let height: Double
     /// A fraction of the picture, origin top left. `.full` when it is whole.
     public let crop: NormalizedRect
+    /// A panorama stands this high where it may glide, and comes to rest in this window.
+    public struct Tall: Hashable, Sendable { public let y, height: Double, crop: NormalizedRect }
+    public var tall: Tall?
+    public var standingTall: PagePicture {
+        tall.map {
+            PagePicture(assetID: assetID, x: x, y: $0.y, width: width, height: $0.height, crop: $0.crop)
+        } ?? self
+    }
 
     public init(
         assetID: String, x: Double, y: Double, width: Double, height: Double,
@@ -31,7 +39,13 @@ public struct PagePicture: Hashable, Sendable {
     /// but never more of them than the page itself has. Most of a cropped
     /// picture lies outside its box, and what it gives up by this is finer than
     /// the eye can see from where a phone is held.
+    /// One that glides is seen from end to end: twelve million pixels at most.
     public func fetchedSize(on page: PageSize) -> (width: Double, height: Double) {
+        if tall != nil {
+            let whole = standingTall, area = whole.drawnWidth * whole.drawnHeight
+            let scale = min(1, (12e6 / 9 / area).squareRoot())
+            return (whole.drawnWidth * scale, whole.drawnHeight * scale)
+        }
         let share = page.width * page.height / max(1e-6, drawnWidth * drawnHeight)
         let scale = min(1, share.squareRoot())
         return (drawnWidth * scale, drawnHeight * scale)
@@ -54,13 +68,21 @@ public extension PlannedPage {
     /// have an opinion of its own.
     func pictures(on page: PageSize) -> [PagePicture] {
         assetIDs.indices.map { index in
-            let rect = composition.rects[index]
-            return PagePicture(
+            let rect = composition.strip?.rect ?? composition.rects[index]
+            var picture = PagePicture(
                 assetID: assetIDs[index],
                 x: rect.x * page.width, y: rect.y * page.height,
                 width: rect.width * page.width, height: rect.height * page.height,
-                crop: composition.crops[index]
+                crop: composition.strip?.crop ?? composition.crops[index]
             )
+            if composition.strip != nil {
+                let high = composition.rects[index]
+                picture.tall = .init(
+                    y: high.y * page.height, height: high.height * page.height,
+                    crop: composition.crops[index]
+                )
+            }
+            return picture
         }
     }
 

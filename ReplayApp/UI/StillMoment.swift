@@ -78,9 +78,10 @@ final class StillMomentView: LiveMomentView {
         picture.transform = .identity
         let move = CAKeyframeAnimation(keyPath: "transform")
         move.values = motion.stands.map { CATransform3DMakeAffineTransform(place($0)) }
+        move.keyTimes = motion.times.map { $0 as NSNumber }
         // Begins softly, and nobody sees when it is over.
-        move.timingFunctions = motion.stands.dropFirst().map { _ in
-            CAMediaTimingFunction(controlPoints: 0.35, 0, 0.2, 1)
+        move.timingFunctions = motion.times.dropFirst().map { _ in
+            CAMediaTimingFunction(controlPoints: 0.35, 0, motion.times.count > 2 ? 0.45 : 0.2, 1)
         }
         move.duration = motion.seconds
         picture.layer.add(move, forKey: "settle")

@@ -125,19 +125,27 @@ final class StillMomentTests: XCTestCase {
         return try XCTUnwrap(part("parent", of: delegate) as? FeedPagerView).look
     }
 
-    /// Whether the middle of the glass is red: the picture with more pixels.
-    private var showsMorePixels: Bool {
+    /// What is on the glass there: red, green and blue.
+    private func colour(at point: CGPoint) -> [UInt8] {
         var bytes = [UInt8](repeating: 0, count: 4)
         let context = CGContext(
             data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         )!
-        context.translateBy(x: -window.bounds.midX + 20, y: -window.bounds.midY)
+        context.translateBy(x: 0, y: 1)
+        context.scaleBy(x: 1, y: -1)
+        context.translateBy(x: -point.x, y: -point.y)
         UIGraphicsPushContext(context)
         window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         UIGraphicsPopContext()
-        return bytes[0] > 100 && bytes[1] < 80 && bytes[2] < 80
+        return Array(bytes[0..<3])
+    }
+
+    /// The picture with more pixels is red.
+    private var showsMorePixels: Bool {
+        let colour = colour(at: CGPoint(x: window.bounds.midX - 20, y: window.bounds.midY))
+        return colour[0] > 100 && colour[1] < 80 && colour[2] < 80
     }
 
     /// The recogniser of the feed itself, told what a finger or two do.
@@ -350,6 +358,80 @@ final class StillMomentTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(900))
             XCTAssertEqual(stills.count, 0, "\(words) \(photograph.kind) \(starts)")
         }
+    }
+
+    // MARK: A panorama
+
+    private static let coast: Photograph = {
+        var framing = measured
+        // Everybody looks to the right.
+        (framing.attentionColumns, framing.objectColumns) = ([0, 0, 0, 9, 0], [0, 0, 0, 9, 0])
+        return Photograph(id: "coast", pixels: CGSize(width: 12_000, height: 3_000), framing: framing)
+    }()
+
+    /// As wide as the page and as high as a tall picture, from one end to the other, and the
+    /// whole strip under a finger. Whoever comes back finds it where it came to rest.
+    func testAPanoramaGlidesFromEndToEnd() async throws {
+        try await open([Self.coast, Photograph(id: "last")])
+        let page = window.bounds.size
+        let isThere = try await until { self.still("coast")?.picture.image != nil }
+        XCTAssertTrue(isThere)
+        let view = try XCTUnwrap(still("coast"))
+        XCTAssertEqual(view.bounds.height, 0.55 * page.height, accuracy: 1)
+        XCTAssertEqual(view.bounds.width, 4 * view.bounds.height, accuracy: 2)
+        /// The left edge of the picture on the glass, wherever it is just now.
+        func edge() -> CGFloat {
+            let layer = view.picture.layer.presentation() ?? view.picture.layer
+            return view.convert(layer.frame, to: nil).minX
+        }
+        XCTAssertEqual(edge(), 0, accuracy: 1, "from the end that is farther away")
+        var farthest = CGFloat(0), last = edge()
+        let begins = try await until(3) { self.isMoving(view) }
+        XCTAssertTrue(begins)
+        while isMoving(view) {
+            let now = edge()
+            XCTAssertLessThanOrEqual(now, 0.5, "the page is never bare")
+            XCTAssertGreaterThanOrEqual(now + view.bounds.width, page.width - 0.5)
+            XCTAssertLessThan(abs(now - last), 120)
+            farthest = min(farthest, now)
+            last = now
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertEqual(farthest, page.width - view.bounds.width, accuracy: 8, "to the other")
+        XCTAssertTrue(view.picture.transform.isIdentity)
+        let seen = -edge() / view.bounds.width
+        XCTAssertTrue(seen < 0.7 && seen + page.width / view.bounds.width > 0.7, "at rest where people look")
+
+        try hold(true)
+        let opens = try await until(2) { abs(view.bounds.width - page.width) < 1 }
+        XCTAssertTrue(opens, "a hold shows all of it")
+        try hold(false)
+        try turn(to: 1)
+        try await Task.sleep(for: .milliseconds(300))
+        try turn(to: 0)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertFalse(isMoving(still("coast")))
+    }
+
+    func testAPanoramaIsTheStripWhereNothingMoves() async throws {
+        try await open([Self.coast, Photograph(id: "last")], startsByItself: false)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(stills.count, 0)
+        // Bare ground above and below it, where the high one would stand.
+        XCTAssertFalse(isBare(at: window.bounds.midY))
+        XCTAssertTrue(isBare(at: 0.3 * window.bounds.height))
+
+        PhoneState.tell(["REPLAY_LOW_POWER": "1"])
+        try await open([Self.coast, Photograph(id: "last")])
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(stills.count, 0)
+        XCTAssertTrue(isBare(at: 0.3 * window.bounds.height))
+    }
+
+    /// Neither the green half of a photograph nor the blue one.
+    private func isBare(at y: CGFloat) -> Bool {
+        let colour = colour(at: CGPoint(x: window.bounds.midX - 30, y: y))
+        return max(colour[1], colour[2]) < 90
     }
 }
 #endif

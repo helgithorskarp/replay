@@ -45,6 +45,7 @@ struct PagePictureView: View {
     @Environment(FeedLook.self) private var look: FeedLook?
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     let picture: PagePicture
     /// The size of the page it stands on.
     let page: CGSize
@@ -59,6 +60,8 @@ struct PagePictureView: View {
     @State private var closer: UIImage?
     /// How it comes to rest, if it does so in front of the reader.
     @State private var motion: StillMotion?
+    /// It is a panorama that stands high here, and not the strip.
+    @State private var isTall = false
     @State private var loadedAssetID: String?
     /// The pixels came from another picture of the same moment, because this
     /// one's could not be produced.
@@ -72,6 +75,7 @@ struct PagePictureView: View {
         // used again arrives still holding them.
         let image = loadedAssetID == picture.assetID ? image : nil
         let isWhole = opens && look?.isHolding == true
+        let picture = drawn
         let place = PicturePlace(
             picture: picture, page: page, pixels: image?.size, isSibling: isSibling,
             isWhole: isWhole, scale: displayScale
@@ -117,10 +121,15 @@ struct PagePictureView: View {
         .animation(reduceMotion ? nil : ReplayStyle.open, value: isWhole)
         .onAppear(perform: request)
         .onChange(of: wanted) { request() }
-        .onChange(of: picture, initial: true) { motion = wayToRest }
-        .task(id: look?.closeness) { await lookCloser(look?.closeness ?? 1) }
+        .onChange(of: picture, initial: true) { decide() }
+        // The fingers may be there before the photograph is.
+        .task(id: image == nil ? 0 : look?.closeness ?? 1) {
+            await lookCloser(look?.closeness ?? 1)
+        }
         .onDisappear {
             closer = nil
+            // Nobody holds the pixels of two panoramas.
+            if isTall { (self.image, loadedAssetID) = (nil, nil) }
             // Keep the pixels, so that swiping back to a page finds them. The
             // request is cancelled and the generation rolled so that a late
             // callback cannot land. `DisplayImageCache` bounds everything
@@ -155,14 +164,18 @@ struct PagePictureView: View {
         model.assetRecord(for: picture.assetID)?.mediaType == .livePhoto
     }
 
-    /// Nil on every page where it stands still, and once the reader has seen it come to rest.
-    private var wayToRest: StillMotion? {
+    private var drawn: PagePicture { isTall ? picture.standingTall : picture }
+
+    /// Whether it moves here, or stands still as on every other page. Whoever has seen it
+    /// come to rest finds it so, and nothing changes in front of the reader.
+    private func decide() {
         let stage = model.photoLibrary.liveStage
-        guard opens, look != nil, !isLive, stage.stillsMove,
-              !stage.settled.contains(picture.assetID),
-              stage.front?.assetID != picture.assetID,
-              let record = model.assetRecord(for: picture.assetID) else { return nil }
-        return .settling(
+        guard stage.front?.assetID != picture.assetID else { return motion = nil }
+        let mayMove = opens && look != nil && !isLive && stage.stillsMove
+        isTall = mayMove && picture.tall != nil && !typeSize.isAccessibilitySize
+        guard mayMove, !stage.settled.contains(picture.assetID),
+              let record = model.assetRecord(for: picture.assetID) else { return motion = nil }
+        motion = isTall ? .gliding(picture) : .settling(
             TemplateFrame(record: record, signals: model.persisted.signals[picture.assetID]),
             in: picture.crop
         )
@@ -190,7 +203,7 @@ struct PagePictureView: View {
         guard let image, !isSibling, let record = model.assetRecord(for: picture.assetID),
               record.mediaType != .video, model.picturesInFront.contains(picture.assetID)
         else { return }
-        let pixels = picture.pixels(
+        let pixels = drawn.pixels(
             at: zoom, scale: displayScale, of: (record.pixelWidth, record.pixelHeight),
             most: opens ? 24e6 : 8e6
         )

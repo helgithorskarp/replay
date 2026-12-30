@@ -5,23 +5,24 @@ import Testing
 /// A photograph alone on its page starts a little larger and comes to rest.
 @Suite("A photograph settles")
 struct StillMotionTests {
-    private static func columns(at place: Double) -> [UInt8] {
+    fileprivate static func columns(at place: Double) -> [UInt8] {
         (0..<PhotoFraming.bins).map {
             UInt8(255 * exp(-pow(((Double($0) + 0.5) / 32 - place) * 6, 2)))
         }
     }
 
-    private static func frame(
+    fileprivate static func frame(
         _ aspect: Double, faces: [NormalizedRect] = [], people: [NormalizedRect] = [],
         animals: [NormalizedRect] = [], words: [NormalizedRect] = [],
-        looked: (x: Double, y: Double) = (0.5, 0.5), isVideo: Bool = false
+        looked: (x: Double, y: Double) = (0.5, 0.5), isVideo: Bool = false,
+        pixelWidth: Int = 4_032
     ) -> TemplateFrame {
         TemplateFrame(
             aspect: aspect, framing: PhotoFraming(
                 faces: faces, people: people, animals: animals, inFront: [], words: words,
                 attentionColumns: columns(at: looked.x), attentionRows: columns(at: looked.y),
                 objectColumns: columns(at: looked.x), objectRows: columns(at: looked.y)
-            ), isVideo: isVideo, pixelWidth: 4_032
+            ), isVideo: isVideo, pixelWidth: pixelWidth
         )
     }
 
@@ -103,5 +104,104 @@ struct StillMotionTests {
         #expect(StillMotion.settling(Self.frame(1.5, words: [sign]), in: .full) == nil)
         #expect(StillMotion.settling(Self.frame(1.5, isVideo: true), in: .full) == nil)
         #expect(StillMotion.settling(TemplateFrame(aspect: 1.5), in: .full) == nil)
+    }
+}
+
+/// A panorama alone on its page stands as high as a tall picture and glides through it.
+@Suite("A panorama glides")
+struct GlidingPanoramaTests {
+    private static func alone(_ frame: TemplateFrame, on page: PageSize = .reference) throws -> PagePicture {
+        let composition = try #require(PageComposer.compose([frame], shape: .full, on: page))
+        return PlannedPage(shape: .full, assetIDs: ["a"], composition: composition).pictures(on: page)[0]
+    }
+    private static func panorama(
+        _ aspect: Double = 4, at place: Double = 0.7, people: [NormalizedRect] = [], width: Int = 12_000
+    ) -> TemplateFrame {
+        StillMotionTests.frame(aspect, people: people, looked: (place, 0.5), pixelWidth: width)
+    }
+
+    @Test("It is as wide as the page and half as high or a little more, undistorted", arguments: phones)
+    func stands(phone: PageSize) throws {
+        for aspect in [2.2, 2.4, 4, 8] {
+            let picture = try Self.alone(Self.panorama(aspect), on: phone)
+            // One that may be cut so far without a loss was as high before.
+            guard picture.tall != nil else {
+                #expect(picture.height / phone.height > 0.4)
+                continue
+            }
+            let tall = picture.standingTall
+            #expect(tall.x == 0 && abs(tall.width - phone.width) < 1e-6)
+            #expect((0.44...0.61).contains(tall.height / phone.height))
+            #expect(abs(tall.drawnWidth / tall.drawnHeight - aspect) < 1e-6)
+            #expect(tall.crop.x >= 0 && tall.crop.x + tall.crop.width <= 1 + 1e-9)
+            // Clear of the words, and in the middle like any picture that high.
+            #expect(tall.y + tall.height < phone.captionTop && tall.y > 0)
+        }
+    }
+
+    /// The strip is what is sent, what stands with Reduce Motion, and what the pages of a
+    /// post are put together by.
+    @Test("Everything that does not move knows the strip it always was")
+    func strip() throws {
+        let frame = Self.panorama()
+        var soft = frame
+        soft.pixelWidth = 1_600
+        let high = try #require(PageComposer.compose([frame], shape: .full))
+        let old = try #require(PageComposer.compose([soft], shape: .full))
+        #expect(old.strip == nil && old.rects[0].height < 0.26)
+        #expect(high.strip?.rect == old.rects[0] && high.strip?.crop == old.crops[0])
+        #expect(high.fill == old.fill && high.rects[0].height > 0.5)
+        var picture = try Self.alone(frame)
+        #expect(picture.tall != nil)
+        picture.tall = nil
+        #expect(picture == (try Self.alone(soft)))
+    }
+
+    @Test("Too few pixels make a lower box, and still fewer the strip")
+    func sharp() throws {
+        func height(_ pixels: Int) throws -> Double {
+            try Self.alone(Self.panorama(width: pixels)).tall.map { $0.height / 956 } ?? 0
+        }
+        #expect(abs(try height(12_000) - 0.55) < 1e-9)
+        #expect(abs(try height(4_000) - 0.5) < 1e-9)
+        #expect(try height(3_000) == 0)
+    }
+
+    @Test("A group from end to end, a clip, and one beside another picture stay as they are")
+    func stays() throws {
+        let group = (0..<9).map { NormalizedRect(x: 0.02 + 0.107 * Double($0), y: 0.2, width: 0.1, height: 0.7) }
+        #expect(try Self.alone(Self.panorama(3, people: group)).tall == nil)
+        var clip = Self.panorama()
+        clip.isVideo = true
+        #expect(try Self.alone(clip).tall == nil)
+        let two = PageComposer.compose([Self.panorama(), Self.panorama()], shape: .band)
+        #expect(two?.strip == nil)
+        #expect(try Self.alone(Self.panorama(2.1)).tall == nil)
+    }
+
+    @Test("At most twelve million pixels, and enough to be sharp", arguments: [2.4, 4, 9, 14])
+    func pixels(aspect: Double) throws {
+        let picture = try Self.alone(Self.panorama(aspect, width: 30_000))
+        let size = picture.fetchedSize(on: .reference)
+        #expect(size.width * size.height * 9 <= 12e6 + 1)
+        #expect(abs(size.width / size.height - aspect) < 1e-6)
+        #expect(size.height * 3 >= 1.6 * (try #require(picture.tall)).height)
+    }
+
+    @Test("From one end to the other, and to rest on the people", arguments: [0.05, 0.2, 0.5, 0.7, 0.97])
+    func way(place: Double) throws {
+        let person = NormalizedRect(x: max(0, place - 0.03), y: 0.3, width: 0.06, height: 0.5)
+        let picture = try Self.alone(Self.panorama(at: place, people: [person]))
+        let window = try #require(picture.tall).crop, motion = try #require(StillMotion.gliding(picture))
+        #expect(window.x <= person.x + 0.01 && window.x + window.width >= min(1, person.x + 0.05))
+        // Where its window stands: the picture is slid the other way.
+        let seen = motion.stands.map { window.x - $0.x }
+        #expect(seen.allSatisfy { $0 >= -1e-9 && $0 <= 1 - window.width + 1e-9 })
+        let ends = seen.prefix(2).sorted()
+        #expect(ends[0] < 0.05 && ends[1] > 1 - window.width - 0.05)
+        #expect(seen.last == window.x && motion.stands.allSatisfy { $0.scale == 1 })
+        #expect((8...14).contains(motion.seconds))
+        #expect(motion.times.first == 0 && motion.times.last == 1 && motion.times == motion.times.sorted())
+        #expect(motion.times.count == motion.stands.count)
     }
 }

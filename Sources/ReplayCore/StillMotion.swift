@@ -11,6 +11,8 @@ public struct StillMotion: Hashable, Sendable {
 
     /// The first while the page arrives, the last is at rest.
     public let stands: [Stand]
+    /// When it is at each of them, from 0 to 1.
+    public var times = [0.0, 1]
     public let seconds: Double
 
     /// More than this is seen as an effect, and less is not worth it.
@@ -55,6 +57,21 @@ public struct StillMotion: Hashable, Sendable {
             scale: scale, x: (x.place - 0.5) * (1 - scale), y: (y.place - 0.5) * (1 - scale)
         )
         return StillMotion(stands: [start, .atRest], seconds: 7)
+    }
+
+    /// A panorama from the end that is farther from where it comes to rest to the other one,
+    /// and back to there. The longer it is, the longer it takes.
+    public static func gliding(_ picture: PagePicture) -> StillMotion? {
+        guard let window = picture.tall?.crop, window.width < 1 else { return nil }
+        let end = 1 - window.width, first = window.x > end / 2 ? 0 : end, last = end - first
+        func stand(_ x: Double) -> Stand { Stand(scale: 1, x: window.x - x, y: 0) }
+        let way = end, back = 1.5 * abs(window.x - last)
+        let isBack = back > 0.05 * way
+        return StillMotion(
+            stands: [stand(first), stand(isBack ? last : window.x)] + (isBack ? [.atRest] : []),
+            times: isBack ? [0, way / (way + back), 1] : [0, 1],
+            seconds: min(14, max(8, 5 + 2 * (way + back) / window.width))
+        )
     }
 
     /// Where the pull on the eye is at least three fifths of the strongest.

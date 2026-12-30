@@ -126,8 +126,8 @@ public enum RuleSwitches {
         "layout.momentPacking", "layout.pagePacking",
         // pack (1), papers (1)
         "pack.opensOnAPicture", "papers.titles",
-        // page (1): how a photograph alone on its page comes to rest. No feed depends on it.
-        "page.stillSettles",
+        // page (2): how a photograph alone on its page comes to rest. No feed depends on it.
+        "page.panoramaGlides", "page.stillSettles",
         // people (1): somebody stands in for faces where a library's faces do not show.
         "people.standIn",
         // plan (2)

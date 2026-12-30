@@ -10,6 +10,10 @@ public struct PageComposition: Hashable, Sendable {
     /// Fractions of the picture, origin top-left. The picture is drawn at
     /// `rect / crop`, slid so that the crop lies on the box.
     public let crops: [NormalizedRect]
+    /// Of a panorama that stands high and glides, how it is shown where nothing moves: as
+    /// the thin strip it is.
+    public struct Strip: Hashable, Sendable { public let rect, crop: NormalizedRect }
+    public var strip: Strip?
 
     public init(name: String, rects: [NormalizedRect], crops: [NormalizedRect]) {
         self.name = name
@@ -20,9 +24,10 @@ public struct PageComposition: Hashable, Sendable {
     /// For a picture nobody can measure: the whole of it, wherever it fits.
     static let unknown = PageComposition(name: "unknown", rects: [.full], crops: [.full])
 
-    /// The share of the page its pictures cover.
+    /// The share of the page its pictures cover. A strip that stands high has as much ground
+    /// around it as before for whoever puts pages together.
     public var fill: Double {
-        rects.reduce(0) { $0 + $1.width * $1.height }
+        (strip.map { [$0.rect] } ?? rects).reduce(0) { $0 + $1.width * $1.height }
     }
 }
 
@@ -71,7 +76,7 @@ public enum PageComposer {
     ) -> PageComposition? {
         switch (shape, frames.count) {
         case (_, 0): return nil
-        case (_, 1): return alone(frames[0], on: page)
+        case (_, 1): return gliding(frames[0], on: page) ?? alone(frames[0], on: page)
         case (.lead, 3): return lead(frames, on: page, after: previous)
         default: return rows(frames, on: page)
         }
@@ -165,6 +170,32 @@ public enum PageComposer {
         return PageComposition(
             "whole", [centred(aspect: frame.aspect, on: page)], [.full], on: page
         )
+    }
+
+    /// From this shape on a photograph alone may stand high and glide, so high at best, as a
+    /// share of the page, and with at least so many pixels to the point.
+    static let glides = 2.2
+    static let glideHeights = [0.55, 0.5, 0.45]
+    static let glideSharpness = 2.0
+
+    /// A panorama as high as a tall picture, in the window it comes to rest in. Nil where a
+    /// window that high would cut somebody, or be soft, and where it fills the page anyway.
+    private static func gliding(_ frame: TemplateFrame, on page: PageSize) -> PageComposition? {
+        guard frame.aspect >= glides, !frame.isVideo, let pixels = frame.pixelWidth,
+              !RuleSwitches.isDisabled("page.panoramaGlides") else { return nil }
+        let still = alone(frame, on: page)
+        for share in glideHeights where still.rects[0].height < 0.8 * share {
+            let shape = page.width / (share * page.height)
+            guard Double(pixels) / frame.aspect >= glideSharpness * share * page.height,
+                  let window = CropWindow.solve(frame, aspect: shape, keeping: 0)
+            else { continue }
+            var composition = PageComposition(
+                "panorama", [centred(aspect: shape, on: page)], [window.rect], on: page
+            )
+            composition.strip = .init(rect: still.rects[0], crop: still.crops[0])
+            return composition
+        }
+        return nil
     }
 
     // MARK: Several
