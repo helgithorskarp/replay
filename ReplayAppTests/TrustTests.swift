@@ -193,6 +193,14 @@ final class TrustTests: XCTestCase {
         let second = await model.addPersonalSongs([song])
         XCTAssertNil(second)
         XCTAssertEqual(added(), ["added-song", "added-song 2"], "another song of the same name")
+        // The page may be closed meanwhile. What it shows waits for whoever opens it again.
+        let adding = Task { await model.addPersonalSongs([broken, broken]) }
+        for _ in 0..<1_000 where !SongsBeingAdded.shared.isAdding { await Task.yield() }
+        XCTAssertTrue(SongsBeingAdded.shared.isAdding)
+        _ = await adding.value
+        XCTAssertFalse(SongsBeingAdded.shared.isAdding)
+        XCTAssertEqual(SongsBeingAdded.shared.trouble, .unplayable(count: 2))
+        SongsBeingAdded.shared.trouble = nil
         for track in model.refreshPersonalSongs() where track.displayName.hasPrefix("added-") {
             model.removePersonalSong(track)
         }

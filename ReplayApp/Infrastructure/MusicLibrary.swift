@@ -35,7 +35,16 @@ struct FeedSong: Equatable, Sendable {
 struct MusicLibrary: Sendable {
     let tracks: [ReplayCore.MusicTrack]
     var personalTracks: [PersonalMusicTrack]
+    /// Own songs whose file would not open when it was their turn.
+    var unplayable: Set<URL> = []
     private let filesByTrackID: [String: URL]
+
+    /// The reader's own songs that can be heard.
+    var ownSongs: [PersonalMusicTrack] {
+        personalTracks.filter { !unplayable.contains($0.url) }
+    }
+
+    static func isOwn(_ id: String) -> Bool { id.hasPrefix("personal:") }
 
     private static let personalAudioExtensions: Set<String> = [
         "m4a", "mp3", "aac", "wav", "aif", "aiff", "caf", "flac"
@@ -186,7 +195,7 @@ struct MusicLibrary: Sendable {
 
     /// One of the app's songs or of the reader's own. Nil once a file is gone.
     func song(id: String) -> FeedSong? {
-        if let own = personalTracks.first(where: { $0.id == id }) {
+        if let own = ownSongs.first(where: { $0.id == id }) {
             return FeedSong(id: id, title: own.displayName, artist: nil, url: own.url)
         }
         guard let url = filesByTrackID[id],
@@ -203,14 +212,15 @@ struct MusicLibrary: Sendable {
     /// The nearest song that is not among `avoided`. Of the reader's own nothing is
     /// known but their order.
     func another(than id: String, avoiding avoided: Set<String>) -> FeedSong? {
-        if personalTracks.isEmpty {
+        if ownSongs.isEmpty {
             return MusicSequencePlanner.another(than: id, among: tracks, avoiding: avoided)
                 .flatMap { song(id: $0.id) }
         }
         let place = personalTracks.firstIndex { $0.id == id } ?? -1
         return (1...personalTracks.count).lazy
             .map { personalTracks[(place + $0) % personalTracks.count].id }
-            .first { $0 != id && !avoided.contains($0) }
-            .flatMap { song(id: $0) }
+            .filter { $0 != id && !avoided.contains($0) }
+            .compactMap { song(id: $0) }
+            .first
     }
 }

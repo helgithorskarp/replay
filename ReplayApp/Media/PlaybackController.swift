@@ -37,9 +37,13 @@ final class PlaybackController {
     @ObservationIgnored private var mixer: Task<Void, Never>?
     @ObservationIgnored private let session: any AudioSessionHolding
     @ObservationIgnored private let openSong: SongOpener
+    @ObservationIgnored private let outputs: OutputReader
     @ObservationIgnored private let observers = ObservationTokens()
     @ObservationIgnored private var leftAt: ContinuousClock.Instant?
     @ObservationIgnored private var visit = 0
+    /// The sound went to one person when the app was left. The system need not tell an
+    /// app that sleeps when that has ended.
+    @ObservationIgnored private var leftWithHeadphones = false
     @ObservationIgnored private var volumeWatch: NSKeyValueObservation?
     /// Where the volume stood last, while the session was this app's.
     @ObservationIgnored private var volume: OutputVolume?
@@ -65,16 +69,25 @@ final class PlaybackController {
     @ObservationIgnored private var videoEndObserverTokens: [String: NSObjectProtocol] = [:]
     @ObservationIgnored private var videoPreparationTask: Task<Void, Never>?
 
+    /// The song the page in front should play as things are now. Asked again when one
+    /// would not open and when the reader's own songs are others.
+    @ObservationIgnored var songOfThePage: (() -> URL?)?
+
     typealias SongOpener = @MainActor (URL, TimeInterval) async -> (any SongPlaying)?
+    typealias OutputReader = @MainActor () -> [AVAudioSession.Port]
 
     init(
         photoLibrary: PhotoLibraryAdapter,
         session: any AudioSessionHolding = SystemAudioSession(),
-        openSong: @escaping SongOpener = { await SongFile.open($0, at: $1) }
+        openSong: @escaping SongOpener = { await SongFile.open($0, at: $1) },
+        outputs: @escaping OutputReader = {
+            AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType)
+        }
     ) {
         self.photoLibrary = photoLibrary
         self.session = session
         self.openSong = openSong
+        self.outputs = outputs
         // Away until `enter`: the system can launch the app unseen.
         desk.leave()
         desk.clipsStartByThemselves = UIAccessibility.isVideoAutoplayEnabled
@@ -90,6 +103,7 @@ final class PlaybackController {
     }
 
     func setMuted(_ muted: Bool) {
+        leftWithHeadphones = false
         change { muted ? $0.mute() : $0.turnOn() }
     }
 
@@ -99,6 +113,7 @@ final class PlaybackController {
 
     /// A tap on the clip itself.
     func toggleClipSound() {
+        leftWithHeadphones = false
         change { $0.tapClip() }
     }
 
@@ -119,10 +134,26 @@ final class PlaybackController {
         change { $0.showSong(url) }
     }
 
+    /// Songs whose file would not open. Tried again when the app comes back.
+    var unplayableSongs: Set<URL> { desk.unplayableSongs }
+
+    /// The reader's own songs are others now, or a file may be back.
+    func songsMayHaveChanged() {
+        change { $0.tryEverySongAgain() }
+        askForTheSongAgain()
+    }
+
+    private func askForTheSongAgain() {
+        guard let wanted = desk.wantedSong, let song = songOfThePage?(), song != wanted
+        else { return }
+        transitionMusic(to: song)
+    }
+
     /// Everything stops and nothing is waiting to start.
     func stop() {
         videoPreparationTask?.cancel()
         songPositions.removeAll()
+        songOfThePage = nil
         activeVideoAssetID = nil
         keptClipIDs = []
         change { $0.clear() }
@@ -139,7 +170,10 @@ final class PlaybackController {
 
     func leave() {
         visit += 1
-        if leftAt == nil { leftAt = .now }
+        if leftAt == nil {
+            leftAt = .now
+            leftWithHeadphones = !outputs().isEmpty && !isOnTheLoudspeaker
+        }
         change { $0.leave() }
     }
 
@@ -158,7 +192,12 @@ final class PlaybackController {
             self.leftAt = nil
             let away = leftAt.duration(to: .now) / .seconds(1)
             change { $0.enter(awayFor: Float(away), anotherAppIsPlaying: busy) }
+            if !unplayableSongs.isEmpty { songsMayHaveChanged() }
         }
+    }
+
+    private var isOnTheLoudspeaker: Bool {
+        outputs().contains { $0 == .builtInSpeaker || $0 == .builtInReceiver }
     }
 
     private func listenToTheSystem() {
@@ -185,6 +224,12 @@ final class PlaybackController {
             self?.change {
                 $0.clipsStartByThemselves = UIAccessibility.isVideoAutoplayEnabled
             }
+        }
+        observers.add(AVPlayerItem.didPlayToEndTimeNotification) { [weak self] note in
+            // Shown once in full. From here on the screen may sleep, as on a photograph.
+            guard let item = note.object as? AVPlayerItem else { return }
+            self?.clips.values.first { $0.player.currentItem === item }?
+                .player.preventsDisplaySleepDuringVideoPlayback = false
         }
         volumeWatch = AVAudioSession.sharedInstance().observe(\.outputVolume) { [weak self] _, _ in
             Task { @MainActor in await self?.volumeChanged() }
@@ -279,6 +324,11 @@ final class PlaybackController {
             guard desk.sessionStep == step else { return }
             if await session.take(wanted) {
                 volume = await session.volume()
+                // Only who holds a session knows where the sound goes. None has come yet.
+                if leftAt == nil {
+                    if leftWithHeadphones, isOnTheLoudspeaker { desk.headphonesRemoved() }
+                    leftWithHeadphones = false
+                }
                 desk.sessionBecame(wanted)
             } else {
                 desk.sessionWasRefused()
@@ -336,6 +386,7 @@ final class PlaybackController {
             }
             guard let song else {
                 change { $0.songCannotPlay(url) }
+                if url == desk.wantedSong { askForTheSongAgain() }
                 return
             }
             guard song.play() else {
@@ -377,6 +428,9 @@ final class PlaybackController {
     #endif
 
     private func showClip(_ id: String?) {
+        if let id, id != activeVideoAssetID {
+            clips[id]?.player.preventsDisplaySleepDuringVideoPlayback = true
+        }
         activeVideoAssetID = id
         change { $0.showClip(id) }
     }

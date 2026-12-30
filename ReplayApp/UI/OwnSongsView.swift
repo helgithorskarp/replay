@@ -5,8 +5,7 @@ struct OwnSongsView: View {
     @Environment(AppModel.self) private var model
     @State private var songs: [PersonalMusicTrack] = []
     @State private var isPicking = false
-    @State private var isAdding = false
-    @State private var trouble: SongTrouble?
+    @State private var adding = SongsBeingAdded.shared
 
     var body: some View {
         List {
@@ -14,10 +13,10 @@ struct OwnSongsView: View {
                 Button { isPicking = true } label: {
                     HStack {
                         Text("Add songs").frame(maxWidth: .infinity, alignment: .leading)
-                        if isAdding { ProgressView() }
+                        if adding.isAdding { ProgressView() }
                     }
                 }
-                .disabled(isAdding)
+                .disabled(adding.isAdding)
             } footer: {
                 Text("Manstu plays these instead of its own. They never go into anything you share.")
                     .quietOnGlass()
@@ -43,25 +42,23 @@ struct OwnSongsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .floatsOverThePhotograph()
         .onAppear { songs = model.refreshPersonalSongs() }
+        .onChange(of: adding.isAdding) { _, isAdding in
+            if !isAdding { withAnimation { songs = model.refreshPersonalSongs() } }
+        }
         .fileImporter(
             isPresented: $isPicking,
             allowedContentTypes: MusicLibrary.personalAudioTypes,
             allowsMultipleSelection: true
         ) { picked in
             guard let files = try? picked.get(), !files.isEmpty else { return }
-            isAdding = true
-            Task {
-                trouble = await model.addPersonalSongs(files)
-                isAdding = false
-                withAnimation { songs = model.refreshPersonalSongs() }
-            }
+            Task { await model.addPersonalSongs(files) }
         }
         .alert(
-            trouble?.words.title ?? "",
+            adding.trouble?.words.title ?? "",
             isPresented: Binding(
-                get: { trouble != nil }, set: { if !$0 { trouble = nil } }
+                get: { adding.trouble != nil }, set: { if !$0 { adding.trouble = nil } }
             ),
-            presenting: trouble
+            presenting: adding.trouble
         ) { _ in
             Button("OK") {}
         } message: { trouble in

@@ -121,6 +121,9 @@ struct SoundDesk {
     /// paused.
     private var isClipCovered = false
     private var isClipPaused = false
+    /// It moved without a sound when the headphones came out. The next tap on it is
+    /// heard only where the side switch allows it.
+    private var isClipTapQuiet = false
     /// Off when the reader has told the iPhone not to play videos unasked.
     var clipsStartByThemselves = true {
         didSet { if clipsStartByThemselves { isClipWaiting = false } }
@@ -131,7 +134,7 @@ struct SoundDesk {
     private(set) var wantedSong: URL?
     private var playingSong: URL?
     private var restLeft: Float?
-    private var unplayableSongs: Set<URL> = []
+    private(set) var unplayableSongs: Set<URL> = []
 
     private(set) var voices: [Voice] = []
 
@@ -154,8 +157,11 @@ struct SoundDesk {
     }
 
     /// The clip on screen has its sound on and it is reaching the reader.
-    var isClipHeard: Bool {
-        mayPlay && wantsClipSound && clipHasSound && !isClipWaiting
+    var isClipHeard: Bool { mayPlay && isClipSoundOn }
+
+    /// It is heard as soon as anything may be.
+    private var isClipSoundOn: Bool {
+        wantsClipSound && clipHasSound && !isClipWaiting
     }
 
     var clipHasSound: Bool {
@@ -320,6 +326,7 @@ struct SoundDesk {
         tapWaitsForClip = false
         // What stopped the last clip does not freeze this one.
         isClipPaused = false
+        isClipTapQuiet = false
         isClipCovered = false
         isClipWaiting = id != nil && !clipsStartByThemselves
     }
@@ -347,6 +354,9 @@ struct SoundDesk {
         unplayableSongs.insert(url)
         voices.removeAll { $0.source == .song(url) }
     }
+
+    /// A file may be back.
+    mutating func tryEverySongAgain() { unplayableSongs = [] }
 
     /// The player accepted the file but would not start: the system said no,
     /// and the song is not to blame. Quiet until a tap, but a silent clip needs
@@ -390,6 +400,7 @@ struct SoundDesk {
         beforeClipTap = nil
         isInterrupted = false
         isClipPaused = false
+        isClipTapQuiet = false
     }
 
     /// What the last visit left behind. Not a request to be loud.
@@ -425,7 +436,9 @@ struct SoundDesk {
         }
         guard isClipHeard, !starts else {
             let found = beforeClipTap ?? choices
+            let isQuiet = isClipTapQuiet
             turnOn(takingOver: found.takesOver)
+            choices.isLoud = !isQuiet
             wantsClipSound = true
             beforeClipTap = found
             return
@@ -483,7 +496,7 @@ struct SoundDesk {
     mutating func interruptionEnded(mayResume: Bool) {
         guard isInterrupted else { return }
         isInterrupted = false
-        isClipPaused = choices.waitsForTap
+        isClipPaused = choices.waitsForTap && isClipSoundOn
         // Whatever took over is still going, and the reader chose it.
         if !mayResume { quieten() }
     }
@@ -491,13 +504,13 @@ struct SoundDesk {
     /// Also during a call or while away: what would come back through the
     /// headphones must not come back through the loudspeaker. Nor what comes after
     /// the wall of loved posts, where nothing plays. A muted Replay, or one that has
-    /// had nothing to play, has nothing to stop.
+    /// had nothing to play, has nothing to stop. A clip that was not heard goes on.
     mutating func headphonesRemoved() {
         guard !isMuted, hasSounded || song != nil || wantedSong != nil || wantsClipSound
         else { return }
         choices.waitsForTap = true
         beforeClipTap?.waitsForTap = true
-        isClipPaused = true
+        if isClipSoundOn { isClipPaused = true } else { isClipTapQuiet = clipID != nil }
         voices.removeAll()
     }
 
@@ -525,7 +538,7 @@ struct SoundDesk {
         } else if anotherAppIsPlaying {
             quieten()
         }
-        isClipPaused = choices.waitsForTap
+        isClipPaused = choices.waitsForTap && isClipSoundOn
     }
 
     private mutating func quieten() {

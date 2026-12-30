@@ -42,6 +42,9 @@ final class PlaybackSoundTests: XCTestCase {
     private let second = URL(filePath: "/second.m4a")
 
     private var openingTakes = 0
+    /// Files that are damaged or gone.
+    private var broken: Set<URL> = []
+    private var output = AVAudioSession.Port.builtInSpeaker
 
     private func makeController(onScreen: Bool = true) -> PlaybackController {
         let playback = PlaybackController(
@@ -49,10 +52,12 @@ final class PlaybackSoundTests: XCTestCase {
             session: session,
             openSong: { url, time in
                 await self.wait(self.openingTakes)
+                if self.broken.contains(url) { return nil }
                 let song = FakeSong(at: time)
                 self.opened.append((url, song))
                 return song
-            }
+            },
+            outputs: { [self.output] }
         )
         if onScreen { playback.enter() }
         return playback
@@ -396,6 +401,107 @@ final class PlaybackSoundTests: XCTestCase {
         log = await session.log
         XCTAssertEqual(log, ["take playback", "release", "take ambient"])
         XCTAssertEqual(opened.count, 1)
+    }
+
+    /// An app that sleeps may never be told that the headphones came off.
+    func testWhatOnePersonHeardIsNotPlayedToTheRoomOnReturn() async throws {
+        for (before, after, isHeard) in [
+            (AVAudioSession.Port.headphones, .builtInSpeaker, false),
+            (.bluetoothA2DP, .builtInSpeaker, false),
+            (.headphones, .headphones, true),
+            (.builtInSpeaker, .builtInSpeaker, true),
+            (.builtInSpeaker, .headphones, true),
+        ] as [(AVAudioSession.Port, AVAudioSession.Port, Bool)] {
+            opened = []
+            output = before
+            let playback = makeController()
+            playback.setMuted(false)
+            playback.transitionMusic(to: first)
+            try await until { self.opened.last?.song.isPlaying == true }
+            playback.leave()
+            await wait(200)
+            output = after
+            playback.enter()
+            if isHeard {
+                try await until { self.opened.count == 2 && self.opened[1].song.isPlaying }
+                XCTAssertFalse(playback.isSpeakerOff)
+                continue
+            }
+            await wait(1_200)
+            XCTAssertEqual(opened.count, 1, "\(before)")
+            XCTAssertTrue(playback.isSpeakerOff)
+            XCTAssertFalse(playback.isMuted, "their choice is another matter")
+            playback.toggleSpeaker()
+            try await until { self.opened.count == 2 && self.opened[1].song.isPlaying }
+        }
+    }
+
+    /// The tap that asks for sound is never the one that is refused.
+    func testATapForSoundAfterComingBackWithoutHeadphonesIsHeard() async throws {
+        output = .headphones
+        let playback = makeController()
+        playback.restore(isMuted: true)
+        playback.transitionMusic(to: first)
+        await wait(100)
+        playback.leave()
+        output = .builtInSpeaker
+        playback.enter()
+        await wait(500)
+        XCTAssertTrue(opened.isEmpty)
+        playback.toggleSpeaker()
+        try await until { self.opened.last?.song.isPlaying == true }
+        XCTAssertFalse(playback.isSpeakerOff)
+    }
+
+    /// Its file is damaged or gone: another one plays at once, and it is tried again when
+    /// the app comes back.
+    func testASongThatDoesNotOpenIsReplacedAndTriedAgain() async throws {
+        broken = [first]
+        let playback = makeController()
+        playback.songOfThePage = { [unowned playback, first, second] in
+            playback.unplayableSongs.contains(first) ? second : first
+        }
+        playback.transitionMusic(to: first)
+        try await until { self.opened.last?.song.isPlaying == true }
+        XCTAssertEqual(opened.map(\.url), [second])
+        XCTAssertFalse(playback.isSpeakerOff)
+
+        broken = []
+        playback.leave()
+        await wait(200)
+        playback.enter()
+        try await until { self.opened.last?.url == self.first && self.opened.last?.song.isPlaying == true }
+
+        // Every one is broken: it is tried once and not without end.
+        broken = [first, second]
+        playback.transitionMusic(to: nil)
+        await wait(800)
+        playback.transitionMusic(to: second)
+        await wait(1_500)
+        XCTAssertEqual(playback.unplayableSongs, [first, second])
+    }
+
+    /// Lying on a table, the phone locks on a clip as it does on a photograph.
+    func testAClipKeepsTheScreenAwakeOnlyWhileItIsNew() async throws {
+        let playback = makeController()
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: AVMutableComposition()))
+        await playback.putClipForTesting(player, id: "clip")
+        XCTAssertTrue(player.preventsDisplaySleepDuringVideoPlayback)
+        NotificationCenter.default.post(
+            name: AVPlayerItem.didPlayToEndTimeNotification, object: AVPlayerItem(asset: AVMutableComposition())
+        )
+        XCTAssertTrue(player.preventsDisplaySleepDuringVideoPlayback, "another clip")
+        NotificationCenter.default.post(
+            name: AVPlayerItem.didPlayToEndTimeNotification, object: player.currentItem
+        )
+        XCTAssertFalse(player.preventsDisplaySleepDuringVideoPlayback)
+        // Another page of the same post asks for its clips again.
+        playback.prepareVideos(currentAssetID: "clip", nextAssetID: nil)
+        XCTAssertFalse(player.preventsDisplaySleepDuringVideoPlayback)
+        // Left and opened again it is new.
+        playback.suspendVideoPlayback()
+        playback.prepareVideos(currentAssetID: "clip", nextAssetID: nil)
+        XCTAssertTrue(player.preventsDisplaySleepDuringVideoPlayback)
     }
 
     /// The system's audio process died and took every player with it.

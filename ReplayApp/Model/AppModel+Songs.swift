@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import ReplayCore
 
 /// What plays with a post.
@@ -8,20 +9,26 @@ extension AppModel {
         playback.songHeard.flatMap { musicLibrary?.song(at: $0) }
     }
 
+    /// The songs that can be played: not one of the reader's own that would not open.
+    private var songs: MusicLibrary? {
+        var library = musicLibrary
+        library?.unplayable = playback.unplayableSongs
+        return library
+    }
+
     /// The reader's choice for this post, else one of the reader's own songs, else
     /// the one the feed gave it. `PostSpec.trackID` always holds the last, so own
     /// files never enter the feed's state. No music is part of what is shared.
     func song(for post: PostSpec) -> FeedSong? {
-        guard let library = musicLibrary else { return nil }
-        for id in names(of: post) {
-            if let chosen = persisted.preferences.otherSongs[id]?.last,
-               let song = library.song(id: chosen) { return song }
-        }
+        guard let library = songs else { return nil }
+        if let chosen = choice(for: post, in: library) { return chosen.song }
         let sentAway = sentAwayForOneThatIsGone(from: post, in: library)
         let unwanted = unwantedSongs.union(sentAway)
         if let own = ownSong(for: post, in: library) {
-            guard sentAway.contains(own) else { return library.song(id: own) }
-            return library.another(than: own, avoiding: unwanted) ?? library.song(id: own)
+            let song = library.song(id: own)
+            guard song == nil || sentAway.contains(own) else { return song }
+            return library.another(than: own, avoiding: unwanted) ?? song
+                ?? library.another(than: own, avoiding: [])
         }
         guard let given = library.song(id: post.trackID) else {
             // An update has taken it out of the app. The same one steps in every time.
@@ -34,30 +41,52 @@ extension AppModel {
         return library.another(than: given.id, avoiding: unwanted) ?? given
     }
 
-    /// The song of a post that stands among others. Turning the page has to be heard, so
-    /// a post whose song the one before it plays already gets another. Loved is in the
-    /// order of the hearts, and a feed moves up where a post has left.
+    /// The song of the page in front, which stands among others. Turning the page has to
+    /// be heard, so a post whose song the one before it plays already gets another. Loved
+    /// is in the order of the hearts, and a feed moves up where a post has left.
     func song(for post: PostSpec, in row: [PostSpec]) -> FeedSong? {
-        guard let library = musicLibrary,
+        measureOwnSongs()
+        playback.songOfThePage = { [weak self] in self?.song(of: post, among: row)?.url }
+        return song(of: post, among: row)
+    }
+
+    private func song(of post: PostSpec, among row: [PostSpec]) -> FeedSong? {
+        guard let library = songs,
               let place = row.firstIndex(where: { $0.id == post.id })
         else { return song(for: post) }
-        measureOwnSongs()
         let unwanted = unwantedSongs
-        // Another song is never the one of the next post, as long as there is a third.
-        // Then only the posts right before this one that share its song matter.
-        let choice = library.personalTracks.isEmpty
-            ? library.tracks.count : library.personalTracks.count
+        func id(_ at: Int) -> String? {
+            row.indices.contains(at) ? song(for: row[at])?.id : nil
+        }
+        func isAskedFor(_ at: Int) -> Bool {
+            row.indices.contains(at) && choice(for: row[at], in: library)?.wasAskedFor == true
+        }
+        let own = library.ownSongs.count
+        if (own == 0 ? library.tracks.count : own) < 3 {
+            // Two songs take turns, counted from a post that somebody asked another for.
+            let from = (place..<row.count).first(where: isAskedFor)
+                ?? (0..<place).last(where: isAskedFor) ?? 0
+            let song = song(for: row[from])
+            guard let song, (from - place) % 2 != 0 else { return song }
+            return library.another(than: song.id, avoiding: []) ?? song
+        }
+        // What somebody asked for stays, and the post before it gives way.
+        func givesWay(_ at: Int) -> Bool {
+            isAskedFor(at + 1) && !isAskedFor(at) && id(at) == id(at + 1)
+        }
+        // Another song is never the one of the next post. Then only the posts right
+        // before this one that share its song matter.
         var start = place
-        while start > 0, choice < 3
-            || song(for: row[start - 1])?.id == song(for: row[start])?.id { start -= 1 }
+        while start > 0, givesWay(start) || id(start - 1) == id(start) { start -= 1 }
         var played: FeedSong?
         for at in start...place {
-            guard let own = song(for: row[at]), own.id == played?.id else {
+            guard let own = song(for: row[at]),
+                  givesWay(at) || own.id == played?.id && !isAskedFor(at)
+            else {
                 played = song(for: row[at])
                 continue
             }
-            let next = row.indices.contains(at + 1) ? song(for: row[at + 1])?.id : nil
-            let beside = Set([own.id, next].compactMap(\.self))
+            let beside = Set([own.id, played?.id, id(at + 1)].compactMap(\.self))
                 .union(sentAwayForOneThatIsGone(from: row[at], in: library))
             played = library.another(than: own.id, avoiding: beside.union(unwanted))
                 ?? library.another(than: own.id, avoiding: beside)
@@ -67,14 +96,36 @@ extension AppModel {
         return played
     }
 
+    /// The song chosen for this post, if it is still there. A heart keeps one as well, and
+    /// that was not asked for.
+    private func choice(
+        for post: PostSpec, in library: MusicLibrary
+    ) -> (song: FeedSong, wasAskedFor: Bool)? {
+        for id in names(of: post) {
+            let heard = heard(under: id, in: library)
+            if let song = heard.last.flatMap({ library.song(id: $0) }) {
+                return (song, heard.count > 1)
+            }
+        }
+        return nil
+    }
+
+    /// The songs heard under this name, the chosen one last. Where the reader has brought
+    /// songs, those of the app count no more, and the other way round.
+    private func heard(under id: String, in library: MusicLibrary) -> [String] {
+        let isOwn = !library.ownSongs.isEmpty
+        return (persisted.preferences.otherSongs[id] ?? [])
+            .filter { MusicLibrary.isOwn($0) == isOwn }
+    }
+
     /// The song chosen for this post has left the app, or its file is gone. That brings
     /// back none that was sent away on the way to it.
     private func sentAwayForOneThatIsGone(
         from post: PostSpec, in library: MusicLibrary
     ) -> Set<String> {
         names(of: post).reduce(into: []) { sent, id in
-            guard let heard = persisted.preferences.otherSongs[id], let chosen = heard.last,
-                  library.song(id: chosen) == nil else { return }
+            let heard = heard(under: id, in: library)
+            guard let chosen = heard.last, library.song(id: chosen) == nil else { return }
             sent.formUnion(heard)
         }
     }
@@ -105,15 +156,15 @@ extension AppModel {
     /// What somebody loves keeps the song it plays. Their own songs are dealt anew whenever
     /// the app starts, and the day after a heart it was another one.
     func keepSongs(of loved: [PostSpec]) {
-        guard let own = musicLibrary?.personalTracks.map(\.id), !own.isEmpty else { return }
+        guard let library = songs, !library.ownSongs.isEmpty else { return }
         // This belongs to the reader's small file, not to the index.
         let indexNeededSaving = indexNeedsSaving
         defer { indexNeedsSaving = indexNeededSaving }
-        for post in loved where persisted.preferences.otherSongs[post.id] == nil {
-            guard names(of: post).allSatisfy({ persisted.preferences.otherSongs[$0] == nil }),
-                  let song = song(for: post, in: posts), own.contains(song.id)
+        for post in loved {
+            guard names(of: post).allSatisfy({ heard(under: $0, in: library).isEmpty }),
+                  let song = song(of: post, among: posts), MusicLibrary.isOwn(song.id)
             else { continue }
-            persisted.preferences.otherSongs[post.id] = [song.id]
+            persisted.preferences.otherSongs[post.id, default: []].append(song.id)
             saveReaderSoon()
         }
     }
@@ -122,7 +173,7 @@ extension AppModel {
     /// one it got while the app is open, however the feed grows around it.
     private func ownSong(for post: PostSpec, in library: MusicLibrary) -> String? {
         let own = library.personalTracks.map(\.id)
-        guard !own.isEmpty else { return nil }
+        guard !library.ownSongs.isEmpty else { return nil }
         let unwanted = unwantedSongs
         let wanted = own.filter { !unwanted.contains($0) }
         let songs = wanted.isEmpty ? own : wanted
@@ -136,36 +187,48 @@ extension AppModel {
     /// The song of this post is not what the reader wants to hear with it. The next
     /// one is like it, and none that a post beside it plays.
     func playAnotherSong(for post: PostSpec) {
-        guard let library = musicLibrary, let current = song(for: post, in: posts)
+        guard let library = songs, let current = song(of: post, among: posts)
         else { return }
         // This belongs to the reader's small file, not to the index.
         let indexNeededSaving = indexNeedsSaving
-        var heard = persisted.preferences.otherSongs[post.id] ?? [current.id]
+        let before = heard(under: post.id, in: library)
+        var heard = before.isEmpty ? [current.id] : before
         let place = posts.firstIndex { $0.id == post.id }
-        let beside = place.map { place in
-            posts[max(0, place - 3)..<min(posts.count, place + 4)]
-                .filter { $0.id != post.id }.compactMap { song(for: $0)?.id }
-        } ?? []
+        func beside(_ reach: Int) -> Set<String> {
+            guard let place else { return [] }
+            return Set(posts[max(0, place - reach)..<min(posts.count, place + reach + 1)]
+                .filter { $0.id != post.id }.compactMap { song(for: $0)?.id })
+        }
         var next = library.another(
-            than: current.id, avoiding: unwantedSongs.union(heard).union(beside)
-        ) ?? library.another(than: current.id, avoiding: Set(heard))
+            than: current.id, avoiding: unwantedSongs.union(heard).union(beside(3))
+        ) ?? library.another(than: current.id, avoiding: beside(1).union(heard))
+            ?? library.another(than: current.id, avoiding: Set(heard))
         if next == nil {
             // Every song has been heard here, so it begins again.
-            heard = [current.id]
-            next = library.another(than: current.id, avoiding: [])
+            heard = heard[0] == current.id ? [current.id] : [heard[0], current.id]
+            next = library.another(than: current.id, avoiding: Set(heard))
+                ?? library.another(than: current.id, avoiding: [])
         }
         guard let next else { return }
-        persisted.preferences.otherSongs[post.id] = heard + [next.id]
+        let others = (persisted.preferences.otherSongs[post.id] ?? [])
+            .filter { MusicLibrary.isOwn($0) != MusicLibrary.isOwn(next.id) }
+        persisted.preferences.otherSongs[post.id] = others + heard + [next.id]
         indexNeedsSaving = indexNeededSaving
         saveReaderSoon()
         playback.transitionMusic(to: next.url)
     }
 
-    /// Sent away from two posts. Once may be the post, twice is the song.
+    /// Sent away from two posts. Once may be the post, twice is the song. Only what the
+    /// post played counts, and not what was passed by on the way to another.
     private var unwantedSongs: Set<String> {
         var times: [String: Int] = [:]
         for songs in persisted.preferences.otherSongs.values {
-            for id in Set(songs.dropLast()) { times[id, default: 0] += 1 }
+            for isOwn in [true, false] {
+                guard let first = songs.first(where: { MusicLibrary.isOwn($0) == isOwn }),
+                      first != songs.last(where: { MusicLibrary.isOwn($0) == isOwn })
+                else { continue }
+                times[first, default: 0] += 1
+            }
         }
         return Set(times.lazy.filter { $0.value > 1 }.map(\.key))
     }
@@ -196,6 +259,7 @@ extension AppModel {
             dealtSongs = dealtSongs.filter { read.contains($0.key) }
         }
         measureOwnSongs()
+        if Set(songs.map(\.id)) != known { playback.songsMayHaveChanged() }
         return songs
     }
 
@@ -209,8 +273,12 @@ extension AppModel {
 
     /// Copies what was picked. Returns what could not be added, or nil.
     func addPersonalSongs(_ files: [URL]) async -> SongTrouble? {
+        let adding = SongsBeingAdded.shared
+        adding.isAdding = true
         let trouble = await MusicLibrary.addPersonalTracks(files)
         refreshPersonalSongs()
+        adding.trouble = trouble
+        adding.isAdding = false
         return trouble
     }
 
@@ -218,6 +286,16 @@ extension AppModel {
         try? FileManager.default.removeItem(at: song.url)
         refreshPersonalSongs()
     }
+}
+
+/// Songs on their way into the folder, and what went wrong. It goes on while the page it
+/// was begun on is closed, and that page finds it here when it is opened again.
+@MainActor
+@Observable
+final class SongsBeingAdded {
+    static let shared = SongsBeingAdded()
+    fileprivate(set) var isAdding = false
+    var trouble: SongTrouble?
 }
 
 /// Why some of the picked files are not among the songs now.

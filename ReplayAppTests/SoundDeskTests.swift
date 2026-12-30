@@ -557,9 +557,11 @@ final class SoundDeskTests: XCTestCase {
 
     func testUnpluggedHeadphonesWaitForATap() {
         var desk = onClip(over: first)
+        desk.tapClip()
+        run(&desk, 1)
         desk.headphonesRemoved()
         XCTAssertTrue(desk.voices.isEmpty)
-        XCTAssertFalse(desk.shouldMove("clip"))
+        XCTAssertFalse(desk.shouldMove("clip"), "it was heard, and stands still")
         desk.showSong(second)
         desk.showClip("next")
         run(&desk, 3)
@@ -570,6 +572,50 @@ final class SoundDeskTests: XCTestCase {
         desk.turnOn()
         run(&desk, 2)
         XCTAssertEqual(desk.gain(of: .song(second)), 1)
+    }
+
+    /// The song came through the headphones, and the clip only moved. It goes on moving,
+    /// and a tap on it is not heard over the side switch.
+    func testAClipThatWasNotHeardGoesOnWhenHeadphonesComeOut() {
+        func pulledOut(_ how: (inout SoundDesk) -> Void) -> SoundDesk {
+            var desk = onClip(over: first)
+            XCTAssertFalse(desk.isClipHeard)
+            how(&desk)
+            run(&desk, 1)
+            XCTAssertTrue(desk.shouldMove("clip"))
+            XCTAssertTrue(desk.voices.isEmpty)
+            XCTAssertTrue(desk.isSpeakerOff)
+            return desk
+        }
+        var desk = pulledOut { $0.headphonesRemoved() }
+        _ = pulledOut {
+            $0.interrupt()
+            $0.headphonesRemoved()
+            XCTAssertFalse($0.shouldMove("clip"), "the call stops it")
+            $0.interruptionEnded(mayResume: true)
+        }
+        _ = pulledOut {
+            $0.leave()
+            $0.headphonesRemoved()
+            $0.enter(awayFor: 60, anotherAppIsPlaying: false)
+        }
+
+        desk.tapClip()
+        run(&desk, 1)
+        XCTAssertNotEqual(desk.held, .playback)
+        XCTAssertTrue(desk.shouldMove("clip"))
+        // The speaker asks for sound, and so does a tap on the next clip.
+        var speaker = desk
+        speaker.turnOn()
+        run(&speaker, 1)
+        XCTAssertEqual(speaker.held, .playback)
+        desk.showClip("next")
+        desk.clipLoaded("next", hasSound: true)
+        run(&desk, 2)
+        XCTAssertTrue(desk.voices.isEmpty, "the feed still waits")
+        desk.tapClip()
+        run(&desk, 1)
+        XCTAssertEqual(desk.held, .playback)
     }
 
     func testHeadphonesPulledOutInSilenceChangeNothing() {
