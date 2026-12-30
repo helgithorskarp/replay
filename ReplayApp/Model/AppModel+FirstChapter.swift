@@ -40,15 +40,12 @@ extension AppModel {
             if Task.isCancelled || passGen != passGeneration { return .atBoundary }
             if resumes, door.arranged == 0, !plan.frames.isEmpty { noteWaitResumed() }
             let failedBefore = persisted.ioFailureReasons.count
-            let line = LookLine(plan.frames)
-            let scan = ChapterScan()
+            let scan = ChapterScan(plan.frames)
             async let looking: Void = lookAtChapter(
-                line, scan: scan, door: door, plan: plan, passGen: passGen
+                scan, door: door, plan: plan, passGen: passGen
             )
-            let outcome = await openTheDoor(
-                door, on: scan, line: line, plan: plan, passGen: passGen
-            )
-            line.close()
+            let outcome = await openTheDoor(door, on: scan, plan: plan, passGen: passGen)
+            scan.line.close()
             await looking
             switch outcome {
             case .opened:
@@ -121,10 +118,32 @@ extension AppModel {
     private final class ChapterScan {
         var hasEnded = false
         var stop: PassInterruption?
+        /// The one line there is. Closing it ends everything that is looked at here.
+        private(set) var line: LookLine
+        /// All that was ever in it, with what no plan names (`lookFirst`).
+        private var wanted: [String]
+
+        init(_ frames: [String]) {
+            line = LookLine(frames)
+            wanted = frames
+        }
+
+        func putFirst(_ urgent: [String]) {
+            line.putFirst(urgent)
+            wanted = urgent + wanted
+        }
+
+        /// What was given out and thrown away goes back to the front.
+        func putBack(notIn looked: Set<String>) {
+            guard !line.isClosed else { return }
+            let coming = Array(line.upcoming(line.count))
+            var known = looked.union(coming)
+            line = LookLine(wanted.filter { known.insert($0).inserted } + coming)
+        }
     }
 
     private func lookAtChapter(
-        _ line: LookLine, scan: ChapterScan, door: DoorToOpen,
+        _ scan: ChapterScan, door: DoorToOpen,
         plan: ChapterPlan, passGen: Int
     ) async {
         isLookingAtChapter = true
@@ -150,31 +169,27 @@ extension AppModel {
                     failed: persisted.ioFailureReasons.count - failedBefore,
                     // A chapter that makes too few posts is not the end of it.
                     untried: enough > DeviceFeedDefaults.chapterFrames
-                        ? plan.readable - known : line.count
+                        ? plan.readable - known : scan.line.count
                 )
             )
             return nil
         }
-        func lookOn(at line: LookLine) async -> PassInterruption? {
+        func lookOn() async -> PassInterruption? {
             before = count
             return await look(
-                at: line, readsHeaders: false, glancesAtClips: true, leavesCopies: true,
+                at: scan.line, readsHeaders: false, glancesAtClips: true, leavesCopies: true,
                 passGen: passGen, afterEach: afterEach
             )
         }
-        scan.stop = await lookOn(at: line)
+        scan.stop = await lookOn()
         scan.hasEnded = true
         // iOS refused it behind another app. The arrangement beside it cannot be stopped, and
         // whoever is back before that is done does not wait for it.
-        while scan.stop != nil, await somebodyIsBack(before: line, passGen: passGen) {
-            let coming = Set(line.upcoming(line.count))
-            let thrownAway = plan.frames.filter {
-                !coming.contains($0) && !persisted.checkpoint.scoredAssetIDs.contains($0)
-            }
+        while scan.stop != nil, await somebodyIsBack(before: scan.line, passGen: passGen) {
+            scan.putBack(notIn: persisted.checkpoint.scoredAssetIDs)
             scan.stop = nil
             scan.hasEnded = false
-            scan.stop = await lookOn(at: LookLine(thrownAway))
-            if scan.stop == nil { scan.stop = await lookOn(at: line) }
+            scan.stop = await lookOn()
             scan.hasEnded = true
         }
     }
@@ -191,7 +206,7 @@ extension AppModel {
     /// Arranges what has been looked at, again and again while the looking goes
     /// on beside it, and opens the feed on the first arrangement that will do.
     private func openTheDoor(
-        _ door: DoorToOpen, on scan: ChapterScan, line: LookLine,
+        _ door: DoorToOpen, on scan: ChapterScan,
         plan: ChapterPlan, passGen: Int
     ) async -> DoorOutcome {
         // Enough has been looked at since the last arrangement, or there is no more
@@ -252,7 +267,7 @@ extension AppModel {
             waitIsFinishing = true
             isEnoughForTheHeat = isCoolingDown
             door.isReadingSince = door.isReadingSince ?? .now
-            line.close()
+            scan.line.close()
             updateWaitLine()
             Task { await FirstOpenTrace.shared.mark("wait.finishing") }
         }
@@ -261,7 +276,7 @@ extension AppModel {
             // Somebody may have deleted one of them since it was arranged.
             trimDeletedPhotographs()
             guard clearedDepth > 0 else { return .nothingToShow }
-            line.close()
+            scan.line.close()
             openFeed()
             await FirstOpenTrace.shared.mark("reveal.open", [
                 "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
@@ -288,7 +303,7 @@ extension AppModel {
             }
             if scan.stop != nil { return .stopped }
             let looked = offeredAndLookedAt
-            let nothingIsLeft = scan.hasEnded && plan.isWholeLibrary && !line.isClosed
+            let nothingIsLeft = scan.hasEnded && plan.isWholeLibrary && !scan.line.isClosed
             if !anotherIsDue(), !nothingIsLeft { return .needsMore }
             let before = persisted.checkpoint.scoredAssetIDs
             var search: Task<Void, Never>?
@@ -323,7 +338,7 @@ extension AppModel {
                     if search == nil {
                         search = Task {
                             let missing = await self.lookFirst(
-                                atDaysOf: placed, besides: before, in: line
+                                atDaysOf: placed, besides: before, in: scan
                             )
                             if door.arranged == looked { door.missing = missing }
                         }
@@ -366,13 +381,13 @@ extension AppModel {
     /// - Returns: what is missing of the days it opens with.
     private func lookFirst(
         atDaysOf posts: [PostSpec], besides known: Set<String>,
-        in line: LookLine
+        in scan: ChapterScan
     ) async -> Set<String> {
         let readable = readableAssets()
         let rest = await Task.detached(priority: .userInitiated) {
             OpeningDays.rest(of: posts, assets: readable(), known: known)
         }.value
-        line.putFirst(rest.first.filter {
+        scan.putFirst(rest.first.filter {
             !persisted.checkpoint.scoredAssetIDs.contains($0)
         })
         return Set(rest.missing)

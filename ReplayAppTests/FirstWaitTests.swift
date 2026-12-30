@@ -34,14 +34,18 @@ final class FirstWaitTests: XCTestCase {
     }
 
     /// A phone that looks at photographs. While `isRefused`, iOS keeps the readers from it.
+    ///
+    /// - Parameter all: more than one chapter, so that days have photographs no plan names.
     private func waitingPhone(
-        isRefused: OSAllocatedUnfairLock<Bool>
+        isRefused: OSAllocatedUnfairLock<Bool>, all: Bool = false
     ) async throws -> PretendPhone {
         let records = await PhotoLibraryAdapter().fetchMetadata().filter { !$0.isScreenshot }
         let photographs = records.filter { $0.mediaType == .photo }
-        try XCTSkipIf(photographs.count < 600, "only over a folder")
+        try XCTSkipIf(
+            photographs.count < 600 || all && records.count < 1_200, "only over a folder"
+        )
         let phone = try PretendPhone()
-        phone.inLibrary = Set(photographs.prefix(600).map(\.stableID))
+        phone.inLibrary = Set((all ? records[...] : photographs.prefix(600)).map(\.stableID))
         phone.writeLibrary()
         PhoneState.tell(["REPLAY_PACE": "30"])
         let refusals = refusals
@@ -142,6 +146,75 @@ final class FirstWaitTests: XCTestCase {
         XCTAssertEqual(model.passesEnteredThisProcess, passes)
         isHeld.withLock { $0 = false }
         await until(60, "a feed") { phone.look(); return model.phase == .ready }
+        try await phone.end()
+    }
+
+    /// The rest of the opening's days goes in front, and no plan names those photographs. The
+    /// feed waits for them, so one that was thrown away and forgotten cost the whole chapter.
+    func testNothingThatWasInALaneIsForgotten() async throws {
+        try XCTSkipIf(PretendPhone.libraryFolder == nil, "nothing here can be refused")
+        let isRefused = OSAllocatedUnfairLock(initialState: false)
+        let phone = try await waitingPhone(isRefused: isRefused, all: true)
+        let model = phone.model
+        let plan = Set(await model.chapterPlan(
+            limit: DeviceFeedDefaults.chapterFrames,
+            framesPerOccasion: OpeningScanPlan.framesAtFirst
+        ).frames).union(model.persisted.checkpoint.scoredAssetIDs)
+        await until(60, "a first arrangement") { !model.openingPhotographs.isEmpty }
+        let isHeld = OSAllocatedUnfairLock(initialState: true)
+        model.embeddingLoad = Task {
+            while isHeld.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        await until(60, "a further one is made, and the rest of its days is in the lanes") {
+            model.rebuildsRunning > 0
+                && model.persisted.checkpoint.scoredAssetIDs.contains { !plan.contains($0) }
+        }
+        XCTAssertEqual(model.phase, .indexing)
+        let passes = model.passesEnteredThisProcess
+        leave(phone)
+        isRefused.withLock { $0 = true }
+        await waitToBeRefused()
+        try await Task.sleep(for: .milliseconds(300))
+        isRefused.withLock { $0 = false }
+        comeBack(to: phone)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(model.passesEnteredThisProcess, passes, "the same pass")
+        isHeld.withLock { $0 = false }
+        let took = await until(60, "a feed") { phone.look(); return model.phase == .ready }
+        print("LANES open \(took) s after the return, \(looked(phone)) looked at")
+        XCTAssertLessThan(looked(phone), 700, "as many as without leaving, not the chapter")
+        try await phone.end()
+    }
+
+    /// Too hot to look at another photograph just after the return. The feed opens with what
+    /// there is, and what stands in the lanes does not keep the rest from the reader.
+    func testAPhoneThatIsTooHotAfterTheReturnGoesOnBehindTheReader() async throws {
+        try XCTSkipIf(PretendPhone.libraryFolder == nil, "nothing here can be refused")
+        let isRefused = OSAllocatedUnfairLock(initialState: false)
+        let phone = try await waitingPhone(isRefused: isRefused, all: true)
+        let model = phone.model
+        let isHeld = OSAllocatedUnfairLock(initialState: true)
+        model.embeddingLoad = Task {
+            while isHeld.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        await until(30, "it arranges") { model.rebuildsRunning > 0 }
+        leave(phone)
+        isRefused.withLock { $0 = true }
+        await waitToBeRefused()
+        try await Task.sleep(for: .milliseconds(300))
+        isRefused.withLock { $0 = false }
+        PhoneState.tell(["REPLAY_PACE": "30", "REPLAY_HEAT": "critical"])
+        comeBack(to: phone)
+        try await Task.sleep(for: .seconds(1))
+        isHeld.withLock { $0 = false }
+        await until(60, "a feed") { phone.look(); return model.phase == .ready }
+        let opened = model.posts.count
+        await until(15, "nobody looks at the chapter any more") { !model.isLookingAtChapter }
+        await until(20, "and there are more posts") {
+            phone.look()
+            return model.posts.count > opened
+        }
+        print("HOT opened with \(opened), then \(model.posts.count)")
         try await phone.end()
     }
 
