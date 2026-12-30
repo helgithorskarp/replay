@@ -1164,6 +1164,33 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(order(here: Set(0..<12)), Array(0..<12))
     }
 
+    /// The unread posts are arranged once more while nobody looks. Somebody looked in
+    /// meanwhile and is away again: the order is theirs, and not that of the time before.
+    @MainActor
+    func testWhoLookedInMeanwhileKeepsTheirOrder() async throws {
+        let model = try makeSixteenDays()
+        model.persisted.checkpoint.lastCompletedAt = .now
+        DeferredFetchGate.shared.pretended = Self.home
+        let isMade = await model.remakeFeed(passGen: model.passGeneration)
+        XCTAssertTrue(isMade)
+        model.persisted.feedState.queue.prefix(4).forEach { model.didShowPost(id: $0.id) }
+        model.setSceneActive(false)
+        var isArranging = true
+        let arranging = Task {
+            await model.redraftUnread(passGen: model.passGeneration)
+            isArranging = false
+        }
+        await Task.yield()
+        model.setSceneActive(true)
+        model.beginVisit(lastVisitAt: .now.addingTimeInterval(-30 * 3_600))
+        let order = model.persisted.feedState.queue.map(\.id)
+        model.didShowPost(id: order[0])
+        model.setSceneActive(false)
+        XCTAssertTrue(isArranging)
+        await arranging.value
+        XCTAssertEqual(model.persisted.feedState.queue.map(\.id), order)
+    }
+
     /// They chose another year. What they have seen of it is on the phone, and nearly
     /// everything else has to come out of iCloud first. It comes first all the same.
     @MainActor

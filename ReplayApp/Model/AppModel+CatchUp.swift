@@ -529,8 +529,9 @@ extension AppModel {
     /// Photographs came down from iCloud after the feed was finished without
     /// them. While nobody is looking, everything unread is ranked once more
     /// with all of them; what was read stays as it was.
-    private func redraftUnread(passGen: Int) async {
+    func redraftUnread(passGen: Int) async {
         guard !isSceneActive else { return }
+        let left = leftAt
         let queue = persisted.feedState.queue
         let readAt = VisitOrder.readDates(
             queue: queue, tellingHistory: persisted.feedState.tellingHistory,
@@ -543,9 +544,9 @@ extension AppModel {
         guard let output = await rebuiltFeed(
             readingThrough: .max, around: kept, settled: keptIDs, passGen: passGen
         ) else { return }
-        // Somebody came back while it worked. They keep the feed they have,
-        // which already holds the new photographs.
-        guard !isSceneActive, !Task.isCancelled else { return }
+        // Somebody came back while it worked, if only for a moment, and read on or began a
+        // new visit. They keep the feed they have, which already holds the new photographs.
+        guard !isSceneActive, leftAt == left, !Task.isCancelled else { return }
         apply(output) { result, current in
             Self.redrafted(result, keeping: keptIDs, place: place, in: current)
         }
