@@ -88,6 +88,17 @@ final class TrustTests: XCTestCase {
         }
     }
 
+    /// Songs with a page of their own are albums of one name, and stand in one order.
+    func testTheCreditsStandInTheSameOrderEveryTime() throws {
+        let musicians = try Credits.load().musicians
+        XCTAssertGreaterThan(try XCTUnwrap(musicians.map(\.albums.count).max()), 7)
+        for musician in musicians {
+            for (one, next) in zip(musician.albums, musician.albums.dropFirst()) {
+                XCTAssertTrue((one.name, one.titles[0]) < (next.name, next.titles[0]), next.titles[0])
+            }
+        }
+    }
+
     /// The musician publishes the one song under a licence the app can use, and says
     /// nothing of the other. A file that no entry names would ship without its credit.
     func testNoSongShipsWithoutPapers() throws {

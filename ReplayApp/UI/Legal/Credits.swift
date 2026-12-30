@@ -101,7 +101,10 @@ struct Credits {
                         name: songs[0].album, source: source,
                         titles: songs.map(\.title).sorted()
                     )
-                }.sorted { $0.name < $1.name },
+                }.sorted {
+                    // Songs that each have a page of their own share the name.
+                    ($0.name, $0.titles.first ?? "") < ($1.name, $1.titles.first ?? "")
+                },
                 licences: Licence.allCases.filter { licence in
                     songs.contains { $0.licence == licence }
                 }

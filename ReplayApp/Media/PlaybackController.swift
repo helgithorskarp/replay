@@ -73,9 +73,9 @@ final class PlaybackController {
     /// would not open and when the reader's own songs are others.
     @ObservationIgnored var songOfThePage: (() -> URL?)?
     /// The post that asked for a song last, and what it was given.
-    @ObservationIgnored var songAskedFor: (post: String, song: URL)?
-    /// The same of the page that has been turned to.
-    @ObservationIgnored private(set) var songInFront: (post: String, song: URL)?
+    @ObservationIgnored var songAskedFor: (post: String, song: FeedSong)?
+    /// Which page plays what. The app asks it, and the player says which page is in front.
+    @ObservationIgnored var ledger = SongLedger()
 
     typealias SongOpener = @MainActor (URL, TimeInterval) async -> (any SongPlaying)?
     typealias OutputReader = @MainActor () -> [AVAudioSession.Port]
@@ -135,18 +135,30 @@ final class PlaybackController {
     /// beginning, also when it was heard before: that is the part people know.
     func transitionMusic(to url: URL?) {
         if url != desk.wantedSong { songPositions.removeAll() }
-        songInFront = songAskedFor?.song == url ? songAskedFor : nil
+        let page = songAskedFor?.song.url == url ? songAskedFor : nil
+        ledger.turn(to: page?.post, playing: page?.song.id)
         change { $0.showSong(url) }
     }
 
-    /// Songs whose file would not open. After the app has come back each is tried again
-    /// when it is its turn, and the page in front goes on with the song it has.
+    /// Songs whose file would not open. Each is tried again when the app has come back.
     var unplayableSongs: Set<URL> { desk.unplayableSongs }
 
     /// The reader's own songs are others now.
-    func songsMayHaveChanged() {
-        change { $0.tryEverySongAgain() }
+    func songsHaveChanged(new: [URL]) {
+        change { desk in new.forEach { desk.songIsThereAgain($0) } }
         askForTheSongAgain()
+    }
+
+    /// A file may be back. Until it opens nobody is offered its song.
+    private func tryBrokenSongsAgain() async {
+        for url in desk.unplayableSongs.sorted(by: { $0.path < $1.path }) {
+            guard await openSong(url, 0) != nil else { continue }
+            change {
+                $0.songIsThereAgain(url)
+                $0.songOpenedTooLate()
+            }
+            askForTheSongAgain()
+        }
     }
 
     private func askForTheSongAgain() {
@@ -160,7 +172,8 @@ final class PlaybackController {
         videoPreparationTask?.cancel()
         songPositions.removeAll()
         songOfThePage = nil
-        songInFront = nil
+        songAskedFor = nil
+        ledger = SongLedger()
         activeVideoAssetID = nil
         keptClipIDs = []
         change { $0.clear() }
@@ -198,10 +211,8 @@ final class PlaybackController {
             guard current == visit else { return }
             self.leftAt = nil
             let away = leftAt.duration(to: .now) / .seconds(1)
-            change {
-                $0.tryEverySongAgain()
-                $0.enter(awayFor: Float(away), anotherAppIsPlaying: busy)
-            }
+            change { $0.enter(awayFor: Float(away), anotherAppIsPlaying: busy) }
+            await tryBrokenSongsAgain()
         }
     }
 

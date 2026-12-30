@@ -209,18 +209,26 @@ struct MusicLibrary: Sendable {
         return id.flatMap { song(id: $0) }
     }
 
+    /// What plays: the reader's own songs as long as one of them does, else the app's.
+    var playable: [String] {
+        let own = ownSongs.map(\.id)
+        return own.isEmpty ? tracks.map(\.id) : own
+    }
+
     /// The nearest song that is not among `avoided`. Of the reader's own nothing is
-    /// known but their order.
-    func another(than id: String, avoiding avoided: Set<String>) -> FeedSong? {
+    /// known but their order, and nothing at all of one that an update has taken out of
+    /// the app: then every post has an order of its own, always the same.
+    func another(than id: String, for post: String, avoiding avoided: Set<String>) -> String? {
         if ownSongs.isEmpty {
-            return MusicSequencePlanner.another(than: id, among: tracks, avoiding: avoided)
-                .flatMap { song(id: $0.id) }
+            if filesByTrackID[id] != nil {
+                return MusicSequencePlanner.another(than: id, among: tracks, avoiding: avoided)?.id
+            }
+            let others = tracks.map(\.id).filter { !avoided.contains($0) }
+            return MusicSequencePlanner.deal(others, over: [post])[post]
         }
         let place = personalTracks.firstIndex { $0.id == id } ?? -1
         return (1...personalTracks.count).lazy
-            .map { personalTracks[(place + $0) % personalTracks.count].id }
-            .filter { $0 != id && !avoided.contains($0) }
-            .compactMap { song(id: $0) }
-            .first
+            .map { personalTracks[(place + $0) % personalTracks.count] }
+            .first { $0.id != id && !avoided.contains($0.id) && !unplayable.contains($0.url) }?.id
     }
 }

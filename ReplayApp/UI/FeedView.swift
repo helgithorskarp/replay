@@ -348,10 +348,10 @@ struct FeedView: View {
 
     private func storyActions(for post: PostSpec) -> FeedHeader.StoryActions {
         FeedHeader.StoryActions(
-            anotherSong: {
+            anotherSong: model.canPlayAnotherSong ? {
                 look.messages.awaitSong(insteadOf: model.songHeard)
                 model.playAnotherSong(for: post)
-            },
+            } : nil,
             neverShowTitle: model.neverShowWording(for: post).menuTitle,
             hide: { model.hide(post: post) },
             neverShow: { neverShowCandidate = post }

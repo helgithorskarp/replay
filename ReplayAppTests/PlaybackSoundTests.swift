@@ -459,7 +459,8 @@ final class PlaybackSoundTests: XCTestCase {
         broken = [first]
         let playback = makeController()
         playback.songOfThePage = { [unowned playback, first, second] in
-            playback.unplayableSongs.contains(first) ? second : first
+            [playback.songWanted, first, second].compactMap(\.self)
+                .first { !playback.unplayableSongs.contains($0) }
         }
         playback.transitionMusic(to: first)
         try await until { self.opened.last?.song.isPlaying == true }
@@ -473,7 +474,7 @@ final class PlaybackSoundTests: XCTestCase {
         try await until { playback.unplayableSongs.isEmpty }
         await wait(500)
         XCTAssertEqual(playback.songWanted, second)
-        XCTAssertFalse(opened.contains { $0.url == first })
+        XCTAssertFalse(opened.contains { $0.url == first && $0.song.isPlaying })
         playback.transitionMusic(to: first)
         try await until { self.opened.last?.url == self.first && self.opened.last?.song.isPlaying == true }
 
@@ -483,6 +484,13 @@ final class PlaybackSoundTests: XCTestCase {
         await wait(800)
         playback.transitionMusic(to: second)
         await wait(1_500)
+        XCTAssertEqual(playback.unplayableSongs, [first, second])
+
+        // Neither opens when the app comes back, and nobody is offered them.
+        playback.leave()
+        await wait(200)
+        playback.enter()
+        await wait(500)
         XCTAssertEqual(playback.unplayableSongs, [first, second])
     }
 

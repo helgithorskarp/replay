@@ -17,7 +17,8 @@ struct FeedHeader: View {
     var story: StoryActions?
 
     struct StoryActions {
-        let anotherSong: () -> Void
+        /// Nil where there is no other song.
+        let anotherSong: (() -> Void)?
         let neverShowTitle: String
         let hide: () -> Void
         let neverShow: () -> Void
@@ -41,9 +42,9 @@ struct FeedHeader: View {
                 Button("Hide this post", systemImage: "eye.slash", action: story.hide)
                 // Nothing is lost, and it asks first, so it is not red.
                 Button(story.neverShowTitle, systemImage: "nosign", action: story.neverShow)
-                if let song {
+                if let song, let anotherSong = story.anotherSong {
                     Divider()
-                    Button(action: story.anotherSong) {
+                    Button(action: anotherSong) {
                         Text("Another song")
                         // The largest words have no room for a second line each.
                         if !typeSize.isAccessibilitySize { Text(song.title) }

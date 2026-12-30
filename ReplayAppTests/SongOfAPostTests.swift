@@ -57,11 +57,27 @@ final class SongOfAPostTests: XCTestCase {
         return model
     }
 
+    /// Somebody turns to this page.
+    @MainActor
+    private func open(_ post: PostSpec, in row: [PostSpec]? = nil, _ model: AppModel) throws -> String {
+        let song = try XCTUnwrap(model.song(for: post, in: row ?? model.posts))
+        model.playback.transitionMusic(to: song.url)
+        return song.id
+    }
+
+    /// The app is opened anew: nothing is dealt and nothing has been heard.
+    @MainActor
+    private func forget(_ model: AppModel) {
+        model.dealtSongs = [:]
+        model.playback.transitionMusic(to: nil)
+        model.playback.ledger = SongLedger()
+    }
+
     /// What each of them plays when it is opened another day: the feed has another order
-    /// then, and nothing is dealt yet.
+    /// then.
     @MainActor
     private func heardNextDay(_ posts: [PostSpec], in model: AppModel) -> [String?] {
-        model.dealtSongs = [:]
+        forget(model)
         model.setQueue(model.persisted.feedState.queue.reversed())
         model.publishPersistedState()
         return posts.map { model.song(for: $0)?.id }
@@ -372,15 +388,20 @@ final class SongOfAPostTests: XCTestCase {
     func testTheSongChangesWithEveryPage() throws {
         let model = try model(posts: 9, songs: [0, 0, 1, 1, 1, 1, 2, 0, 0])
         func heard(in row: [PostSpec]) throws -> [String] {
-            try row.map { try XCTUnwrap(model.song(for: $0, in: row)?.id) }
+            forget(model)
+            return try row.map { try open($0, in: row, model) }
         }
         func changesEverywhere(_ songs: [String]) -> Bool {
             zip(songs, songs.dropFirst()).allSatisfy { $0 != $1 }
         }
         let songs = try heard(in: model.posts)
         XCTAssertTrue(changesEverywhere(songs), "\(songs)")
-        // Every second one keeps what the feed gave it.
-        for place in [0, 2, 4, 6, 7] { XCTAssertEqual(songs[place], model.posts[place].trackID) }
+        // Of those that have the same, the last keeps what the feed gave it.
+        for place in [1, 5, 6, 8] { XCTAssertEqual(songs[place], model.posts[place].trackID) }
+        // Back through the feed every page has the song it had.
+        for place in songs.indices.reversed() {
+            XCTAssertEqual(try open(model.posts[place], model), songs[place])
+        }
 
         // Loved is in the order of the hearts, where any two can meet.
         let loved = [7, 0, 8, 3, 5, 6, 1].map { model.posts[$0] }
@@ -428,7 +449,7 @@ final class SongOfAPostTests: XCTestCase {
 
     @MainActor
     private func bring(_ count: Int, to model: AppModel) {
-        model.dealtSongs = [:]
+        forget(model)
         model.musicLibrary?.personalTracks = (0..<count).map {
             PersonalMusicTrack(
                 id: "personal:\($0).mp3", url: URL(filePath: "/songs/\($0).mp3"),
@@ -442,30 +463,33 @@ final class SongOfAPostTests: XCTestCase {
     @MainActor
     func testAnotherSongIsKeptWithFewSongsOfTheirOwn() throws {
         let model = try model(posts: 12)
-        func heard(_ place: Int) throws -> String {
-            try XCTUnwrap(model.song(for: model.posts[place], in: model.posts)?.id)
-        }
         for count in 2...8 {
             for place in model.posts.indices {
                 model.persisted.preferences.otherSongs = [:]
                 bring(count, to: model)
+                let post = model.posts[place]
+                var before = try open(post, model)
                 for _ in 0..<3 {
-                    let before = try heard(place)
-                    model.playAnotherSong(for: model.posts[place])
-                    let post = model.posts[place].id
-                    let chosen = try XCTUnwrap(model.persisted.preferences.otherSongs[post]?.last)
+                    model.playAnotherSong(for: post)
+                    let chosen = try XCTUnwrap(model.persisted.preferences.otherSongs[post.id]?.last)
                     XCTAssertNotEqual(chosen, before, "\(count) songs, \(place)")
-                    XCTAssertEqual(try heard(place), chosen, "\(count) songs, \(place)")
-                    // Turning the page is heard as before.
-                    let row = try model.posts.indices.map(heard)
-                    XCTAssertTrue(zip(row, row.dropFirst()).allSatisfy { $0 != $1 }, "\(row)")
+                    XCTAssertEqual(model.song(for: post, in: model.posts)?.id, chosen)
+                    before = chosen
+                }
+                // Turning the page is heard as before, there and back.
+                for beside in [place - 1, place + 1] where model.posts.indices.contains(beside) {
+                    XCTAssertNotEqual(try open(model.posts[beside], model), before)
+                    XCTAssertEqual(try open(post, model), before, "\(count) songs, \(place)")
                 }
             }
-            // Asked for on every page, each of them stays.
-            for place in model.posts.indices { model.playAnotherSong(for: model.posts[place]) }
-            for place in model.posts.indices {
-                let songs = model.persisted.preferences.otherSongs[model.posts[place].id]
-                XCTAssertEqual(try heard(place), songs?.last)
+            // Asked for on every page, each of them stays, also when the app is opened again.
+            for post in model.posts { model.playAnotherSong(for: post) }
+            for _ in 0..<2 {
+                for post in model.posts {
+                    let songs = model.persisted.preferences.otherSongs[post.id]
+                    XCTAssertEqual(try open(post, model), songs?.last)
+                }
+                bring(count, to: model)
             }
         }
     }
@@ -592,18 +616,20 @@ final class SongOfAPostTests: XCTestCase {
         XCTAssertEqual(model.song(for: post, in: model.posts)?.id, own[2].id)
         XCTAssertEqual(model.playback.unplayableSongs, [own[0].url, own[1].url])
 
-        // It is back when the app is opened again. The page goes on with what it plays, and
-        // has its own song when it is turned to once more.
+        // Its file is back. The page goes on with what it plays until the app is opened anew.
         model.playback.leave()
         try SongLoudnessTests.write(0.0001, to: own[0].url)
         model.playback.enter()
-        for _ in 0..<200 where !model.playback.unplayableSongs.isEmpty {
+        for _ in 0..<200 where model.playback.unplayableSongs != [own[1].url] {
             try await Task.sleep(for: .milliseconds(25))
         }
+        XCTAssertEqual(model.playback.unplayableSongs, [own[1].url])
         try await plays(own[2].url)
-        XCTAssertEqual(model.playback.songWanted, own[2].url)
         model.playback.transitionMusic(to: nil)
-        model.playback.transitionMusic(to: model.song(for: post, in: model.posts)?.url)
+        XCTAssertEqual(try open(post, model), own[2].id)
+        forget(model)
+        model.dealtSongs[post.id] = own[0].id
+        XCTAssertEqual(try open(post, model), own[0].id)
         try await plays(own[0].url)
 
         // Nothing they brought can be opened.
@@ -631,8 +657,7 @@ final class SongOfAPostTests: XCTestCase {
             for gone in 0..<2 {
                 for file in files { try Data("x".utf8).write(to: file) }
                 model.persisted.preferences.otherSongs = [:]
-                model.dealtSongs = [:]
-                model.playback.transitionMusic(to: nil)
+                forget(model)
                 XCTAssertEqual(model.refreshPersonalSongs().count, 3)
                 for before in 0..<place { _ = open(before) }
                 let playing = try XCTUnwrap(open(place))
@@ -689,12 +714,63 @@ final class SongOfAPostTests: XCTestCase {
         for _ in 0..<2 {
             model.playback.leave()
             model.playback.enter()
-            try await until { model.playback.unplayableSongs.isEmpty }
-            try await Task.sleep(for: .milliseconds(300))
+            try await Task.sleep(for: .milliseconds(500))
+            XCTAssertEqual(model.playback.unplayableSongs, [own[0].url], "it still does not open")
             XCTAssertEqual(model.playback.songWanted, playing)
         }
         open(4)
         XCTAssertNotEqual(model.playback.songWanted, playing)
+    }
+
+    /// The one whose turn it is is damaged. The search goes on from there, and the song just
+    /// sent away does not come back. With two of which one opens nothing is offered.
+    @MainActor
+    func testAnotherSongLandingOnADamagedFileGoesOn() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let own = (0..<3).map { index in
+            PersonalMusicTrack(
+                id: "personal:\(index).wav", url: folder.appending(path: "\(index).wav"),
+                displayName: "\(index)"
+            )
+        }
+        for song in own { try SongLoudnessTests.write(0.0001, to: song.url) }
+        try Data("x".utf8).write(to: own[1].url)
+        let model = try model()
+        model.musicLibrary?.personalTracks = own
+        // The pages beside it play the third.
+        for (place, song) in [1, 2, 0, 2, 0, 2, 0, 2].enumerated() {
+            model.dealtSongs[model.posts[place].id] = own[song].id
+        }
+        let post = model.posts[2]
+        func plays(_ song: PersonalMusicTrack) async throws {
+            for _ in 0..<200 where model.playback.songHeard != song.url {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            XCTAssertEqual(model.playback.songHeard, song.url)
+        }
+        model.playback.enter()
+        defer { model.playback.stop() }
+        XCTAssertEqual(try open(post, model), own[0].id)
+        try await plays(own[0])
+        model.playAnotherSong(for: post)
+        XCTAssertEqual(model.playback.songWanted, own[1].url)
+        try await plays(own[2])
+        XCTAssertEqual(model.persisted.preferences.otherSongs[post.id], [own[0].id, own[2].id])
+        // And the next page is another one again.
+        XCTAssertEqual(try open(model.posts[3], model), own[0].id)
+
+        XCTAssertTrue(model.canPlayAnotherSong)
+        model.musicLibrary?.personalTracks.removeLast()
+        XCTAssertFalse(model.canPlayAnotherSong)
+        let playing = model.playback.songWanted
+        model.playAnotherSong(for: model.posts[3])
+        XCTAssertEqual(model.playback.songWanted, playing)
+        model.musicLibrary?.personalTracks = [own[0]]
+        XCTAssertFalse(model.canPlayAnotherSong)
+        model.musicLibrary?.personalTracks = []
+        XCTAssertTrue(model.canPlayAnotherSong, "the app's own")
     }
 
     /// Once may be the post. Twice is the song.

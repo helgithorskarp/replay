@@ -355,8 +355,8 @@ struct SoundDesk {
         voices.removeAll { $0.source == .song(url) }
     }
 
-    /// A file may be back.
-    mutating func tryEverySongAgain() { unplayableSongs = [] }
+    /// Its file is back, or another one has its name.
+    mutating func songIsThereAgain(_ url: URL) { unplayableSongs.remove(url) }
 
     /// The player accepted the file but would not start: the system said no,
     /// and the song is not to blame. Quiet until a tap, but a silent clip needs
