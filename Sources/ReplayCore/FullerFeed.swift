@@ -1278,8 +1278,15 @@ extension FeedRanker {
         let most = max(free, context.postsBehindAFullFeed - selected.count)
         let since = most > free ? context.photographedSince() : []
         var new: [(index: Int, value: Double)] = []
+        /// The occasions of which nothing is told yet and somebody loved something. Their turn
+        /// comes last, and a feed that is nearly full keeps a place for each.
+        var promised: Set<String> = context.heartsAreNotes || RuleSwitches.isDisabled("heart.keepsItsPlace")
+            ? [] : Set(context.assets.lazy.filter { $0.isFavorite }.compactMap {
+                context.eventOfAsset[$0.stableID] ?? context.loved[$0.stableID]
+            }.filter { told[$0] == nil && !shut.contains($0) })
         func hasRoom(for ids: [String]) -> Bool {
-            new.count < free || new.count < most && !since.isDisjoint(with: ids)
+            new.count + (ids.contains(where: left.isLoved) ? 0 : promised.count) < free
+                || new.count < most && !since.isDisjoint(with: ids)
         }
         /// The new posts of an occasion.
         var born: [String: [Int]] = [:]
@@ -1339,6 +1346,7 @@ extension FeedRanker {
         func add(_ post: PreparedPost, to event: String) {
             let ids = post.spec.orderedAssetIDs
             show(ids)
+            promised.remove(event)
             born[event, default: []].append(prepared.count)
             tellings[event, default: 0] += 1
             new.append((prepared.count, left.best(of: ids)))

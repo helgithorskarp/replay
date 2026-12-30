@@ -2156,6 +2156,18 @@ struct FullerFeedTests {
         #expect(feed(before, leaving: untold + better, limit: 40).count == 23)
     }
 
+    /// What somebody loved is asked last. A feed that is nearly full keeps its place.
+    @Test func aFullFeedKeepsAPlaceForAHeart() {
+        var plain = Frame(id: "h", day: 140, axis: 62, worth: 0.2)
+        let before = [told] + others
+        #expect(feed(before, leaving: untold + [plain], limit: 40).count == 22)
+        plain.favourite = true
+        let one = feed(before, leaving: untold + [plain], limit: 22)
+        #expect(one.count == 22 && one.contains(["h"]))
+        let two = feed(before, leaving: untold + [plain], limit: 23)
+        #expect(two.count == 23 && two.contains(["h"]) && two.contains { Set($0) == ["x", "y"] })
+    }
+
     /// Where no post was made of anything, what is there says itself what is good enough,
     /// once all of it was looked at. No page and no paper is ever that.
     @Test func whereNothingWasToldTheBestIsTheFeed() {

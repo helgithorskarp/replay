@@ -119,9 +119,9 @@ public enum RuleSwitches {
         "gen.tripsCorroborate", "gen.twoGoodPictures",
         // generation (1)
         "generation.eventClaimHonesty",
-        // heart (5)
-        "heart.choosesTheTake", "heart.keepsItsPictures", "heart.keepsItsPost",
-        "heart.onNotes", "heart.opensWalls",
+        // heart (6)
+        "heart.choosesTheTake", "heart.keepsItsPictures", "heart.keepsItsPlace",
+        "heart.keepsItsPost", "heart.onNotes", "heart.opensWalls",
         // layout (2)
         "layout.momentPacking", "layout.pagePacking",
         // pack (1), papers (1)
