@@ -205,6 +205,14 @@ struct Life {
     /// both answers are right.
     func isNew(_ post: PostSpec) -> Bool { !wasRead(post) && !readStories.contains(post.id) }
 
+    /// Holds something they photographed after they had met it, and stands with the new ones.
+    func hasGrown(_ post: PostSpec) -> Bool {
+        let own = Set(post.orderedAssetIDs)
+        let met = read.filter { !$0.photographs.isDisjoint(with: own) }.map(\.at).min() ?? .distantFuture
+        let seen = read.reduce(into: Set<String>()) { $0.formUnion($1.photographs) }
+        return own.contains { !seen.contains($0) && (known[$0]?.creationDate ?? .distantPast) > met }
+    }
+
     /// A visit on some day: the order it is read in.
     mutating func arrange() {
         let before = state.queue
@@ -216,7 +224,7 @@ struct Life {
         // Only this day in another year may stand in front although it was read.
         var sawRead = false
         for post in after.dropFirst() {
-            if wasRead(post) { sawRead = true } else if sawRead, isNew(post) {
+            if wasRead(post), !hasGrown(post) { sawRead = true } else if sawRead, isNew(post) {
                 fail("read post before an unread one", post.id)
                 break
             }

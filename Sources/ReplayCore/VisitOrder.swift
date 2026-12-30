@@ -115,16 +115,27 @@ public enum VisitOrder {
                 queue: queue, tellingHistory: tellingHistory, since: readThroughAt
             )
         }
+        // What was photographed after they had the post on the screen, or after they left, they
+        // have not seen: a post grows with its day. Of a clock that runs ahead every picture
+        // says so, and one that was on the screen is not new.
+        let seen = tellingHistory.values.reduce(into: Set<String>()) { seen, records in
+            for record in records where record.wasSeen { seen.formUnion(record.assetIDs) }
+        }
+        func hasSomethingNew(_ post: PostSpec) -> Bool {
+            let date = readAt[post.id].flatMap { $0 > .distantPast ? $0 : nil }
+            guard let since = date ?? lastVisitAt else { return false }
+            return post.orderedAssetIDs.contains {
+                !seen.contains($0) && (assets[$0]?.creationDate ?? .distantPast) > since
+            }
+        }
         var recent: [PostSpec] = []
         var unread: [PostSpec] = []
         var read: [(offset: Int, date: Date, post: PostSpec)] = []
         for (offset, post) in queue.enumerated() where post.id != anniversary {
-            if let date = readAt[post.id] {
-                read.append((offset, date, post))
-            } else if let lastVisitAt, post.orderedAssetIDs.contains(where: {
-                (assets[$0]?.creationDate ?? .distantPast) > lastVisitAt
-            }) {
+            if hasSomethingNew(post) {
                 recent.append(post)
+            } else if let date = readAt[post.id] {
+                read.append((offset, date, post))
             } else {
                 unread.append(post)
             }

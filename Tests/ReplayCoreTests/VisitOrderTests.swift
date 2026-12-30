@@ -143,6 +143,32 @@ struct VisitOrderTests {
         )
     }
 
+    /// Somebody reads the post of the evening, and what they photograph after that joins it.
+    /// The next day it stands with the new ones, not behind all they have never read.
+    @Test
+    func aReadPostWithSomethingNewIsNew() {
+        let posts = "abc".map { post(String($0)) }
+        var grown = posts[0]
+        grown.orderedAssetIDs.append("late")
+        func order(taken daysAgo: Double, wasSeen: Bool = false) -> [String] {
+            var assets = records([grown] + posts.dropFirst(), daysAgo: ["a": 2])
+            assets["late"]?.creationDate = now.addingTimeInterval(-daysAgo * day)
+            return VisitOrder.arrange(
+                queue: [posts[1], grown, posts[2]], assets: assets,
+                tellingHistory: history([(wasSeen ? grown : posts[0], 1)]),
+                lastVisitAt: now.addingTimeInterval(-0.9 * day), now: now, deviceTimeZone: zone
+            ).map(\.id)
+        }
+        // Before they left, and after it.
+        #expect(order(taken: 0.95) == ["a", "b", "c"])
+        #expect(order(taken: 0.5) == ["a", "b", "c"])
+        // It is older than what they read, and only came in later.
+        #expect(order(taken: 1.5) == ["b", "c", "a"])
+        // The clock of the camera runs ahead.
+        #expect(order(taken: -3) == ["a", "b", "c"])
+        #expect(order(taken: -3, wasSeen: true) == ["b", "c", "a"])
+    }
+
     @Test
     func aNewPostAlreadyReadIsNotNew() {
         let posts = "abc".map { post(String($0)) }
