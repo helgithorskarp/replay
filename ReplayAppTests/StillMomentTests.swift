@@ -35,7 +35,11 @@ final class StillMomentTests: XCTestCase {
     }
 
     /// One post for each of them, green on the left and blue on the right.
-    private func open(_ photographs: [Photograph], startsByItself: Bool = true) async throws {
+    ///
+    /// - Parameter isHeld: a finger is there before the first photograph is.
+    private func open(
+        _ photographs: [Photograph], startsByItself: Bool = true, isHeld: Bool = false
+    ) async throws {
         UserDefaults.standard.removeObject(forKey: "replay.resumePostID")
         let model = AppModel(photoLibrary: PhotoLibraryAdapter())
         self.model = model
@@ -91,6 +95,15 @@ final class StillMomentTests: XCTestCase {
         }
         window.rootViewController = UIHostingController(rootView: FeedView().environment(model))
         window.isHidden = false
+        if isHeld {
+            let end = ContinuousClock.now + .seconds(5)
+            while pager?.delegate == nil, .now < end {
+                window.layoutIfNeeded()
+                await Task.yield()
+            }
+            XCTAssertEqual(stills.map(\.assetID), [], "the finger comes first")
+            try hold(true)
+        }
         let isThere = try await until { self.model.picturesInFront == [photographs[0].id] }
         XCTAssertTrue(isThere)
     }
@@ -475,6 +488,31 @@ final class StillMomentTests: XCTestCase {
                 if held == 0.8 { try hold(false) }
             }
         }
+    }
+
+    /// One out of iCloud comes when the page is held already, and nothing of it glides then.
+    func testAPanoramaThatComesUnderAFingerLiesStill() async throws {
+        try await open([Self.coast, Photograph(id: "last")], isHeld: true)
+        let isInFront = try await until { self.stage.front?.assetID == "coast" }
+        XCTAssertTrue(isInFront)
+        let view = try XCTUnwrap(still("coast")), page = window.bounds.width
+        func bare() -> CGFloat {
+            let layer = view.picture.layer.presentation() ?? view.picture.layer
+            let frame = layer.convert(layer.bounds, to: window.layer.presentation())
+            return max(frame.minX, page - frame.maxX)
+        }
+        for _ in 0..<12 {
+            XCTAssertLessThan(bare(), 2, "points beside it")
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        XCTAssertEqual(view.bounds.width, page, accuracy: 1, "all of it")
+        try hold(false)
+        for _ in 0..<12 {
+            XCTAssertLessThan(bare(), 2, "points beside it, let go of")
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        XCTAssertGreaterThan(view.bounds.width, page * 2)
+        XCTAssertFalse(isMoving(view), "it has been seen")
     }
 
     /// The page in front has the pixels of a panorama that is seen from end to end. What

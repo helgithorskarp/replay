@@ -49,9 +49,11 @@ final class StillMomentView: LiveMomentView {
     /// Nil from the moment it begins.
     fileprivate(set) var motion: StillMotion?
     /// A hold brings it to rest while the page opens. Two fingers keep it where they met it.
+    /// A photograph that comes when the finger is there already lies at rest from the start.
     var touch = Touch.none {
         didSet {
-            guard touch != oldValue, stage.front === self else { return }
+            guard touch != oldValue else { return }
+            guard stage.front === self else { return setNeedsLayout() }
             touch == .pinched ? stop() : settle()
         }
     }
@@ -81,7 +83,9 @@ final class StillMomentView: LiveMomentView {
         UIView.performWithoutAnimation {
             picture.bounds = bounds
             picture.center = CGPoint(x: bounds.midX, y: bounds.midY)
-            if let motion { picture.transform = place(motion.stands[0]) }
+            if let motion {
+                picture.transform = touch == .none ? place(motion.stands[0]) : .identity
+            }
             // By how far it has closed and not by a clock, or the page is bare beside it.
             if let closing, let glass = window?.bounds.width, closing.width > glass {
                 let isLeft = min(1, max(0, (bounds.width - glass) / (closing.width - glass)))
