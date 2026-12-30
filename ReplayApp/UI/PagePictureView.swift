@@ -245,11 +245,13 @@ struct PagePictureView: View {
     }
 
     /// Whether a picture that has come takes the place of the one that is held. What is
-    /// sharp stays until something as good is there.
+    /// sharp stays until something as good is there, and another picture of the moment is not.
     static func lands(
-        width: CGFloat, isFinished: Bool, over held: (width: CGFloat, isFinished: Bool)?
+        width: CGFloat, isFinished: Bool, isSibling: Bool = false,
+        over held: (width: CGFloat, isFinished: Bool, isSibling: Bool)?
     ) -> Bool {
-        guard let held, !isFinished else { return true }
+        guard let held else { return true }
+        if isFinished { return !isSibling || held.isSibling || !held.isFinished }
         return !held.isFinished && width >= held.width
     }
 
@@ -282,9 +284,12 @@ struct PagePictureView: View {
             guard generation == requestGeneration,
                   delivery.requestedAssetID == wanted.assetID
             else { return }
+            let isAnother = delivery.usedSiblingFallback
+                || delivery.deliveredAssetID != wanted.assetID
             guard Self.lands(
                 width: Self.wide(delivery.image), isFinished: !delivery.isDegraded,
-                over: image.map { (Self.wide($0), isFinished) }
+                isSibling: isAnother,
+                over: image.map { (Self.wide($0), isFinished, isSibling) }
             ) else { return }
             // A picture is nearly always ready before its page is. One that
             // comes while somebody waits for it comes softly.
@@ -293,8 +298,7 @@ struct PagePictureView: View {
                 image = delivery.image
                 loadedAssetID = wanted.assetID
             }
-            isSibling = delivery.usedSiblingFallback
-                || delivery.deliveredAssetID != wanted.assetID
+            isSibling = isAnother
             isFinished = !delivery.isDegraded
             isUnavailable = false
             MissingPictures.shared.note(wanted.assetID, isMissing: false)

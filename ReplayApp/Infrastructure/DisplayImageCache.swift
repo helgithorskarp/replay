@@ -109,11 +109,12 @@ final class DisplayImageCache: @unchecked Sendable {
     }
 
     /// On a library change: an edited photograph keeps its identifier and gets new pixels.
-    /// Whatever is not known to be as it was goes, and the rest stays.
+    /// Whatever is not known to be as it was goes, and so does another picture that stood in:
+    /// the one that was asked for may have come down. The rest stays.
     func keep(only unchanged: Set<String>) {
         ownersLock.withLock {
             owners = owners.filter { key, ids in
-                if ids.isSubset(of: unchanged) { return true }
+                if ids.count == 1, ids.isSubset(of: unchanged) { return true }
                 entries.removeObject(forKey: key)
                 return false
             }

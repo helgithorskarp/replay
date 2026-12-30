@@ -221,16 +221,33 @@ final class PagePixelsTests: XCTestCase {
         put("edited")
         put("stands-in", from: "edited")
         put("nobody-knows")
-        cache.keep(only: ["same", "stands-in"])
+        put("away", from: "same")
+        cache.keep(only: ["same", "stands-in", "away"])
         XCTAssertTrue(isThere("same"), "nothing happened to it")
         XCTAssertFalse(isThere("edited"))
         XCTAssertFalse(isThere("stands-in"), "these are the pixels of the edited one")
         XCTAssertFalse(isThere("nobody-knows"))
+        XCTAssertFalse(isThere("away"), "it may be here now, and this is another picture")
 
         cache.keep(only: ["same"])
         XCTAssertTrue(isThere("same"), "and not the next time either")
         cache.purge()
         XCTAssertFalse(isThere("same"))
+    }
+
+    /// Another picture of the moment stood in for one that could not be fetched. The change
+    /// may be the photograph itself, come down to the phone.
+    func testWhatStoodInMakesRoomForThePhotographAfterAChange() async throws {
+        let id = try photograph(.blue), retake = try photograph(.green)
+        let model = model([[id]])
+        model.photoLibrary.setSiblingFallbacks([id: [retake]])
+        try inICloud([id], answer: "fails")
+        let before = try await watch(id, model, steps: [])
+        XCTAssertEqual(before.last, .green)
+        try inICloud([])
+        DisplayImageCache.shared.keep(only: [id, retake])
+        let after = try await watch(id, model, steps: [])
+        XCTAssertEqual(after.filter { $0 != .none }, [.blue])
     }
 
     /// Somebody rests on a post, and Photos tells of a change.
@@ -254,7 +271,7 @@ final class PagePixelsTests: XCTestCase {
         func lands(_ width: CGFloat, _ isFinished: Bool, _ held: (CGFloat, Bool)?) -> Bool {
             PagePictureView.lands(
                 width: width, isFinished: isFinished,
-                over: held.map { (width: $0.0, isFinished: $0.1) }
+                over: held.map { (width: $0.0, isFinished: $0.1, isSibling: false) }
             )
         }
         XCTAssertTrue(lands(120, false, nil), "better than nothing")
@@ -264,6 +281,21 @@ final class PagePixelsTests: XCTestCase {
         XCTAssertFalse(lands(1_200, false, (900, true)), "a blurred one of the same size")
         XCTAssertTrue(lands(900, true, (1_200, true)), "it was edited, or its page is smaller")
         XCTAssertTrue(lands(1_200, true, (480, false)))
+    }
+
+    func testAnotherPictureIsShownOnlyWhereThePhotographIsNotSharp() {
+        func lands(over isFinished: Bool, _ isSibling: Bool) -> Bool {
+            PagePictureView.lands(
+                width: 900, isFinished: true, isSibling: true,
+                over: (width: 480, isFinished: isFinished, isSibling: isSibling)
+            )
+        }
+        XCTAssertFalse(lands(over: true, false))
+        XCTAssertTrue(lands(over: false, false), "over the small copy, as before")
+        XCTAssertTrue(lands(over: true, true), "over another one that stood in")
+        XCTAssertTrue(PagePictureView.lands(
+            width: 900, isFinished: true, over: (width: 900, isFinished: true, isSibling: true)
+        ), "and the photograph itself over that")
     }
 
     func testAPageThatIsAskedForAgainStaysSharp() async throws {
@@ -279,6 +311,22 @@ final class PagePixelsTests: XCTestCase {
             glass.width = 240
         })])
         XCTAssertEqual(seen.filter { $0 != .none }, [.red], "the small copy is blue")
+    }
+
+    func testAnotherPictureNeverTakesThePlaceOfASharpOne() async throws {
+        let id = try photograph(.blue), retake = try photograph(.green)
+        let model = model([[id]]), glass = Glass()
+        model.photoLibrary.setSiblingFallbacks([id: [retake]])
+        PageSnapshot.store(
+            .red, as: id, page: size, pixels: CGSize(width: 900, height: 1_200),
+            at: PagePicture(assetID: id, x: 0, y: 0, width: 300, height: 400)
+        )
+        try inICloud([id], answer: "fails")
+        let seen = try await watch(id, model, glass, steps: [(.red, {
+            DisplayImageCache.shared.purge()
+            glass.width = 240
+        })])
+        XCTAssertEqual(seen.filter { $0 != .none }, [.red], "the retake is green")
     }
 
     // MARK: The network comes back
