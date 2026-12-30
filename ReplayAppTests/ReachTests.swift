@@ -1164,6 +1164,33 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(order(here: Set(0..<12)), Array(0..<12))
     }
 
+    /// They chose another year. What they have seen of it is on the phone, and nearly
+    /// everything else has to come out of iCloud first. It comes first all the same.
+    @MainActor
+    func testWhatWasReadIsNotBroughtForwardForBeingOnThePhone() async throws {
+        let model = try makeSixteenDays()
+        model.persisted.checkpoint.lastCompletedAt = .now
+        DeferredFetchGate.shared.pretended = Self.home
+        let isMade = await model.remakeFeed(passGen: model.passGeneration)
+        XCTAssertTrue(isMade)
+        let posts = model.persisted.feedState.queue
+        XCTAssertGreaterThan(posts.count, 10)
+        // Of a feed that was read by half and more, everything counts as new.
+        let read = posts.prefix(posts.count / 2 - 1)
+        read.forEach { model.didShowPost(id: $0.id) }
+        let away = Set(posts.dropFirst(read.count + 1).flatMap(\.orderedAssetIDs))
+        for id in away { model.persisted.signals[id]?.textReadLongestSide = nil }
+        model.persisted.checkpoint.copies = away
+        let isMadeAgain = await model.remakeFeed(passGen: model.passGeneration)
+        XCTAssertTrue(isMadeAgain)
+        let known = Set(read.flatMap(\.orderedAssetIDs))
+        let places = model.persisted.feedState.queue.indices.filter {
+            !known.isDisjoint(with: model.persisted.feedState.queue[$0].orderedAssetIDs)
+        }
+        XCTAssertEqual(places.count, read.count)
+        XCTAssertEqual(places, Array(model.persisted.feedState.queue.indices.suffix(read.count)))
+    }
+
     /// The funeral stands where the ranking put it: behind the first half, or behind twenty.
     /// It is on the phone and nearly everything before it is in iCloud, or the globe has
     /// told most of what was before it, or both.

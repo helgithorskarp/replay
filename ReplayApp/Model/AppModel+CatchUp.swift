@@ -489,10 +489,16 @@ extension AppModel {
         guard let output = await rebuiltFeed(
             readingThrough: DeviceFeedDefaults.openingPosts, passGen: passGen,
             placing: {
+                let ordered = self.inVisitOrder($0, lastVisitAt: lastVisitAt)
+                let readAt = VisitOrder.readDates(
+                    queue: ordered, tellingHistory: self.persisted.feedState.tellingHistory,
+                    since: self.persisted.feedState.readThroughAt
+                )
                 // Posts that were read go to the end, which brings a hard day forward.
                 let placed = OpeningOnThePhone.placing(
-                    self.inVisitOrder($0, lastVisitAt: lastVisitAt),
+                    ordered,
                     isHere: { !self.isSceneActive || self.isOnThePhone($0) },
+                    isRead: { readAt[$0.id] != nil },
                     hardDays: HardDays(
                         assets: self.assetsByStableID, signals: self.persisted.signals
                     )

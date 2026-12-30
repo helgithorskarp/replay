@@ -311,10 +311,16 @@ enum OpeningOnThePhone {
     /// The feed with the best posts that are on the phone in front, out of the first
     /// `among`. A hard day is not brought forward for being on the phone (`HardDays`).
     /// Nothing else changes its order.
+    ///
+    /// - Parameter isRead: what somebody has seen stands at the end, and stays there. It
+    ///   does not come before what they have not seen for being on the phone.
     static func placing(
         _ queue: [PostSpec], opening count: Int = DeviceFeedDefaults.openingPosts,
-        among: Int = among, isHere: (PostSpec) -> Bool, hardDays: HardDays
+        among: Int = among, isHere: (PostSpec) -> Bool,
+        isRead: (PostSpec) -> Bool = { _ in false }, hardDays: HardDays
     ) -> [PostSpec] {
+        let unread = queue.lastIndex { !isRead($0) }.map { $0 + 1 } ?? 0
+        let among = min(among, unread)
         var opening: [PostSpec] = []
         var later: [PostSpec] = []
         for post in queue.prefix(among) {
