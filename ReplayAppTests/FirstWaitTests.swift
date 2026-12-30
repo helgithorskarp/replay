@@ -24,9 +24,7 @@ final class FirstWaitTests: XCTestCase {
 
     // MARK: Away and back
 
-    /// How often iOS has said no to somebody who looks. The mirror answers for every
-    /// photograph its index knows, so that takes a folder (`REPLAY_LIBRARY`) with some it
-    /// has never looked at.
+    /// How often iOS has said no to somebody who looks.
     private let refusals = OSAllocatedUnfairLock(initialState: 0)
 
     private func waitToBeRefused(more already: Int = 0) async {
@@ -123,7 +121,6 @@ final class FirstWaitTests: XCTestCase {
     /// The arrangement that is being made cannot be stopped, and takes seconds of a large
     /// library. The photographs are looked at again beside it.
     func testLookingGoesOnBesideTheArrangementThatWasBeingMade() async throws {
-        try XCTSkipIf(PretendPhone.libraryFolder == nil, "nothing here can be refused")
         let isRefused = OSAllocatedUnfairLock(initialState: false)
         let phone = try await waitingPhone(isRefused: isRefused)
         let model = phone.model
@@ -152,7 +149,6 @@ final class FirstWaitTests: XCTestCase {
     /// The rest of the opening's days goes in front, and no plan names those photographs. The
     /// feed waits for them, so one that was thrown away and forgotten cost the whole chapter.
     func testNothingThatWasInALaneIsForgotten() async throws {
-        try XCTSkipIf(PretendPhone.libraryFolder == nil, "nothing here can be refused")
         let isRefused = OSAllocatedUnfairLock(initialState: false)
         let phone = try await waitingPhone(isRefused: isRefused, all: true)
         let model = phone.model
@@ -189,7 +185,6 @@ final class FirstWaitTests: XCTestCase {
     /// Too hot to look at another photograph just after the return. The feed opens with what
     /// there is, and what stands in the lanes does not keep the rest from the reader.
     func testAPhoneThatIsTooHotAfterTheReturnGoesOnBehindTheReader() async throws {
-        try XCTSkipIf(PretendPhone.libraryFolder == nil, "nothing here can be refused")
         let isRefused = OSAllocatedUnfairLock(initialState: false)
         let phone = try await waitingPhone(isRefused: isRefused, all: true)
         let model = phone.model
@@ -285,6 +280,11 @@ final class FirstWaitTests: XCTestCase {
     /// The next wait can be the real one, and its line stood nearly full from the first moment.
     func testALineOfAWaitWithoutAFeedIsForgotten() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        // The app that runs the tests may wait for a first feed of its own, with a line that
+        // goes to the same place.
+        let own = scene.windows.map { (window: $0, root: $0.rootViewController) }
+        own.forEach { $0.window.rootViewController = UIViewController() }
+        defer { own.forEach { $0.window.rootViewController = $0.root } }
         for end in [AppPhase.emptyLibrary, .permissionDenied] {
             WaitMemory.forget()
             WaitMemory.line = 0.8

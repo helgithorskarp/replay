@@ -94,6 +94,9 @@ def main():
         sys.exit('VisionAdapter no longer makes its reader the way it did')
     write(f'{out}/ReplayApp/Adapters/VisionAdapter.swift', vision.replace(
         opening,
+        # What a test refuses is refused before the folder answers, and asked for a
+        # second time like the rest (`analyze`).
+        '        do { try refusal() } catch { try refusal() }\n'
         '        if let known = FolderReadings.analysis(\n'
         '            of: assetID, plate: Self.plate(of: image)\n'
         '        ) { return known }\n' + opening).replace(
