@@ -219,6 +219,8 @@ final class PretendPhone {
             if visit != model.visitNumber {
                 if model.firstPassComplete { orderOfTheVisit = asItBegan(posts) }
                 turnedTo = nil
+                // Nobody turned away from the last page of the visit before.
+                page = nil
             }
             visit = model.visitNumber
             isAtTheEnd = false

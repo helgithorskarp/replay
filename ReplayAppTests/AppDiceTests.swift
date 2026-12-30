@@ -604,6 +604,8 @@ final class DiceLife {
 
     private func endAndOpen(isSameVisit: Bool = true) async throws {
         timesEnded += 1
+        // What came in since the last look is on the screen by now.
+        phone.look()
         let place = phone.turnedTo
         let wasThere = place.map { id in phone.posts.contains { $0.id == id } } ?? false
         let wasFinished = phone.model.firstPassComplete
