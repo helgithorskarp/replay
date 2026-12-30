@@ -46,27 +46,51 @@ extension AppModel {
     /// is in the order of the hearts, and a feed moves up where a post has left.
     func song(for post: PostSpec, in row: [PostSpec]) -> FeedSong? {
         measureOwnSongs()
-        playback.songOfThePage = { [weak self] in self?.song(of: post, among: row)?.url }
-        return song(of: post, among: row)
+        let song = song(of: post, among: row)
+        playback.songOfThePage = { [weak self] in
+            let song = self?.song(of: post, among: row)?.url
+            self?.playback.songAskedFor = song.map { (post.id, $0) }
+            return song
+        }
+        playback.songAskedFor = (song?.url).map { (post.id, $0) }
+        return song
+    }
+
+    /// The page in front keeps the song it plays for as long as that can be played, also
+    /// when the songs would be dealt otherwise by now. Only their own come before the app's.
+    private func songInFront(in library: MusicLibrary) -> (post: String, song: FeedSong)? {
+        guard let front = playback.songInFront, let song = library.song(at: front.song),
+              library.ownSongs.isEmpty || MusicLibrary.isOwn(song.id)
+        else { return nil }
+        return (front.post, song)
     }
 
     private func song(of post: PostSpec, among row: [PostSpec]) -> FeedSong? {
         guard let library = songs,
               let place = row.firstIndex(where: { $0.id == post.id })
         else { return song(for: post) }
+        // It matters to the pages beside it, and to none that somebody jumps to.
+        let near = row[max(0, place - 1)..<min(row.count, place + 2)].map(\.id)
+        let front = songInFront(in: library).flatMap { near.contains($0.post) ? $0 : nil }
+        if let front, front.post == post.id { return front.song }
         let unwanted = unwantedSongs
-        func id(_ at: Int) -> String? {
-            row.indices.contains(at) ? song(for: row[at])?.id : nil
+        func given(_ at: Int) -> FeedSong? {
+            row[at].id == front?.post ? front?.song : song(for: row[at])
         }
+        func id(_ at: Int) -> String? {
+            row.indices.contains(at) ? given(at)?.id : nil
+        }
+        // What plays in front stays as well.
         func isAskedFor(_ at: Int) -> Bool {
-            row.indices.contains(at) && choice(for: row[at], in: library)?.wasAskedFor == true
+            row.indices.contains(at) && (row[at].id == front?.post
+                || choice(for: row[at], in: library)?.wasAskedFor == true)
         }
         let own = library.ownSongs.count
         if (own == 0 ? library.tracks.count : own) < 3 {
             // Two songs take turns, counted from a post that somebody asked another for.
             let from = (place..<row.count).first(where: isAskedFor)
                 ?? (0..<place).last(where: isAskedFor) ?? 0
-            let song = song(for: row[from])
+            let song = given(from)
             guard let song, (from - place) % 2 != 0 else { return song }
             return library.another(than: song.id, avoiding: []) ?? song
         }
@@ -80,10 +104,10 @@ extension AppModel {
         while start > 0, givesWay(start) || id(start - 1) == id(start) { start -= 1 }
         var played: FeedSong?
         for at in start...place {
-            guard let own = song(for: row[at]),
+            guard let own = given(at),
                   givesWay(at) || own.id == played?.id && !isAskedFor(at)
             else {
-                played = song(for: row[at])
+                played = given(at)
                 continue
             }
             let beside = Set([own.id, played?.id, id(at + 1)].compactMap(\.self))
@@ -215,6 +239,7 @@ extension AppModel {
         persisted.preferences.otherSongs[post.id] = others + heard + [next.id]
         indexNeedsSaving = indexNeededSaving
         saveReaderSoon()
+        playback.songAskedFor = (post.id, next.url)
         playback.transitionMusic(to: next.url)
     }
 

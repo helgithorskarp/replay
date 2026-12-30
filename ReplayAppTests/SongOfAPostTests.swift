@@ -592,10 +592,18 @@ final class SongOfAPostTests: XCTestCase {
         XCTAssertEqual(model.song(for: post, in: model.posts)?.id, own[2].id)
         XCTAssertEqual(model.playback.unplayableSongs, [own[0].url, own[1].url])
 
-        // It is back when the app is opened again.
+        // It is back when the app is opened again. The page goes on with what it plays, and
+        // has its own song when it is turned to once more.
         model.playback.leave()
         try SongLoudnessTests.write(0.0001, to: own[0].url)
         model.playback.enter()
+        for _ in 0..<200 where !model.playback.unplayableSongs.isEmpty {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        try await plays(own[2].url)
+        XCTAssertEqual(model.playback.songWanted, own[2].url)
+        model.playback.transitionMusic(to: nil)
+        model.playback.transitionMusic(to: model.song(for: post, in: model.posts)?.url)
         try await plays(own[0].url)
 
         // Nothing they brought can be opened.
@@ -604,6 +612,89 @@ final class SongOfAPostTests: XCTestCase {
         model.playback.enter()
         let given = model.musicLibrary?.song(id: post.trackID)?.url
         try await plays(given)
+    }
+
+    /// Taking a song away is heard where it plays and nowhere else.
+    @MainActor
+    func testDeletingASongLeavesAnotherOneThatPlaysAlone() throws {
+        let folder = try XCTUnwrap(MusicLibrary.personalMusicDirectory())
+        let files = (0..<3).map { folder.appending(path: "three-\($0).m4a") }
+        defer { for file in files { try? FileManager.default.removeItem(at: file) } }
+        let model = try model(posts: 12)
+        func open(_ place: Int) -> URL? {
+            model.playback.transitionMusic(
+                to: model.song(for: model.posts[place], in: model.posts)?.url
+            )
+            return model.playback.songWanted
+        }
+        for place in 0..<11 {
+            for gone in 0..<2 {
+                for file in files { try Data("x".utf8).write(to: file) }
+                model.persisted.preferences.otherSongs = [:]
+                model.dealtSongs = [:]
+                model.playback.transitionMusic(to: nil)
+                XCTAssertEqual(model.refreshPersonalSongs().count, 3)
+                for before in 0..<place { _ = open(before) }
+                let playing = try XCTUnwrap(open(place))
+                let others = try XCTUnwrap(model.musicLibrary?.personalTracks)
+                    .filter { $0.url != playing }
+                model.removePersonalSong(others[gone])
+                XCTAssertEqual(model.playback.songWanted, playing, "page \(place)")
+                // Turning the page is heard, there and back.
+                XCTAssertEqual(open(place + 1), others[1 - gone].url, "page \(place)")
+                XCTAssertEqual(open(place), playing, "page \(place)")
+                // Another one is another one than what is heard.
+                model.playAnotherSong(for: model.posts[place])
+                XCTAssertEqual(model.playback.songWanted, others[1 - gone].url, "page \(place)")
+            }
+        }
+    }
+
+    /// One of three files is damaged. Whoever comes back to a page with a good song hears it
+    /// go on, however the songs would be dealt with the damaged one among them.
+    @MainActor
+    func testComingBackLeavesASongThatPlaysAlone() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let own = (0..<3).map { index in
+            PersonalMusicTrack(
+                id: "personal:\(index).wav", url: folder.appending(path: "\(index).wav"),
+                displayName: "\(index)"
+            )
+        }
+        try Data("x".utf8).write(to: own[0].url)
+        for song in own[1...] { try SongLoudnessTests.write(0.0001, to: song.url) }
+        let model = try model()
+        model.musicLibrary?.personalTracks = own
+        for (place, song) in [0, 1, 2, 1, 2, 1, 2, 1].enumerated() {
+            model.dealtSongs[model.posts[place].id] = own[song].id
+        }
+        func until(_ isTrue: () -> Bool) async throws {
+            for _ in 0..<200 where !isTrue() { try await Task.sleep(for: .milliseconds(25)) }
+            XCTAssertTrue(isTrue())
+        }
+        func open(_ place: Int) {
+            model.playback.transitionMusic(
+                to: model.song(for: model.posts[place], in: model.posts)?.url
+            )
+        }
+        model.playback.enter()
+        defer { model.playback.stop() }
+        open(0)
+        try await until { model.playback.unplayableSongs == [own[0].url] }
+        open(3)
+        let playing = try XCTUnwrap(model.playback.songWanted)
+        try await until { model.playback.songHeard == playing }
+        for _ in 0..<2 {
+            model.playback.leave()
+            model.playback.enter()
+            try await until { model.playback.unplayableSongs.isEmpty }
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(model.playback.songWanted, playing)
+        }
+        open(4)
+        XCTAssertNotEqual(model.playback.songWanted, playing)
     }
 
     /// Once may be the post. Twice is the song.

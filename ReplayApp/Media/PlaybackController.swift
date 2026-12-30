@@ -72,6 +72,10 @@ final class PlaybackController {
     /// The song the page in front should play as things are now. Asked again when one
     /// would not open and when the reader's own songs are others.
     @ObservationIgnored var songOfThePage: (() -> URL?)?
+    /// The post that asked for a song last, and what it was given.
+    @ObservationIgnored var songAskedFor: (post: String, song: URL)?
+    /// The same of the page that has been turned to.
+    @ObservationIgnored private(set) var songInFront: (post: String, song: URL)?
 
     typealias SongOpener = @MainActor (URL, TimeInterval) async -> (any SongPlaying)?
     typealias OutputReader = @MainActor () -> [AVAudioSession.Port]
@@ -131,13 +135,15 @@ final class PlaybackController {
     /// beginning, also when it was heard before: that is the part people know.
     func transitionMusic(to url: URL?) {
         if url != desk.wantedSong { songPositions.removeAll() }
+        songInFront = songAskedFor?.song == url ? songAskedFor : nil
         change { $0.showSong(url) }
     }
 
-    /// Songs whose file would not open. Tried again when the app comes back.
+    /// Songs whose file would not open. After the app has come back each is tried again
+    /// when it is its turn, and the page in front goes on with the song it has.
     var unplayableSongs: Set<URL> { desk.unplayableSongs }
 
-    /// The reader's own songs are others now, or a file may be back.
+    /// The reader's own songs are others now.
     func songsMayHaveChanged() {
         change { $0.tryEverySongAgain() }
         askForTheSongAgain()
@@ -154,6 +160,7 @@ final class PlaybackController {
         videoPreparationTask?.cancel()
         songPositions.removeAll()
         songOfThePage = nil
+        songInFront = nil
         activeVideoAssetID = nil
         keptClipIDs = []
         change { $0.clear() }
@@ -191,8 +198,10 @@ final class PlaybackController {
             guard current == visit else { return }
             self.leftAt = nil
             let away = leftAt.duration(to: .now) / .seconds(1)
-            change { $0.enter(awayFor: Float(away), anotherAppIsPlaying: busy) }
-            if !unplayableSongs.isEmpty { songsMayHaveChanged() }
+            change {
+                $0.tryEverySongAgain()
+                $0.enter(awayFor: Float(away), anotherAppIsPlaying: busy)
+            }
         }
     }
 

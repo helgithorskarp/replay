@@ -453,8 +453,8 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertFalse(playback.isSpeakerOff)
     }
 
-    /// Its file is damaged or gone: another one plays at once, and it is tried again when
-    /// the app comes back.
+    /// Its file is damaged or gone: another one plays at once and goes on when the app comes
+    /// back. The first is tried again when a page asks for it.
     func testASongThatDoesNotOpenIsReplacedAndTriedAgain() async throws {
         broken = [first]
         let playback = makeController()
@@ -470,6 +470,11 @@ final class PlaybackSoundTests: XCTestCase {
         playback.leave()
         await wait(200)
         playback.enter()
+        try await until { playback.unplayableSongs.isEmpty }
+        await wait(500)
+        XCTAssertEqual(playback.songWanted, second)
+        XCTAssertFalse(opened.contains { $0.url == first })
+        playback.transitionMusic(to: first)
         try await until { self.opened.last?.url == self.first && self.opened.last?.song.isPlaying == true }
 
         // Every one is broken: it is tried once and not without end.
