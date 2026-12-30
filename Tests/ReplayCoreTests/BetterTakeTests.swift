@@ -150,6 +150,69 @@ struct BetterTakeTests {
         #expect(try shown(after: 90) == ["soft"])
     }
 
+    /// The cloud went by between two presses, and the feed had the first of them.
+    @Test("Of a dim picture the brighter take is shown, also one that had lost before")
+    func theBrighterBird() throws {
+        func shown(
+            light: Double = 0, looks: Double = 0.78, loved: Bool = false, lost: Bool = false,
+            closer: Double = 0, sharp: Bool = true, faces: Int = 0, first: Double = -50,
+            after seconds: Double = 12
+        ) throws -> [String] {
+            var roll = Roll()
+            roll.add("dim", at: 0, print: 1, aesthetic: 0.78, star: loved,
+                     plate: Scene(7).plate(gain: 0.6, lift: first), label: "bird")
+            let plate = Scene(7).plate(x: closer, y: closer, side: 1 - closer, gain: 0.6, lift: light)
+            roll.add("bright", at: seconds, print: 1, off: 0.2, faces: faces, aesthetic: looks,
+                     plate: sharp ? plate : plate.outOfFocus(), label: "bird")
+            if lost { roll.lost = ["bright"] }
+            return try roll.rank([("day", ["dim"])], takes: ["dim", "bright"])
+                .posts.flatMap(\.orderedAssetIDs)
+        }
+        #expect(try shown() == ["bright"])
+        #expect(try shown(lost: true) == ["bright"])
+        // Of the same view it may look a hair plainer, and from elsewhere it may not.
+        #expect(try shown(looks: 0.77) == ["bright"])
+        #expect(try shown(looks: 0.74) == ["dim"])
+        #expect(try shown(closer: 0.25) == ["bright"])
+        #expect(try shown(looks: 0.77, closer: 0.25) == ["dim"])
+        // Hardly brighter, out of focus, somebody else in it, or later in the day.
+        #expect(try shown(light: -48) == ["dim"])
+        #expect(try shown(sharp: false) == ["dim"])
+        #expect(try shown(faces: 2) == ["dim"])
+        #expect(try shown(after: 90) == ["dim"])
+        // What was bright enough stays, and so does what somebody gave a heart.
+        #expect(try shown(light: 80, first: 40) == ["dim"])
+        #expect(try shown(loved: true) == ["dim"])
+    }
+
+    /// The reader of heads calls somebody turned away in one and not in the other, although
+    /// nobody moved.
+    @Test("No brighter take costs a smile, open eyes or a face")
+    func theBrighterFaces() throws {
+        func shown(
+            _ bright: FaceExpression?, quality: Double = 0.5, closer: Double = 0
+        ) throws -> [String] {
+            var roll = Roll()
+            roll.add("dim", at: 0, print: 1, faces: 2, aesthetic: 0.78,
+                     plate: Scene(7).plate(gain: 0.6, lift: -50), quality: 0.5)
+            roll.add("bright", at: 3, print: 1, off: 0.2, faces: 2, aesthetic: 0.78,
+                     plate: Scene(7).plate(x: closer, y: closer, side: 1 - closer, gain: 0.6),
+                     quality: quality)
+            roll.smile("dim", FaceExpression(faces: 2, smiling: 2, away: 1))
+            if let bright { roll.smile("bright", bright) }
+            return try roll.rank([("day", ["dim"])], takes: ["dim", "bright"])
+                .posts.flatMap(\.orderedAssetIDs)
+        }
+        #expect(try shown(FaceExpression(faces: 2, smiling: 2, away: 1)) == ["bright"])
+        #expect(try shown(FaceExpression(faces: 2, smiling: 2, away: 2)) == ["bright"])
+        #expect(try shown(FaceExpression(faces: 2, smiling: 2, away: 2), closer: 0.25) == ["dim"])
+        #expect(try shown(FaceExpression(faces: 2, smiling: 2, away: 1), closer: 0.25) == ["bright"])
+        #expect(try shown(FaceExpression(faces: 2, smiling: 1, away: 1)) == ["dim"])
+        #expect(try shown(FaceExpression(faces: 2, smiling: 2, shut: 1, away: 1)) == ["dim"])
+        #expect(try shown(FaceExpression(faces: 2, smiling: 2, away: 1), quality: 0.4) == ["dim"])
+        #expect(try shown(nil) == ["dim"])
+    }
+
     @Test("A smile does not count while somebody else turns away for it, a laugh does")
     func theOtherTurnsAway() {
         var roll = Roll()

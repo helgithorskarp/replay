@@ -697,6 +697,58 @@ public enum SameShot {
         }
     }
 
+    /// On average a picture this dark is dim (0 is black and 255 white), and one with this
+    /// much more light is clearly brighter. In 18 libraries 13 pictures give way for it, and
+    /// looked at side by side none of them to a worse one.
+    static let dim: Float = 100
+    static let brighter: Float = 1.2
+    /// From one outline to another this alike nobody turned their head.
+    static let nobodyMoved: Float = 0.9
+
+    /// The clearly brighter take of a dim picture, whatever it shows. Of the same view it may
+    /// look a hair plainer, and from a step further on it has to look as good. Everything else
+    /// is as in `sharperTake`: nobody less happy, and nothing out of focus for it.
+    static func brighterTake(
+        of id: String, among others: [String], in context: Context,
+        worth: (String) -> Double?, if isFree: (String) -> Bool = { _ in true }
+    ) -> String? {
+        func pixels(_ id: String) -> GreyPixels? {
+            (context.plates[id] ?? context.lostPlates[id])?.pixels()
+        }
+        guard !RuleSwitches.isDisabled("takes.brightBeforeDim"), !context.isLoved(id),
+              let asset = context.assets[id], asset.mediaType != .video,
+              let mine = context.signals[id], let shown = pixels(id), shown.light < dim
+        else { return nil }
+        let detail = shown.crispness, outline = shown.outline
+        return others.filter { other in
+            guard other != id, let take = context.assets[other], take.mediaType != .video,
+                  abs(take.creationDate.timeIntervalSince(asset.creationDate)) <= retakeWindow,
+                  max(take.pixelWidth, take.pixelHeight) * 2
+                      >= max(asset.pixelWidth, asset.pixelHeight),
+                  let its = context.signals[other], !isNewCast(mine, its),
+                  mine.aestheticScore - its.aestheticScore <= plainer,
+                  let distance = distance(mine, its), distance <= standingDistance,
+                  (worth(id) ?? 0) - (worth(other) ?? 0) <= pageIsWorth,
+                  let plate = pixels(other), plate.light >= brighter * shown.light,
+                  plate.crispness >= softer * detail,
+                  isSame(asset, take, in: context) else { return false }
+            let likeness = outline.likeness(to: plate.outline)
+            guard likeness >= sameView || its.aestheticScore >= mine.aestheticScore
+            else { return false }
+            guard mine.faceQuality != nil || its.faceQuality != nil else { return isFree(other) }
+            guard let one = mine.expression, var two = its.expression,
+                  let here = mine.faceQuality, let there = its.faceQuality,
+                  there >= here - FaceQuality.clearlyBetter else { return false }
+            // The reader of heads wavers when only the light is another.
+            if likeness >= nobodyMoved { two.away = min(two.away, one.away) }
+            return two.isAsHappy(as: one) && isFree(other)
+        }.max {
+            let one = context.signals[$0]?.aestheticScore ?? 0
+            let two = context.signals[$1]?.aestheticScore ?? 0
+            return (one, $1) < (two, $0)
+        }
+    }
+
     /// Other photographs of a view with nobody in it, from the same moment.
     static func views(
         of id: String, among others: [String], in context: Context
@@ -1107,6 +1159,9 @@ private extension GreyPixels {
         }
         return near / far
     }
+
+    /// How bright it is on average.
+    var light: Float { values.reduce(0, +) / Float(max(1, values.count)) }
 
     /// The picture at a quarter of its size, with the light around each place taken out.
     var outline: GreyPixels {

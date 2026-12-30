@@ -1475,6 +1475,8 @@ struct Roll {
     private(set) var assets: [AssetRecord] = []
     private(set) var signals: [String: VisionSignals] = [:]
     private var plates: [String: GreyPlate] = [:]
+    /// Those that lost to another take before anybody scored them.
+    var lost: Set<String> = []
     private static let start = Date(timeIntervalSince1970: 1_600_000_000)
 
     /// `off` is the distance between this frame's print and the seed's own, and
@@ -1545,10 +1547,13 @@ struct Roll {
     var context: SameShot.Context { context(plates: true) }
 
     private func context(plates used: Bool) -> SameShot.Context {
-        SameShot.Context(
+        var context = SameShot.Context(
             assets: Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) }),
-            signals: signals, configuration: .default, plates: used ? plates : [:]
+            signals: signals, configuration: .default,
+            plates: used ? plates.filter { !lost.contains($0.key) } : [:]
         )
+        if used { context.lostPlates = plates.filter { lost.contains($0.key) } }
+        return context
     }
 
     var cluster: ClusterCandidate { cluster("all", assets.map(\.stableID)) }

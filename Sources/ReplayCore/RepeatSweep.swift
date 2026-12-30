@@ -238,24 +238,26 @@ extension FeedRanker {
                     rivals.removeAll { $0 == best }
                 }
                 let soft = shown
-                func sharper(
+                func clearer(
                     among takes: [String], if isWanted: (String) -> Bool = { _ in true }
                 ) -> String? {
                     SameShot.sharperTake(
                         of: soft, among: takes, in: shot, worth: context.worth, if: isWanted
+                    ) ?? SameShot.brighterTake(
+                        of: soft, among: takes, in: shot, worth: context.worth, if: isWanted
                     )
                 }
                 // Asked last of all, because it compares the pixels of every neighbour.
-                if let sharp = sharper(among: others, if: isFree) { shown = sharp }
+                if let clear = clearer(among: others, if: isFree) { shown = clear }
                 let unasked = rivals.isEmpty ? [] : ([id] + rivals).filter {
                     context.signals[$0]?.expression == nil
                 }
                 if pages.hasRoom(around: id, showing: shown) {
                     var takes = rivals.isEmpty
                         ? SameShot.views(of: id, among: others, in: shot) : [id] + rivals
-                    // No page is worth the blurred take that was just exchanged, nor one that
-                    // nobody can say is sharp.
-                    if shown != soft { takes = takes.filter { sharper(among: [$0]) != nil } }
+                    // No page is worth the blurred or dim take that was just exchanged, nor one
+                    // that nobody can say is clearer.
+                    if shown != soft { takes = takes.filter { clearer(among: [$0]) != nil } }
                     let fuller = pages.fuller(than: shown, among: takes, if: isFree)
                     if let first = fuller.first, first.isCertain {
                         shown = first.id

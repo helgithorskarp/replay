@@ -214,8 +214,8 @@ public enum RuleSwitches {
         "wall.screenRecordedClip", "wall.screenshotFaceGuard",
         "wall.screenshotWords", "wall.semanticUtility", "wall.sizeIsOfItsTime",
         "wall.utilityJunkClass", "wall.utilityVision",
-        // takes (2): which of several takes of one moment is shown.
-        "takes.sharpBeforeHappy", "takes.sharpWithoutFaces",
+        // takes (3): which of several takes of one moment is shown.
+        "takes.brightBeforeDim", "takes.sharpBeforeHappy", "takes.sharpWithoutFaces",
         // vision (1)
         "vision.textReadRepeatsCorroborate",
     ]
