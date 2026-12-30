@@ -55,6 +55,8 @@ final class PretendPhone {
     private(set) var pagesTakenAway: [String] = []
     /// The feed as the visit found it, before anything that came later.
     private(set) var orderOfTheVisit: [PostSpec]?
+    /// The app goes on while nobody looks, so this is written down when the visit begins.
+    private var begun: (visit: Int, queue: [PostSpec])?
     /// What was on the glass and counts as read, since somebody last asked.
     private var pagesRead: [PostSpec] = []
     /// The app's own last write of what the reader did.
@@ -118,6 +120,8 @@ final class PretendPhone {
         // A burst of changes is heard after a moment, and not after half a minute.
         model.libraryChangeCoalescer = LibraryChangeCoalescer(quietWindow: 0.15, maxDefer: 0.6)
         self.model = model
+        begun = nil
+        writeDownHowAVisitBegins(in: model)
         page = nil
         isAtTheEnd = false
         visit = 0
@@ -213,7 +217,7 @@ final class PretendPhone {
         if page == nil || visit != model.visitNumber {
             // The app was ended and is open again: that alone is the same visit.
             if visit != model.visitNumber {
-                if model.firstPassComplete { orderOfTheVisit = posts }
+                if model.firstPassComplete { orderOfTheVisit = asItBegan(posts) }
                 turnedTo = nil
             }
             visit = model.visitNumber
@@ -246,6 +250,22 @@ final class PretendPhone {
             show(next, byHand: false)
         }
         lastIDs = posts.map(\.id)
+    }
+
+    /// The app sets the order first, and then says that a new visit has begun.
+    private func writeDownHowAVisitBegins(in model: AppModel) {
+        withObservationTracking { _ = model.visitNumber } onChange: { [weak self, weak model] in
+            MainActor.assumeIsolated {
+                guard let self, let model, model === self.model else { return }
+                self.begun = (model.visitNumber + 1, model.persisted.feedState.queue)
+                Task { self.writeDownHowAVisitBegins(in: model) }
+            }
+        }
+    }
+
+    private func asItBegan(_ posts: [PostSpec]) -> [PostSpec] {
+        guard let begun, begun.visit == model.visitNumber else { return posts }
+        return begun.queue.compactMap { old in posts.first { $0.id == old.id } }
     }
 
     /// The feed as the pager last had it.
