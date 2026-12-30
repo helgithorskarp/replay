@@ -937,9 +937,21 @@ final class ReachTests: XCTestCase {
     /// under somebody's eyes: when that post is on screen, it comes the next time.
     @MainActor
     func testWhatWouldJoinThePostOnScreenComesTheNextTime() async throws {
+        try await waitsUntilTheReaderHasGone(besides: [])
+    }
+
+    /// The dinner after it is another story, and is told at once. That does not make what
+    /// waits old.
+    @MainActor
+    func testWhatWaitsForTheReaderStaysNew() async throws {
+        try await waitsUntilTheReaderHasGone(besides: (0..<5).map { "dinner-\($0)" })
+    }
+
+    @MainActor
+    private func waitsUntilTheReaderHasGone(besides dinner: [String]) async throws {
         DeferredFetchGate.shared.pretended = Self.home
         // Ten days of five photographs. The last one was not there yet.
-        let ids = (0..<10).flatMap { day in (0..<5).map { "d\(day)-\($0)" } }
+        let ids = (0..<10).flatMap { day in (0..<5).map { "d\(day)-\($0)" } } + dinner
         let late = "d0-4"
         let model = makeModel(ids, copies: [], cloud: Cloud())
         model.musicLibrary = try MusicLibrary.load()
@@ -949,15 +961,15 @@ final class ReachTests: XCTestCase {
         let junk = try XCTUnwrap(probes.junkProbe).weights
         let best = (0..<768).sorted { worth[$0] - junk[$0] > worth[$1] - junk[$1] }
         for (index, id) in ids.enumerated() {
-            let (day, shot) = (index / 5, index % 5)
+            let (day, shot) = (index / 5, index % 5), isDinner = index >= 50
             model.persisted.assets[index].creationDate = .now.addingTimeInterval(
-                -Double(500 + 9 * day) * 86_400 + Double(shot) * 600
+                -Double(isDinner ? 498 : 500 + 9 * day) * 86_400 + Double(shot) * 600
             )
             // Pictures of one day look related. They are good, and none of them so good that it
             // would be a post without the others.
             var look = [Double](repeating: 0, count: 768)
-            look[best[day]] = 0.74
-            look[best[10 + index]] = 0.67
+            look[best[isDinner ? 60 : day]] = 0.74
+            look[best[isDinner ? 61 + shot : 10 + index]] = 0.67
             var signals = VisionSignals(assetID: id, aestheticScore: 0.7, featureVector: look)
             signals.textReadLongestSide = 1_024
             signals.framing = PhotoFraming()
@@ -966,14 +978,15 @@ final class ReachTests: XCTestCase {
         }
         model.persisted.feedState.queue = []
         let library = model.persisted.assets
-        model.persisted.assets.removeAll { $0.stableID == late }
+        let new = Set([late] + dinner)
+        model.persisted.assets.removeAll { new.contains($0.stableID) }
         model.rebuildAssetIndex()
         let isMade = await model.remakeFeed(passGen: model.passGeneration)
         XCTAssertTrue(isMade)
         model.persisted.checkpoint.lastCompletedAt = .now
         model.persisted.assets = library
         model.rebuildAssetIndex()
-        model.owe([late])
+        model.owe(new)
         func day() -> PostSpec? {
             model.persisted.feedState.queue.first { $0.orderedAssetIDs.contains("d0-0") }
         }
@@ -987,7 +1000,11 @@ final class ReachTests: XCTestCase {
         model.didShowPost(id: before.id)
         await arrange()
         XCTAssertEqual(day(), before)
-        XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, [late])
+        XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, new)
+        XCTAssertEqual(
+            model.persisted.feedState.queue.contains { !new.isDisjoint(with: $0.orderedAssetIDs) },
+            !dinner.isEmpty
+        )
         XCTAssertTrue(model.isBehind, "opened again, it is asked for")
         model.didShowPost(id: other.id, previousID: before.id)
         await arrange()

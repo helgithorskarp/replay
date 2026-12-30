@@ -395,6 +395,9 @@ extension AppModel {
             waiting.formUnion(newAssetIDs.intersection(post.orderedAssetIDs)
                 .subtracting(now.orderedAssetIDs).filter { !wasRefused($0) })
         }
+        // What came with them stays new as long as they wait. Else a later picture of the
+        // same day that did get in would make them old (`photographedSince`).
+        if !heldBack.isEmpty { heldBack.formUnion(newAssetIDs.filter { !wasRefused($0) }) }
         if isALot {
             await readTheRestOfTheFeed(passGen: passGen)
             if await passShouldLeave(passGen: passGen, at: "catchUp.rest") { return false }
