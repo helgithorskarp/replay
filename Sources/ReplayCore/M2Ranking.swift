@@ -1963,6 +1963,9 @@ public enum FeedRanker {
             rejectionReasons[prepared[$0].candidate.id, default: []].insert("gathered-with-its-kind")
         }
         claimWhatIsShown(selected: selected, prepared: &prepared, context: context)
+        letFillerWait(
+            in: &selected, prepared: prepared, assetsByID: withHearts, context: context
+        )
         if repeats.frames + repeats.withdrawn.count + repeats.sources
             + repeats.betterTakes.count > 0 {
             warnings.append(

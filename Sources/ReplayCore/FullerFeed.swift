@@ -2677,7 +2677,7 @@ extension FeedRanker {
     /// first, each away from other posts of the same day. What was there keeps its order,
     /// and the last post stays the last.
     private static func weave(
-        _ new: [Int], into selected: inout [Int],
+        _ new: [Int], into selected: inout [Int], from start: Int = 0,
         prepared: [PreparedPost], assetsByID: [String: AssetRecord], context: RankingContext,
         isAboutCompanion: (PostSpec) -> Bool
     ) {
@@ -2686,7 +2686,7 @@ extension FeedRanker {
         /// One or two posts have no last word to keep.
         let ending = selected.count > 2 ? 1 : 0
         let head = min(
-            selected.count - ending, max(0, window - context.feedState.queue.count)
+            selected.count - ending, max(start, window - context.feedState.queue.count, 0)
         )
         let tail = selected.count - head
         let daysOf = Dictionary(uniqueKeysWithValues: Set(selected + new).map { index in
@@ -2721,5 +2721,40 @@ extension FeedRanker {
                 .min { $0.1 < $1.1 }?.0
             selected.insert(index, at: quietest ?? ideal)
         }
+    }
+
+    /// One or two pictures that only the last look let in are filler as often as not. Three
+    /// are a story like any other. So when everything is put together, whatever is still that
+    /// small waits for the last third of the feed, and nobody meets one every few posts from
+    /// the first screenful on. None is left out, and one that somebody loves does not wait.
+    /// In a small library they may be half of all there is. Then they begin as early as it
+    /// takes to keep something else between them.
+    static func letFillerWait(
+        in selected: inout [Int], prepared: [PreparedPost],
+        assetsByID: [String: AssetRecord], context: RankingContext
+    ) {
+        guard !RuleSwitches.isDisabled("full.fillerWaits") else { return }
+        let loved = Set(context.feedState.readerChoices.loved.flatMap(\.post.orderedAssetIDs))
+        let filler = selected.filter { index in
+            let spec = prepared[index].spec
+            return spec.provenance.clusterID.contains(toldLast) && spec.orderedAssetIDs.count < 3
+                && !spec.orderedAssetIDs.contains {
+                    loved.contains($0) || assetsByID[$0]?.isFavorite == true
+                }
+        }
+        guard !filler.isEmpty else { return }
+        selected.removeAll(where: filler.contains)
+        weave(
+            filler, into: &selected,
+            from: min(selected.count * 2 / 3, selected.count - filler.count),
+            prepared: prepared, assetsByID: assetsByID, context: context,
+            isAboutCompanion: { spec in
+                spec.orderedAssetIDs.count { id in
+                    (context.signals[id]?.sceneLabels ?? []).contains {
+                        SceneWords.companion($0.label) != nil
+                    }
+                } * 2 > spec.orderedAssetIDs.count
+            }
+        )
     }
 }

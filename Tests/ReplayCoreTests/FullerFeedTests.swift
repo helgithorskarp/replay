@@ -164,7 +164,9 @@ struct FullerFeedTests {
             loved: loved,
             telling: { event, ids in
                 pageless.isSuperset(of: ids)
-                    ? nil : Self.post(event, ids, at: byID[ids[0]]?.creationDate)
+                    ? nil : Self.post(
+                        event + FeedRanker.toldLast + ids[0], ids, at: byID[ids[0]]?.creationDate
+                    )
             }
         )
         var prepared = posts.enumerated().map { number, frames in
@@ -203,6 +205,9 @@ struct FullerFeedTests {
             )
             _ = FeedRanker.gather(
                 selected: &selected, prepared: &prepared, assetsByID: byID, context: context
+            )
+            FeedRanker.letFillerWait(
+                in: &selected, prepared: prepared, assetsByID: byID, context: context
             )
         }
         let held = state.queue.map { old in outcome.rejoined.first { $0.id == old.id } ?? old }
@@ -1467,6 +1472,44 @@ struct FullerFeedTests {
         var rest = after
         if let place { rest.remove(at: place) }
         #expect(rest == before.map { $0.map(\.id) })
+    }
+
+    /// One or two pictures that only the last look let in wait for the last third of the
+    /// feed. Three are a story like any other, and one that somebody loves does not wait.
+    @Test func whatIsOftenFillerWaitsForTheEnd() {
+        let lone = (0..<6).map { Frame(
+            id: "u\($0)", day: 300 + 3 * $0, axis: 2 * $0, turned: .pi / 2, worth: 0.7, faces: 2
+        ) }
+        let story = (0..<3).map { Frame(
+            id: "s\($0)", day: 330, minute: 40 * Double($0), axis: 44 + 2 * $0, worth: 0.7, faces: 2
+        ) }
+        let heart = Frame(id: "heart", day: 340, axis: 52, worth: 0.7, faces: 2, favourite: true)
+        let before = pairs + hundred
+        let after = feed(before, leaving: lone + story + [heart], together: true)
+        /// How far down the feed somebody meets it, from 0 to 1.
+        func depth(_ id: String) -> Double? {
+            after.firstIndex { $0.contains(id) }.map { Double($0) / Double(after.count) }
+        }
+        #expect(lone.allSatisfy { (depth($0.id) ?? 0) > 0.6 })
+        #expect(story.allSatisfy { (depth($0.id) ?? 1) < 0.6 })
+        #expect((depth("heart") ?? 1) < 0.6)
+        // Whatever was there keeps its order, and the last word.
+        let new = Set((lone + story + [heart]).map(\.id))
+        #expect(after.filter { new.isDisjoint(with: $0) } == before.map { $0.map(\.id) })
+        #expect(after.last == before.last?.map(\.id))
+    }
+
+    /// Where such posts are nearly as many as all the others, they do not wait to stand side
+    /// by side. They begin behind the first screenful.
+    @Test func inASmallLibraryFillerIsSpread() {
+        let lone = (0..<10).map { Frame(
+            id: "u\($0)", day: 300 + 3 * $0, axis: 2 * $0, turned: .pi / 2, worth: 0.7, faces: 2
+        ) }
+        let after = feed(pairs, leaving: lone, together: true)
+        let places = after.indices.filter { after[$0].count == 1 }
+        #expect(places.count == lone.count)
+        #expect(places.first.map { $0 >= 12 && $0 < 15 } == true)
+        #expect(zip(places, places.dropFirst()).count { $1 == $0 + 1 } <= 2)
     }
 
     /// What a quarter of the year left over may all be of one day. Then it is the post of

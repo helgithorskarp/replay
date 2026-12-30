@@ -21,6 +21,7 @@ struct InventedDay {
         /// How much of it is text.
         var text = 0.0
         var spot: Coordinate?
+        var favourite = false
     }
 
     var cluster = "day:2025-08-11"
@@ -43,6 +44,8 @@ struct InventedDay {
     var towns: [GazetteerFixture.Row] = []
     /// Where the forty-four were taken, for whoever asks what is away from it.
     var home: Coordinate?
+    /// All posts are wanted, and not only those of the day.
+    var whole = false
 
     private static let start = Date(timeIntervalSince1970: 1_754_870_400)
 
@@ -78,7 +81,7 @@ struct InventedDay {
                 coordinate: shot.spot,
                 timeZoneIdentifier: "UTC",
                 pixelWidth: shot.size.0, pixelHeight: shot.size.1,
-                hasCameraMetadata: shot.signed
+                isFavorite: shot.favourite, hasCameraMetadata: shot.signed
             ))
             let look = alike.contains(shot.id) ? shots.firstIndex { alike.contains($0.id) }! : n
             var vector = (0..<64).map { $0 == look ? 1.0 : 0 }
@@ -176,6 +179,7 @@ struct InventedDay {
         let up = state.queue.map { post in
             result.rejoined?.first { $0.id == post.id } ?? post
         }
+        if whole { return up + result.posts }
         let mine = Set((drawn + left + queued).map(\.id))
         return (up + result.posts).filter { !mine.isDisjoint(with: $0.orderedAssetIDs) }
     }
