@@ -41,6 +41,7 @@ extension AppModel {
         guard let library = musicLibrary,
               let place = row.firstIndex(where: { $0.id == post.id })
         else { return song(for: post) }
+        measureOwnSongs()
         let unwanted = unwantedSongs
         // Another song is never the one of the next post, as long as there is a third.
         // Then only the posts right before this one that share its song matter.
@@ -178,7 +179,16 @@ extension AppModel {
             let read = Set(posts.prefix(here.map { $0 + 1 } ?? 0).map(\.id))
             dealtSongs = dealtSongs.filter { read.contains($0.key) }
         }
+        measureOwnSongs()
         return songs
+    }
+
+    /// Asked whenever a page wants its song, so that what a hot phone put off goes on.
+    /// Never while somebody waits for their first feed.
+    private func measureOwnSongs() {
+        guard showsTheFeed, !isMakingFirstChapter,
+              let songs = musicLibrary?.personalTracks.map(\.url) else { return }
+        Task.detached(priority: .utility) { await OwnSongNumbers.shared.measure(songs) }
     }
 
     /// Copies what was picked. Returns what could not be added, or nil.

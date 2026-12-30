@@ -217,6 +217,33 @@ final class SongOfAPostTests: XCTestCase {
         ])
     }
 
+    /// Nobody waits for their first feed any longer because of a song.
+    @MainActor
+    func testAnAddedSongIsMeasuredOnceThereIsAFeed() async throws {
+        let song = try XCTUnwrap(MusicLibrary.personalMusicDirectory())
+            .appending(path: "measured-\(UUID().uuidString).wav")
+        try SongLoudnessTests.write(0.5, to: song)
+        PhoneState.tell(["REPLAY_HEAT": "nominal", "REPLAY_LOW_POWER": "0"])
+        defer {
+            PhoneState.tell()
+            try? FileManager.default.removeItem(at: song)
+        }
+        let model = try model()
+        model.phase = .ready
+        let name = try XCTUnwrap(OwnSongNumbers.name(of: song))
+        model.waitsForItsVisit = true
+        model.refreshPersonalSongs()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNil(SongLoudness.own[name])
+        model.waitsForItsVisit = false
+        // The page asks for its song.
+        XCTAssertNotNil(model.song(for: model.posts[0], in: model.posts))
+        for _ in 0..<200 where SongLoudness.own[name] == nil {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(try XCTUnwrap(SongLoudness.own[name]), -6, accuracy: 0.2)
+    }
+
     @MainActor
     func testAPostPlaysTheSongItWasGiven() throws {
         let model = try model()

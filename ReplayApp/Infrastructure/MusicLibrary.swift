@@ -174,9 +174,12 @@ struct MusicLibrary: Sendable {
         )
         #endif
 
+        let own = loadPersonalTracks()
+        // The feed does not wait for it.
+        if !own.isEmpty { Task.detached { await OwnSongNumbers.shared.recall() } }
         return MusicLibrary(
             tracks: manifest.tracks,
-            personalTracks: loadPersonalTracks(),
+            personalTracks: own,
             filesByTrackID: files
         )
     }

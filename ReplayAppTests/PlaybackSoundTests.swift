@@ -186,10 +186,42 @@ final class PlaybackSoundTests: XCTestCase {
         }
         XCTAssertEqual(opened.count, 2)
 
-        // A song the reader brought is played as it is, whatever it is called.
+        // A song the reader brought has no number there, whatever it is called.
         let name = try XCTUnwrap(opened.last).url.lastPathComponent
         playback.transitionMusic(to: URL(filePath: "/own/\(name)"))
-        try await until { self.opened.count == 3 && self.opened.last?.song.volume == 1 }
+        try await until {
+            self.opened.count == 3 && abs((self.opened.last?.song.volume ?? 0) - 0.501) < 0.001
+        }
+    }
+
+    /// A song the reader brought comes out as loud as the app's. A number that arrives
+    /// while it plays is not heard before the song begins again.
+    func testAnOwnSongIsAsLoudAsTheAppsFromTheNextTimeOn() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        PhoneState.tell(["REPLAY_HEAT": "nominal", "REPLAY_LOW_POWER": "0"])
+        defer {
+            PhoneState.tell()
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let own = folder.appending(path: "own.wav")
+        try SongLoudnessTests.write(0.5, to: own)
+        let loudness = try XCTUnwrap(SongRuler.loudness(of: own))
+        let playback = makeController()
+        playback.transitionMusic(to: own)
+        try await until { abs((self.opened.last?.song.volume ?? 0) - 0.501) < 0.001 }
+        await OwnSongNumbers(file: folder.appending(path: "numbers.bin")).measure([own])
+        await playback.volumeChanged()
+        playback.coverClip(false)
+        XCTAssertEqual(try XCTUnwrap(opened.last).song.volume, 0.501, accuracy: 0.001)
+
+        playback.transitionMusic(to: first)
+        try await until { self.opened.count == 2 && self.opened.first?.song.isPlaying == false }
+        playback.transitionMusic(to: own)
+        try await until { self.opened.count == 3 && self.opened[1].song.isPlaying == false }
+        await wait(500)
+        let volume = try XCTUnwrap(opened.last).song.volume
+        XCTAssertEqual(loudness + 20 * log10(Double(volume)), -17.5, accuracy: 0.5)
     }
 
     /// The best part of a song is where it begins, and few songs go round many posts.
@@ -316,7 +348,7 @@ final class PlaybackSoundTests: XCTestCase {
         playback.transitionMusic(to: second)
         try await until { self.opened.last?.song.isPlaying == true && self.opened.count == 2 }
         await wait(500)
-        XCTAssertEqual(opened[1].song.volume, 1)
+        XCTAssertEqual(opened[1].song.volume, 0.501, accuracy: 0.001, "nobody has measured it")
         XCTAssertFalse(opened[0].song.isPlaying)
         opened[1].song.currentTime = 12
         playback.setMuted(true)
