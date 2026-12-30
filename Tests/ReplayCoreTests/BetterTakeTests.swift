@@ -211,6 +211,68 @@ struct BetterTakeTests {
         #expect(try shown(nextTo: 0.27, after: 2_400) == ["bright", "other"])
     }
 
+    /// A camera wrote both, so the same view two days on is another picture. That has to be
+    /// known of a take that had lost as well.
+    @Test("A brighter take is no copy of the same view two days on, also one that had lost",
+          arguments: [false, true])
+    func theBrighterOneAndAnotherDay(lost: Bool) throws {
+        var roll = Roll()
+        let scene = Scene(7)
+        roll.add("dim", at: 0, print: 1, aesthetic: 0.78, camera: true,
+                 plate: scene.plate(gain: 0.6, lift: -50))
+        roll.add("bright", at: 12, print: 1, off: 0.2, aesthetic: 0.79, camera: true,
+                 plate: scene.plate(gain: 0.6))
+        roll.add("later", at: 172_800, print: 1, off: 0.5, aesthetic: 0.79, camera: true,
+                 plate: scene.plate(gain: 0.6, lift: 5))
+        roll.add("other", at: 9_000_000, print: 2, camera: true, plate: Scene(3).plate())
+        if lost { roll.lost = ["bright"] }
+        let feed = try roll.rank(
+            [("one", ["dim"]), ("two", ["later"]), ("three", ["other"])],
+            takes: Set(roll.assets.map(\.stableID))
+        )
+        #expect(Set(feed.posts.flatMap(\.orderedAssetIDs)) == ["bright", "later", "other"])
+    }
+
+    /// Only the pixels say that a picture left over is the view of the bright one again.
+    @Test("Nobody brings the view of a brighter take in again, also of one that had lost",
+          arguments: [false, true])
+    func theBrighterOneIsKnownToTheEnd(lost: Bool) throws {
+        func shown(leaving left: Scene) throws -> [String] {
+            var roll = Roll()
+            let evening = 40_000_000.0, scene = Scene(7)
+            for (id, seconds, print, off, looks, plate) in [
+                ("dim", 0.0, 500, 0.0, 0.78, scene.plate(gain: 0.6, lift: -50)),
+                ("bright", 12, 500, 0.2, 0.79, scene.plate(gain: 0.6)),
+                ("left", 100, 501, 0, 0.79, left.plate(gain: 0.6, lift: 4)),
+                ("other", 2_400, 502, 0, 0.79, Scene(3).plate()),
+            ] {
+                roll.add(id, at: evening + seconds, print: print, off: off, faces: 1,
+                         aesthetic: looks, camera: true, plate: plate, shape: (3_024, 4_032))
+            }
+            if lost { roll.lost = ["bright"] }
+            var tellings = [("evening", ["dim", "other"])]
+            for post in 0..<12 {
+                let ids = (0..<2).map { "full\(post)-\($0)" }
+                for (at, id) in ids.enumerated() {
+                    roll.add(id, at: 90_000 * Double(post) + 4_000 * Double(at),
+                             print: 11 + 2 * post + at, faces: 1, camera: true,
+                             shape: (3_024, 4_032))
+                }
+                tellings.append((ids[0], ids))
+            }
+            let all = roll.assets.map(\.stableID)
+            return try roll.rank(
+                tellings, takes: ["dim", "bright", "left", "other"],
+                worth: Dictionary(uniqueKeysWithValues: all.map { ($0, 0.7) }),
+                lastPass: Dictionary(uniqueKeysWithValues: all.filter { $0 != "bright" }.map {
+                    ($0, $0.hasPrefix("full") ? String($0.dropLast(2)) : "evening")
+                })
+            ).posts.map(\.orderedAssetIDs).filter { !$0[0].hasPrefix("full") }.flatMap { $0 }
+        }
+        #expect(try shown(leaving: Scene(8)).sorted() == ["bright", "left", "other"])
+        #expect(try shown(leaving: Scene(7)).sorted() == ["bright", "other"])
+    }
+
     /// The reader of heads calls somebody turned away in one and not in the other, although
     /// nobody moved.
     @Test("No brighter take costs a smile, open eyes or a face")

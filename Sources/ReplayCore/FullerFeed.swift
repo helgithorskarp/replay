@@ -1932,7 +1932,7 @@ extension FeedRanker {
         func addAnotherMoment() {
             guard isComplete, !RuleSwitches.isDisabled("full.anotherMoment") else { return }
             var shot = context.sameShot
-            shot.plates.merge(shot.lostPlates) { own, _ in own }
+            shot.learn(shot.lostPlates)
             // A finished feed stays as its reader knows it.
             for old in context.feedState.queue where !context.feedIsFinished {
                 let at = outcome.rejoined.firstIndex { $0.id == old.id }

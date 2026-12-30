@@ -85,11 +85,11 @@ public enum SameShot {
         public let assets: [String: AssetRecord]
         public let signals: [String: VisionSignals]
         public let configuration: TuningConfiguration
-        var plates: [String: GreyPlate]
+        private(set) var plates: [String: GreyPlate]
         /// Files with a plate, and which of them a camera is known to have
         /// written. Two of those with two dates are two presses, not copies.
-        let files: [AssetRecord]
-        let fromCamera: Set<String>
+        private(set) var files: [AssetRecord]
+        private(set) var fromCamera: Set<String>
         /// Pictures that came in for a copy somebody marked, and have its heart.
         var inherited: Set<String> = []
         /// What the reader does not want to see. It is nobody's original.
@@ -120,6 +120,18 @@ public enum SameShot {
             )
         }
 
+        /// From here on these are known by their pixels too, and with those comes whether a
+        /// camera wrote them. That is why nobody adds to the plates alone.
+        mutating func learn(_ more: [String: GreyPlate]) {
+            let new = more.filter { plates[$0.key] == nil }
+            guard !new.isEmpty, !RuleSwitches.isDisabled("shot.plates") else { return }
+            plates.merge(new) { own, _ in own }
+            let found = new.keys.compactMap { assets[$0] }
+            files.append(contentsOf: found)
+            files.sort { $0.stableID < $1.stableID }
+            fromCamera.formUnion(found.filter(\.provenance.attestsCapture).map(\.stableID))
+        }
+
         /// The same with the plate of what a marked copy was made of, where that is one of
         /// `lost`, the pictures that lost to another take of their moment. What somebody
         /// marked is that picture, and the take that won is another.
@@ -127,10 +139,9 @@ public enum SameShot {
             let marked = files.filter { $0.isFavorite && $0.provenance.headerProvenAbsent }
             guard !marked.isEmpty, !lost.isEmpty else { return self }
             func with(_ more: [String: GreyPlate]) -> Context {
-                Context(
-                    assets: assets, signals: signals, configuration: configuration,
-                    plates: plates.merging(more) { own, _ in own }
-                )
+                var all = self
+                all.learn(more)
+                return all
             }
             let all = with(lost)
             var originals: [String: GreyPlate] = [:]

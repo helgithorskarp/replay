@@ -59,7 +59,7 @@ extension FeedRanker {
             of: selected, prepared: &prepared, assetsByID: assetsByID, context: context,
             outcome: &outcome
         )
-        context.sameShot.plates.merge(outcome.plates) { own, _ in own }
+        context.sameShot.learn(outcome.plates)
         let queue = context.feedState.queue
         let tellings = queue.map {
             SameShot.Telling(frames: $0.orderedAssetIDs, isLocked: true)
@@ -203,8 +203,11 @@ extension FeedRanker {
         }
         var shot = context.sameShot
         // A brighter take may have lost to another before, and is known by its pixels too.
-        var all = shot
-        all.plates.merge(shot.lostPlates) { own, _ in own }
+        lazy var all = {
+            var all = shot
+            all.learn(shot.lostPlates)
+            return all
+        }()
         // Somebody gave the posts of these a heart, with this take of each.
         let chosen = Set(context.feedState.readerChoices.loved.flatMap(\.post.orderedAssetIDs))
         var replaced: Set<String> = []
@@ -286,9 +289,9 @@ extension FeedRanker {
                         outcome.fuller[shown] = fuller.map(\.id)
                     }
                 }
-                if bright != nil, shot.plates[shown] == nil {
-                    shot.plates[shown] = shot.lostPlates[shown]
-                    outcome.plates[shown] = shot.lostPlates[shown]
+                if bright != nil, shot.plates[shown] == nil, let plate = shot.lostPlates[shown] {
+                    shot.learn([shown: plate])
+                    outcome.plates[shown] = plate
                 }
                 if !unasked.isEmpty { outcome.unasked[shown] = unasked }
                 if shown != id {

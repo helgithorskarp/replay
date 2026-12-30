@@ -1912,6 +1912,10 @@ public enum FeedRanker {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("same-shot-already-shown")
         }
+        // A brighter take that had lost before is known by its pixels from here on, so that
+        // nobody below brings the same view in again.
+        var context = context
+        context.sameShot.learn(repeats.plates)
         let withHearts = repeats.handingOnHearts(to: assetsByID)
         for index in withdrawLeftAlone(
             selected: &selected, approved: approved, takes: repeats.betterTakes,
