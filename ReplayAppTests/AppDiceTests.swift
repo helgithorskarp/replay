@@ -12,7 +12,8 @@ import XCTest
 /// same ones every time. When something breaks, the row is shortened as long as it still
 /// breaks the same way, and written down with its seed. `REPLAY_DICE_ROW` plays one row
 /// again, and `REPLAY_DICE_SHORTEN` is how many seconds go into shortening one. The row in
-/// hand is always in `row.txt`, so that a crash has a name too.
+/// hand is always in `row.txt`, so that a crash has a name too, and with `REPLAY_DICE_TRACE`
+/// `trace.txt` says after every event what the app is like.
 @MainActor
 final class AppDiceTests: XCTestCase {
     func testRandomLives() async throws {
@@ -348,6 +349,7 @@ final class DiceLife {
                     try? await Task.sleep(for: .milliseconds(event.milliseconds))
                 }
                 played += 1
+                trace(index, event.kind.rawValue)
                 check()
                 if failure != nil { return await finish(at: index) }
             }
@@ -640,6 +642,21 @@ final class DiceLife {
 
     private func known(_ id: String) -> Bool { phone.model.assetsByStableID[id] != nil }
 
+    private func trace(_ index: Int, _ event: String) {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["REPLAY_DICE_TRACE"] != nil, let out = environment["REPLAY_DICE_OUT"]
+        else { return }
+        let model = phone.model
+        let left = phone.posts.count { $0.orderedAssetIDs.contains(where: model.isLeftOut) }
+        let line = "\(index) \(event) | from \(model.firstYear?.ISO8601Format() ?? "first")"
+            + " | \(model.phase) | posts \(phone.posts.count), \(left) from before"
+            + " | epoch \(model.persisted.feedState.rulesEpoch ?? -1)"
+            + " | finished \(model.firstPassComplete) | page \(phone.page ?? "none")\n"
+        let file = URL(filePath: out).appending(path: "trace.txt")
+        let before = (try? Data(contentsOf: file)) ?? Data()
+        try? (before + Data(line.utf8)).write(to: file)
+    }
+
     private func check() {
         phone.look()
         let model = phone.model
@@ -798,16 +815,22 @@ final class DiceLife {
             return "\(signal == nil ? "never read" : "read"),"
                 + " cleared \(ReadBeforeShow.isCleared(signal)),"
                 + " \(state.ioFailureReasons[id] ?? "no failure"),"
+                + " taken \(phone.model.assetsByStableID[id]?.creationDate.ISO8601Format() ?? "?"),"
                 + " left out \(phone.model.isLeftOut(id)),"
                 + " shown elsewhere \(phone.posts.contains { $0.orderedAssetIDs.contains(id) })"
         }.joined(separator: "; ")
+            + "; the feed begins \(phone.model.firstYear?.ISO8601Format() ?? "with the first"),"
+            + " \(phone.model.phase), \(phone.posts.count) posts"
     }
 
     private func mayStay(_ id: String) -> Bool {
-        // Hidden with another post, or gone from the library when the app was away.
+        // Hidden with another post, or gone from the library when the app was away. What was
+        // taken today is moved back when the pretend library gets something later, and can
+        // then lie before the year the feed begins with.
         guard let photographs = pages[id] else { return false }
         let never = Set(neverShown.flatMap(\.orderedAssetIDs))
         return never.isDisjoint(with: photographs) && photographs.isSubset(of: phone.inLibrary)
+            && !photographs.contains(where: phone.model.isLeftOut)
     }
 
     /// Of `all` the posts, or of those that came in just now, before the ones that were
