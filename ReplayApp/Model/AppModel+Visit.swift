@@ -206,7 +206,10 @@ extension AppModel {
     func openVisit() {
         visitNumber += 1
         lovedShelf = nil
+        // Nobody has turned the page, but they are no longer at it.
+        let leftID = onScreenPostID
         onScreenPostID = nil
+        letGoOfDeletedPost(leftID)
         readerIsAtTheEnd = false
         forgetCarouselPages()
         // The place kept from last time belongs to the order it was kept in.

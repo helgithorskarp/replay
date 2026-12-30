@@ -387,6 +387,23 @@ final class KeptAndHiddenTests: XCTestCase {
         }
     }
 
+    /// They turned no page after it was deleted, but came back the next day.
+    func testANewVisitLetsGoOfADeletedPhotograph() {
+        let posts = [post("a", ["1", "2", "3", "6"]), post("b", ["4"]), post("c", ["5"])]
+        for (onScreen, gone, left) in [
+            ("a", "2", ["1", "3", "4", "5", "6"]), ("b", "4", ["1", "2", "3", "5", "6"]),
+        ] {
+            let model = model(posts)
+            model.didShowPost(id: onScreen)
+            model.takeOut([gone])
+            XCTAssertEqual(model.persisted.feedState.queue, posts, "it is still on the screen")
+            model.beginVisit(lastVisitAt: .now.addingTimeInterval(-30 * 3_600))
+            XCTAssertEqual(
+                model.persisted.feedState.queue.flatMap(\.orderedAssetIDs).sorted(), left
+            )
+        }
+    }
+
     func testSeveralChoicesShareOneRefillAfterTheLastCanBeUndone() async throws {
         let posts = ["a", "b", "c", "d"].map { post($0, [$0]) }
         // Without a library the refill is counted and has nothing to rank or
