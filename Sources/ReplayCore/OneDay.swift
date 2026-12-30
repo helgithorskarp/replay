@@ -10,6 +10,9 @@ import Foundation
 /// They have to say it too. In the feeds of the test libraries the same people
 /// or thing on one day had prints .52 to .77 apart, and from .81 on it was something else.
 extension FeedRanker {
+    /// Of one day, prints this close show the same people or thing.
+    private static let sameThing = 0.78
+
     /// Returns the posts whose picture went into another. The earlier of two keeps its place,
     /// its opener and its id. No other post is touched, nor one that was in the feed before.
     /// A post with a heart takes in nothing, and takes back what it held.
@@ -93,10 +96,11 @@ extension FeedRanker {
             // What was sent or saved says when that was, and not when it was taken. And one
             // that knows its place says for less than an hour where the other was taken.
             let places = [id, other].count { assetsByID[$0]?.coordinate != nil }
-            if look <= 0.78 || onATrip || places == 1 && minutes > 45 || [id, other].contains(where: {
-                context.arrived.contains($0)
-                    || assetsByID[$0]?.provenance.headerProvenAbsent != false
-            }) { return look <= 0.78 }
+            if look <= sameThing || onATrip || places == 1 && minutes > 45
+                || [id, other].contains(where: {
+                    context.arrived.contains($0)
+                        || assetsByID[$0]?.provenance.headerProvenAbsent != false
+                }) { return look <= sameThing }
             // One thing going on, or a walk. Two pictures 1.21 apart are neither.
             return minutes <= 45 && look <= 1.15
                 || minutes <= 180 && look <= 1.1 && [one, two].allSatisfy {
@@ -142,59 +146,15 @@ extension FeedRanker {
             else { return nil }
             return its.map { abs(date(id).timeIntervalSince(date($0))) }.min()
         }
-        /// The two as one post, or nil for an emptier page or a fourth of one sitting.
-        func together(_ index: Int, _ other: Int) -> PreparedPost? {
-            var post = prepared[index]
-            let own = post.spec, guest = prepared[other].spec
-            // By the clock, but never between two pictures of a page that stays.
-            let pairs = [own, guest].flatMap(parts).flatMap(pageLaw.pairs)
-            for id in guest.orderedAssetIDs where !post.spec.orderedAssetIDs.contains(id) {
-                let order = post.spec.orderedAssetIDs
-                let later = order.indices.dropFirst().first { at in
-                    date(order[at]) > date(id)
-                        && !pairs.contains { $0.contains(order[at - 1]) && $0.contains(order[at]) }
-                }
-                post.spec.orderedAssetIDs.insert(
-                    contentsOf: pairs.first { $0.contains(id) } ?? [id], at: later ?? order.endIndex
-                )
-            }
-            post.spec.madeOf = [own, guest].flatMap(parts)
-            post.spec.cropRects.merge(guest.cropRects) { own, _ in own }
-            post.spec.videoTrims.merge(guest.videoTrims) { own, _ in own }
-            if own.archetype == .heroShot { post.spec.archetype = .montage }
-            post.candidate.archetype = post.spec.archetype
-            let events = [own, guest].flatMap { $0.provenance.eventIDs ?? [] }
-            if !events.isEmpty { post.spec.provenance.eventIDs = Set(events).sorted() }
-            // Under its old name the next pass looks for the new picture among those of the
-            // old occasion, and drops the post wherever the feed is not locked.
-            if own.provenance.clusterID != guest.provenance.clusterID {
-                let cluster = RankingPolicy.mintedClusterID(own.provenance.clusterID)
-                post.spec.provenance.clusterID = "occasion:\(cluster):folded"
-            }
-            // Nor may the heading lose the ground that one of them was named after.
-            var named = post
-            refreshCaptionAfterTrim(&named, assetsByID: assetsByID, context: context)
-            guard [own, guest].compactMap(\.captionInputs?.venueName)
-                .allSatisfy({ $0 == named.spec.captionInputs?.venueName }) else { return nil }
-            let emptiest = [post.spec, own, guest].map {
-                pageLaw.pages(of: $0).map(\.composition.fill).min() ?? 0
-            }
-            let stills = post.spec.orderedAssetIDs
-                .compactMap { assetsByID[$0] }.filter { $0.mediaType != .video }
-                .map(\.creationDate).sorted()
-            let cap = context.configuration.maximumFramesPerSceneGroup
-            return emptiest[0] + PagePacker.sameFill < min(emptiest[1], emptiest[2])
-                || zip(stills, stills.dropFirst(cap)).contains {
-                    $1.timeIntervalSince($0) <= Double(cap) * PostCandidateGenerator.sittingChainGap
-                } ? nil : post
-        }
-
         for isOff in [RuleSwitches.isDisabled("rank.oneDayOnePost"),
                       RuleSwitches.isDisabled("rank.oneTripOnePost")] {
             while !isOff, let (_, index, other, post) = selected.enumerated().flatMap({ at, index in
                 selected.dropFirst(at + 1).compactMap { other in
                     (gap(index, other) ?? gap(other, index)).flatMap { gap in
-                        together(index, other).map { (gap, index, other, $0) }
+                        together(
+                            prepared[index], prepared[other], assetsByID: assetsByID,
+                            pageLaw: pageLaw, context: context
+                        ).map { (gap, index, other, $0) }
                     }
                 }
             }).min(by: { $0.0 < $1.0 }) {
@@ -209,6 +169,142 @@ extension FeedRanker {
                 gone.append(other)
             }
             onATrip = true
+        }
+        return gone
+    }
+
+    /// The two as one post, or nil for an emptier page or a fourth of one sitting.
+    private static func together(
+        _ first: PreparedPost, _ second: PreparedPost, assetsByID: [String: AssetRecord],
+        pageLaw: PageLaw, context: RankingContext
+    ) -> PreparedPost? {
+        func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
+        var post = first
+        let own = first.spec, guest = second.spec
+        // By the clock, but never between two pictures of a page that stays.
+        let pairs = [own, guest].flatMap(parts).flatMap(pageLaw.pairs)
+        for id in guest.orderedAssetIDs where !post.spec.orderedAssetIDs.contains(id) {
+            let order = post.spec.orderedAssetIDs
+            let later = order.indices.dropFirst().first { at in
+                date(order[at]) > date(id)
+                    && !pairs.contains { $0.contains(order[at - 1]) && $0.contains(order[at]) }
+            }
+            post.spec.orderedAssetIDs.insert(
+                contentsOf: pairs.first { $0.contains(id) } ?? [id], at: later ?? order.endIndex
+            )
+        }
+        post.spec.madeOf = [own, guest].flatMap(parts)
+        post.spec.cropRects.merge(guest.cropRects) { own, _ in own }
+        post.spec.videoTrims.merge(guest.videoTrims) { own, _ in own }
+        if own.archetype == .heroShot { post.spec.archetype = .montage }
+        post.candidate.archetype = post.spec.archetype
+        let events = [own, guest].flatMap { $0.provenance.eventIDs ?? [] }
+        if !events.isEmpty { post.spec.provenance.eventIDs = Set(events).sorted() }
+        // Under its old name the next pass looks for the new picture among those of the
+        // old occasion, and drops the post wherever the feed is not locked.
+        if own.provenance.clusterID != guest.provenance.clusterID {
+            let cluster = RankingPolicy.mintedClusterID(own.provenance.clusterID)
+            post.spec.provenance.clusterID = "occasion:\(cluster):folded"
+        }
+        // Nor may the heading lose the ground that one of them was named after.
+        var named = post
+        refreshCaptionAfterTrim(&named, assetsByID: assetsByID, context: context)
+        guard [own, guest].compactMap(\.captionInputs?.venueName)
+            .allSatisfy({ $0 == named.spec.captionInputs?.venueName }) else { return nil }
+        let emptiest = [post.spec, own, guest].map {
+            pageLaw.pages(of: $0).map(\.composition.fill).min() ?? 0
+        }
+        let stills = post.spec.orderedAssetIDs
+            .compactMap { assetsByID[$0] }.filter { $0.mediaType != .video }
+            .map(\.creationDate).sorted()
+        let cap = context.configuration.maximumFramesPerSceneGroup
+        return emptiest[0] + PagePacker.sameFill < min(emptiest[1], emptiest[2])
+            || zip(stills, stills.dropFirst(cap)).contains {
+                $1.timeIntervalSince($0) <= Double(cap) * PostCandidateGenerator.sittingChainGap
+            } ? nil : post
+    }
+
+    /// A post of one or two pictures that shows a minute another post shows too goes to that
+    /// one. A day may have more than one post, and a chapter of a trip is whole as it is. But
+    /// whoever has met two people at their table does not want to meet them there again in a
+    /// post of its own. What is the same shot as one of the other post is left out.
+    ///
+    /// Returns the posts that went. The earlier of two keeps its place, its opener and its id.
+    /// What somebody loved or was shown before is not touched.
+    static func tellAMinuteOnce(
+        selected: inout [Int], prepared: inout [PreparedPost],
+        descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
+        assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
+    ) -> [Int] {
+        guard !context.isFirstChapter, !RuleSwitches.isDisabled("rank.oneMinuteOnePost")
+        else { return [] }
+        let state = context.feedState, choices = state.readerChoices
+        func isFree(_ index: Int) -> Bool {
+            let spec = prepared[index].spec
+            return spec.archetype != .thenAndNow && !choices.isLoved(spec)
+                && !state.likedPostIDs.contains(spec.id)
+                && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
+        }
+        /// The clock of what was sent or scanned says when that was.
+        func moment(_ id: String) -> Date? {
+            guard let asset = assetsByID[id], !context.arrived.contains(id),
+                  !context.prints.contains(id), !asset.provenance.headerProvenAbsent
+            else { return nil }
+            return asset.creationDate
+        }
+        func isOfOneMinute(_ id: String, _ other: String) -> Bool {
+            guard let here = moment(id), let there = moment(other),
+                  abs(here.timeIntervalSince(there)) <= SameShot.retakeWindow,
+                  let one = context.signals[id], let two = context.signals[other],
+                  let look = ReplayMath.vectorDistance(one.featureVector, two.featureVector)
+            else { return false }
+            return look <= sameThing
+        }
+        var gone: [Int] = []
+        // Only few posts are this small, and only what was taken close to one is looked at.
+        for guest in selected
+        where prepared[guest].spec.orderedAssetIDs.count < 3 && isFree(guest) {
+            let small = prepared[guest].spec
+            guard selected.contains(guest), let host = selected.first(where: { index in
+                let spec = prepared[index].spec
+                return index != guest
+                    && small.orderedAssetIDs.allSatisfy { id in
+                        spec.orderedAssetIDs.contains { isOfOneMinute(id, $0) }
+                    }
+                    && isFree(index) && context.phone(of: small) == context.phone(of: spec)
+            }) else { continue }
+            let its = prepared[host].spec.orderedAssetIDs
+            let news = small.orderedAssetIDs.filter { id in
+                !its.contains { SameShot.isSame(id, $0, in: context.sameShot) }
+            }
+            // A heart in Photos keeps a picture up, whatever it looks like.
+            guard its.count + news.count <= fullPost, !small.orderedAssetIDs.contains(where: {
+                assetsByID[$0]?.isFavorite == true && !news.contains($0)
+            }) else { continue }
+            guard !news.isEmpty else {
+                selected.removeAll { $0 == guest }
+                gone.append(guest)
+                continue
+            }
+            var other = prepared[guest]
+            if news.count < small.orderedAssetIDs.count {
+                show(news, in: &other, assetsByID: assetsByID, context: context)
+            }
+            let isFirst = selected.firstIndex(of: guest)! < selected.firstIndex(of: host)!
+            let (stays, goes) = isFirst ? (guest, host) : (host, guest)
+            let (one, two) = isFirst ? (other, prepared[host]) : (prepared[host], other)
+            guard let post = together(
+                one, two, assetsByID: assetsByID, pageLaw: pageLaw, context: context
+            ) else { continue }
+            prepared[stays] = post
+            reseat(
+                post.spec.orderedAssetIDs, at: stays, prepared: &prepared,
+                descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
+                candidateRecipes: &candidateRecipes, assetsByID: assetsByID, context: context
+            )
+            selected.removeAll { $0 == goes }
+            gone.append(goes)
         }
         return gone
     }

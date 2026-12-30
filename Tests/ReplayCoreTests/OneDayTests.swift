@@ -21,6 +21,7 @@ struct OneDayTests {
         var clip = false
         var size = (3024, 4032)
         var shows: String?
+        var heart = false
     }
 
     private struct Post {
@@ -44,7 +45,8 @@ struct OneDayTests {
             coordinate: picture.spot,
             mediaType: LivePhotoTests.media(clip: picture.clip, header: picture.header),
             duration: picture.clip ? 6 : 0, pixelWidth: picture.size.0,
-            pixelHeight: picture.size.1, hasCameraMetadata: LivePhotoTests.read(picture.header)
+            pixelHeight: picture.size.1, isFavorite: picture.heart,
+            hasCameraMetadata: LivePhotoTests.read(picture.header)
         )
     }
 
@@ -52,7 +54,7 @@ struct OneDayTests {
     private func feed(
         _ posts: [Post], under top: [Post] = [], choices: ReaderChoices = ReaderChoices(),
         liked: Set<String> = [], arrived: Set<String> = [], first: Bool = false,
-        namer: Bool = false
+        namer: Bool = false, minutes: Bool = false
     ) throws -> [PostSpec] {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
@@ -96,11 +98,18 @@ struct OneDayTests {
         }
         var sets = prepared.map { Set($0.spec.orderedAssetIDs) }
         var recipes = prepared.map { $0.spec.orderedAssetIDs.joined() }
-        let gone = FeedRanker.tellTogether(
+        var gone = FeedRanker.tellTogether(
             selected: &selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &sets, candidateRecipes: &recipes, assetsByID: byID,
             pageLaw: PageLaw(assetsByID: byID, signals: signals), context: context
         )
+        if minutes {
+            gone += FeedRanker.tellAMinuteOnce(
+                selected: &selected, prepared: &prepared, descriptors: &descriptors,
+                candidateAssetSets: &sets, candidateRecipes: &recipes, assetsByID: byID,
+                pageLaw: PageLaw(assetsByID: byID, signals: signals), context: context
+            )
+        }
         #expect(gone.count + selected.count == posts.count)
         for index in selected {
             #expect(sets[index] == Set(prepared[index].spec.orderedAssetIDs))
@@ -243,6 +252,76 @@ struct OneDayTests {
         // Both say it, or neither does.
         #expect(try two(2, apart: 1.05, [city, city]) == together)
         #expect(try two(2, apart: 1.05, [nil, nil]) == together)
+    }
+
+    // MARK: - One minute
+
+    /// Two at their table, in the story of a trip and in a post beside it.
+    @Test func aMinuteThatIsToldTwiceIsOnePost() throws {
+        let hour = 18.0, second = 1.0 / 3_600
+        func trip(_ ids: [String] = ["table", "gate", "field"]) -> Post {
+            Post(
+                name: "trip", pictures: ids.enumerated().map { at, id in
+                    Picture(id: id, hour: hour - 3 * Double(at), axis: at)
+                }, cluster: "trip:one" + CandidateProvenance.storyMarker + "0"
+            )
+        }
+        func pair(
+            after seconds: Double = 20, off distance: Double = 0.6, header: Bool? = true,
+            heart: Bool = false
+        ) -> Post {
+            Post(name: "pair", pictures: [
+                Picture(id: "laughs", hour: hour + seconds * second, axis: 0,
+                        turned: Self.off(distance), header: header),
+                // Three seconds from the table, and as it was.
+                Picture(id: "again", hour: hour + 3 * second, axis: 0, turned: -Self.off(0.44),
+                        heart: heart),
+            ])
+        }
+        func told(
+            _ posts: [Post], choices: ReaderChoices = ReaderChoices(),
+            liked: Set<String> = [], arrived: Set<String> = []
+        ) throws -> [[String]] {
+            pictures(try feed(
+                posts, choices: choices, liked: liked, arrived: arrived, minutes: true
+            ))
+        }
+        let one = [["table", "gate", "field", "laughs"]]
+        #expect(try told([trip(), pair()]) == one)
+        // The earlier one keeps its place and its opener.
+        #expect(try told([pair(), trip()]) == [["laughs", "field", "gate", "table"]])
+        // Later in the evening, or something else in the same minute: another post.
+        #expect(try told([trip(), pair(after: 300)]).count == 2)
+        #expect(try told([trip(), pair(off: 0.9)]).count == 2)
+        // What was sent says when that was. What somebody loves stays as it is.
+        #expect(try told([trip(), pair(header: false)]).count == 2)
+        #expect(try told([trip(), pair()], arrived: ["laughs"]).count == 2)
+        #expect(try told([trip(), pair()], liked: ["pair"]).count == 2)
+        #expect(try told([trip(), pair()], liked: ["trip"]).count == 2)
+        #expect(try told([trip(), pair(heart: true)]).count == 2)
+        // Ten are full.
+        let many = ["table"] + (0..<9).map { "p\($0)" }
+        #expect(try told([trip(many), pair()]).count == 2)
+    }
+
+    /// The last look finds two more pictures of that table, and an occasion they are.
+    @Test func aMinuteIsOnePostInAWholeFeed() throws {
+        func feed(_ minutes: Double) throws -> [[String]] {
+            func shot(_ id: String, _ hour: Double, _ event: String) -> InventedDay.Shot {
+                InventedDay.Shot(id: id, hour: hour, event: event, worth: 0.8, faces: 2)
+            }
+            let story = ["table", "gate", "field", "hill", "lake"].enumerated().map { at, id in
+                shot(id, at == 0 ? 18 : 9 + Double(at), "a")
+            }
+            let hour = 18 + minutes / 60
+            return try InventedDay(
+                cluster: "trip:one" + CandidateProvenance.storyMarker + "0",
+                akin: [["table", "laughs", "points"]], isComplete: true
+            ).posts(of: story, leaving: [shot("laughs", hour, "b"), shot("points", hour + 0.004, "b")])
+        }
+        let story = ["table", "gate", "field", "hill", "lake"], more = ["laughs", "points"]
+        #expect(try feed(0.5) == [story + more])
+        #expect(try feed(30) == [story, more])
     }
 
     // MARK: - What comes out
