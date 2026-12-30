@@ -47,3 +47,23 @@ struct PagePicturesTests {
         #expect(page.clip { _ in false } == nil)
     }
 }
+
+/// Two fingers open a photograph, and it is fetched once more.
+@Suite("A closer look")
+struct CloserLookTests {
+    private let picture = PagePicture(assetID: "a", x: 0, y: 313, width: 440, height: 330)
+
+    @Test("As many pixels as the zoom needs")
+    func needed() {
+        let twice = picture.pixels(at: 2, scale: 3, of: (4_032, 3_024), most: 24e6)
+        #expect(abs(twice.width - 2_640) < 0.01 && abs(twice.height - 1_980) < 0.01)
+    }
+
+    @Test("Never more than the file has, nor than a phone can hold")
+    func bounded() {
+        let own = picture.pixels(at: 4, scale: 3, of: (4_032, 3_024), most: 24e6)
+        #expect(own.width == 4_032 && own.height == 3_024)
+        let huge = picture.pixels(at: 4, scale: 3, of: (8_064, 6_048), most: 12e6)
+        #expect(huge.width * huge.height <= 12e6 + 1 && huge.width > 3_900)
+    }
+}

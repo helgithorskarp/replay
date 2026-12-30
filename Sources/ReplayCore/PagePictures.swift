@@ -36,6 +36,16 @@ public struct PagePicture: Hashable, Sendable {
         let scale = min(1, share.squareRoot())
         return (drawnWidth * scale, drawnHeight * scale)
     }
+
+    /// The pixels it takes to be sharp when it is drawn `zoom` times larger, on a glass
+    /// with `scale` of them to the point: never more than the file has, nor than `most`.
+    public func pixels(
+        at zoom: Double, scale: Double, of file: (width: Int, height: Int), most: Double
+    ) -> (width: Double, height: Double) {
+        let width = Double(max(1, file.width)), height = Double(max(1, file.height))
+        let share = min(1, drawnWidth * zoom * scale / width, (most / (width * height)).squareRoot())
+        return (width * share, height * share)
+    }
 }
 
 public extension PlannedPage {

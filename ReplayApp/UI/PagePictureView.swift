@@ -55,6 +55,8 @@ struct PagePictureView: View {
     var shade = PageShade.full
 
     @State private var image: UIImage?
+    /// The same with more of its pixels, while two fingers have it larger.
+    @State private var closer: UIImage?
     @State private var loadedAssetID: String?
     /// The pixels came from another picture of the same moment, because this
     /// one's could not be produced.
@@ -77,7 +79,7 @@ struct PagePictureView: View {
             Color.clear
             if let image {
                 PlacedPicture(place: place, page: page, shade: shade) {
-                    Image(uiImage: image).resizable()
+                    Image(uiImage: closer ?? image).resizable()
                     if plays {
                         // Clear until the clip has a player and a frame to
                         // show, then it dissolves in over its own poster.
@@ -104,7 +106,9 @@ struct PagePictureView: View {
         .animation(reduceMotion ? nil : ReplayStyle.open, value: isWhole)
         .onAppear(perform: request)
         .onChange(of: wanted) { request() }
+        .task(id: look?.closeness) { await lookCloser(look?.closeness ?? 1) }
         .onDisappear {
+            closer = nil
             // Keep the pixels, so that swiping back to a page finds them. The
             // request is cancelled and the generation rolled so that a late
             // callback cannot land. `DisplayImageCache` bounds everything
@@ -147,6 +151,31 @@ struct PagePictureView: View {
                 width: size.width * displayScale, height: size.height * displayScale
             )
         )
+    }
+
+    /// Out of what is on this phone, and kept by nobody. Without it the photograph stays
+    /// as it was.
+    private func lookCloser(_ zoom: Double) async {
+        guard zoom > 1 else {
+            // Not before it has sprung back.
+            guard closer != nil, (try? await Task.sleep(for: .milliseconds(600))) != nil
+            else { return }
+            return closer = nil
+        }
+        guard let image, !isSibling, let record = model.assetRecord(for: picture.assetID),
+              record.mediaType != .video, model.picturesInFront.contains(picture.assetID)
+        else { return }
+        let pixels = picture.pixels(
+            at: zoom, scale: displayScale, of: (record.pixelWidth, record.pixelHeight),
+            most: opens ? 24e6 : 8e6
+        )
+        let size = CGSize(width: pixels.width, height: pixels.height)
+        guard size.width > 1.1 * (closer ?? image).size.width * (closer ?? image).scale else { return }
+        let found = await model.photoLibrary.liveStage.closer(model, picture.assetID, size)
+        // Unpacked, and no larger than was asked for, before it is drawn.
+        guard let found = await found?.byPreparingThumbnail(ofSize: size), !Task.isCancelled
+        else { return }
+        closer = found
     }
 
     private func request() {

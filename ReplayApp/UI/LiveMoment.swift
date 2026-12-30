@@ -46,6 +46,10 @@ final class LiveStage {
     private var pages: [Page] = []
     private(set) weak var front: LiveMomentView?
     var fetch: Fetch = { _, _ in nil }
+    /// More of a photograph's own pixels, if the file is on this phone.
+    var closer: @MainActor (AppModel, String, CGSize) async -> UIImage? = {
+        await $0.photoLibrary.localDisplayImage(assetID: $1, size: $2)
+    }
     /// The same word of the reader that the clips obey, and Reduce Motion.
     var startsByItself: @MainActor () -> Bool = {
         UIAccessibility.isVideoAutoplayEnabled && !UIAccessibility.isReduceMotionEnabled
@@ -102,15 +106,19 @@ final class LiveStage {
     }
 }
 
-private extension AppModel {
-    /// The photograph that has the page to itself on which the reader rests.
-    var photographInFront: String? {
+extension AppModel {
+    /// What is on the page on which the reader rests.
+    var picturesInFront: [String] {
         guard !isArriving, let restingOn,
               let post = (lovedShelf ?? posts).first(where: { $0.id == restingOn.postID })
-        else { return nil }
+        else { return [] }
         let pages = plannedPages(for: post)
-        guard pages.indices.contains(restingOn.page) else { return nil }
-        let photographs = pages[restingOn.page].assetIDs
+        return pages.indices.contains(restingOn.page) ? pages[restingOn.page].assetIDs : []
+    }
+
+    /// The photograph that has the page to itself on which the reader rests.
+    fileprivate var photographInFront: String? {
+        let photographs = picturesInFront
         return photographs.count == 1 ? photographs[0] : nil
     }
 }

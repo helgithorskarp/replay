@@ -18,6 +18,9 @@ final class FeedLook {
     /// Looking with one finger held down, which shows a cropped picture whole.
     /// Under two fingers it stays as it is, and grows with them.
     fileprivate(set) var isHolding = false
+    /// How many times larger two fingers have made the photograph so far, in the steps at
+    /// which more of its pixels are worth fetching. 1 is the page as it stands.
+    var closeness = 1.0
     /// On the card after the last post, where there is no post to act on.
     var isOnTail = false
 
@@ -163,6 +166,9 @@ extension View {
 struct PinchZoom {
     static let limit: CGFloat = 4
 
+    /// What a photograph has to be sharp at that is drawn so many times larger.
+    static func closeness(at scale: CGFloat) -> Double { scale < 1.3 ? 1 : scale < 2 ? 2 : limit }
+
     let pageSize: CGSize
     /// Where the fingers first met the photograph.
     let start: CGPoint
@@ -276,8 +282,11 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
                 scale: pinch.scale, fingers: fingers(in: zoomedCell)
             )
             CATransaction.commit()
+            let closeness = PinchZoom.closeness(at: pinch.scale)
+            if closeness > look.closeness { look.closeness = closeness }
         case .ended, .cancelled, .failed:
             springBack()
+            look.closeness = 1
             update()
         default:
             break
