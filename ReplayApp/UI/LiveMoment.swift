@@ -45,6 +45,8 @@ final class LiveStage {
     /// feed and may show the same photograph, so the last one counts.
     private var pages: [Page] = []
     private(set) weak var front: LiveMomentView?
+    /// The photographs that have come to rest once and stay there.
+    var settled: Set<String> = []
     var fetch: Fetch = { _, _ in nil }
     /// More of a photograph's own pixels, if the file is on this phone.
     var closer: @MainActor (AppModel, String, CGSize) async -> UIImage? = {
@@ -59,7 +61,7 @@ final class LiveStage {
 
     init() {
         observers.add(UIApplication.didEnterBackgroundNotification) { [weak self] _ in
-            self?.front?.settle()
+            self?.pages.forEach { $0.view?.settle() }
         }
     }
 
@@ -125,7 +127,7 @@ extension AppModel {
 
 /// Empty until its page is in front, and empty again when it has left. Laying it out
 /// places what is in it and never the view itself; see `ClipLayoutTests`.
-final class LiveMomentView: UIView, PHLivePhotoViewDelegate {
+class LiveMomentView: UIView, PHLivePhotoViewDelegate {
     let assetID: String
     let stage: LiveStage
     fileprivate(set) weak var model: AppModel?
@@ -198,18 +200,18 @@ final class LiveMomentView: UIView, PHLivePhotoViewDelegate {
     private func pageTurns() { isPassed = !isOnTheGlass }
 
     /// Its page is under way with what moves on it, and still to be seen.
-    fileprivate var isGoing: Bool { player != nil && isScrolled && isOnTheGlass }
+    var isGoing: Bool { player != nil && isScrolled && isOnTheGlass }
 
     /// The pages of the post, and the posts.
     private var pagers: [UIScrollView] {
         sequence(first: self as UIView, next: \.superview).compactMap { $0 as? UIScrollView }
     }
 
-    private var isOnTheGlass: Bool {
+    var isOnTheGlass: Bool {
         pagers.allSatisfy { $0.bounds.intersects(convert(bounds, to: $0)) }
     }
 
-    private func letGo() {
+    func letGo() {
         work?.cancel()
         work = nil
         isMoving = false
@@ -222,7 +224,7 @@ final class LiveMomentView: UIView, PHLivePhotoViewDelegate {
     /// Back to the photograph, the way Apple's view does it: it draws what moves a
     /// little larger, and faded out in the middle of that everybody would be seen twice.
     /// What was asked to begin and has not yet does not begin.
-    fileprivate func settle() {
+    func settle() {
         work?.cancel()
         work = nil
         player?.stopPlayback()
@@ -250,7 +252,7 @@ final class LiveMomentView: UIView, PHLivePhotoViewDelegate {
         return true
     }
 
-    private var isScrolled: Bool {
+    var isScrolled: Bool {
         pagers.contains {
             $0.isTracking || $0.isDragging || $0.isDecelerating || $0.isScrollAnimating
         }
@@ -258,7 +260,7 @@ final class LiveMomentView: UIView, PHLivePhotoViewDelegate {
 
     // MARK: The moment
 
-    private func play() async {
+    func play() async {
         guard !Task.isCancelled else { return }
         if player == nil {
             let moment = await stage.fetch(assetID, pixels)

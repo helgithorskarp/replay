@@ -140,6 +140,45 @@ final class StillMomentTests: XCTestCase {
         return bytes[0] > 100 && bytes[1] < 80 && bytes[2] < 80
     }
 
+    /// The recogniser of the feed itself, told what a finger or two do.
+    private func gesture<Kind: UIGestureRecognizer>(
+        _ kind: Kind.Type, as other: Kind.Type, _ action: String
+    ) throws {
+        let gesture = try XCTUnwrap(pager?.gestureRecognizers?.first {
+            $0 is Kind && $0.delegate is FeedLookGestures
+        })
+        object_setClass(gesture, other)
+        (gesture.delegate as? FeedLookGestures)?.perform(Selector((action)))
+        object_setClass(gesture, kind)
+    }
+
+    private func pinch(_ state: UIGestureRecognizer.State, to scale: CGFloat = 1) throws {
+        (Two.now, Two.times) = (state, scale)
+        try gesture(UIPinchGestureRecognizer.self, as: Two.self, "pinchChanged")
+    }
+
+    private func hold(_ isHeld: Bool) throws {
+        try gesture(
+            UILongPressGestureRecognizer.self, as: isHeld ? Down.self : Up.self, "holdChanged"
+        )
+        XCTAssertEqual(try look().isHolding, isHeld)
+    }
+
+    private final class Down: UILongPressGestureRecognizer {
+        override var state: UIGestureRecognizer.State { get { .began } set {} }
+    }
+    private final class Up: UILongPressGestureRecognizer {
+        override var state: UIGestureRecognizer.State { get { .ended } set {} }
+    }
+    private final class Two: UIPinchGestureRecognizer {
+        nonisolated(unsafe) static var now = UIGestureRecognizer.State.began
+        nonisolated(unsafe) static var times: CGFloat = 1
+        override var state: UIGestureRecognizer.State { get { Self.now } set {} }
+        override var scale: CGFloat { get { Self.times } set {} }
+        override var numberOfTouches: Int { 2 }
+        override func location(in view: UIView?) -> CGPoint { CGPoint(x: 200, y: 400) }
+    }
+
     // MARK: A closer look
 
     /// As many pixels as the zoom needs, out of the file, and let go of afterwards.
@@ -147,16 +186,20 @@ final class StillMomentTests: XCTestCase {
         try await open([Photograph(id: "sign"), Photograph(id: "next")])
         let look = try look(), scale = UITraitCollection.current.displayScale
         XCTAssertFalse(showsMorePixels)
-        XCTAssertEqual(PinchZoom.closeness(at: 1.2), 1)
-        look.closeness = PinchZoom.closeness(at: 1.4)
+        try pinch(.began)
+        try pinch(.changed, to: 1.2)
+        XCTAssertEqual(look.closeness, 1)
+        try pinch(.changed, to: 1.4)
+        try pinch(.changed, to: 1.3)
         let comes = try await until { self.showsMorePixels }
         XCTAssertTrue(comes, "more of the photograph")
         XCTAssertEqual(asked, [2 * window.bounds.width * scale], "of the page in front alone")
-        look.closeness = PinchZoom.closeness(at: 3.2)
+        try pinch(.changed, to: 3.2)
+        try pinch(.changed, to: 1.1)
         let more = try await until { self.asked.count == 2 }
         XCTAssertTrue(more)
         XCTAssertEqual(try XCTUnwrap(asked.last), min(4_032, 4 * window.bounds.width * scale))
-        look.closeness = 1
+        try pinch(.ended)
         let goes = try await until(3) { !self.showsMorePixels }
         XCTAssertTrue(goes, "it is let go of when the page is at rest")
     }
@@ -183,6 +226,129 @@ final class StillMomentTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(500))
             XCTAssertEqual(asked, [], "page \(page)")
             look.closeness = 1
+        }
+    }
+
+    // MARK: It settles
+
+    private static let measured = PhotoFraming(
+        inFront: [], attentionColumns: [0, 0, 9, 0, 0], attentionRows: [0, 0, 9, 0, 0],
+        objectColumns: [0, 0, 9, 0, 0], objectRows: [0, 0, 9, 0, 0]
+    )
+    private var stills: [StillMomentView] { all(StillMomentView.self, in: window) }
+    private func still(_ id: String) -> StillMomentView? { stills.last { $0.assetID == id } }
+    /// How much larger than at rest it is drawn at this moment.
+    private func size(_ view: StillMomentView?) -> CGFloat {
+        guard let layer = view?.picture.layer else { return 0 }
+        return (layer.presentation() ?? layer).affineTransform().a
+    }
+    private func isMoving(_ view: StillMomentView?) -> Bool {
+        view?.picture.layer.animationKeys()?.isEmpty == false
+    }
+
+    /// It waits a little larger, begins when the page rests, and ends exactly where it was
+    /// composed, in a box that never moves. Whoever comes back finds it at rest.
+    func testItComesToRestOnceInFrontOfTheReader() async throws {
+        try await open([
+            Photograph(id: "first", kind: .livePhoto), Photograph(id: "lake", framing: Self.measured),
+            Photograph(id: "last"),
+        ])
+        try turn(to: 1)
+        let isThere = try await until(3) { self.size(self.still("lake")) > 1.04 }
+        XCTAssertTrue(isThere, "it stands a little larger")
+        let view = try XCTUnwrap(still("lake")), frame = view.convert(view.bounds, to: nil)
+        let begins = try await until(3) { self.isMoving(view) }
+        XCTAssertTrue(begins)
+        XCTAssertEqual(size(view), 1.05, accuracy: 0.002, "from where it stood")
+        var last = CGFloat(2)
+        while isMoving(view) {
+            let now = size(view)
+            XCTAssertLessThanOrEqual(now, last + 0.0001, "only ever nearer to rest")
+            XCTAssertGreaterThanOrEqual(now, 1)
+            last = now
+            XCTAssertEqual(view.convert(view.bounds, to: nil), frame)
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertLessThan(last, 1.0005, "and nobody sees it stop")
+        XCTAssertTrue(view.picture.transform.isIdentity)
+        XCTAssertEqual(view.picture.frame, view.bounds, "exactly the crop of the page")
+
+        try turn(to: 2)
+        try await Task.sleep(for: .milliseconds(500))
+        try turn(to: 1)
+        for _ in 1...20 {
+            XCTAssertFalse(isMoving(still("lake")))
+            if let view = still("lake") { XCTAssertEqual(size(view), 1) }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+    }
+
+    /// Nothing moves on a page that is not on the glass, and it is found at rest there.
+    func testAPageThatIsLeftIsAtRest() async throws {
+        try await open([Photograph(id: "lake", framing: Self.measured), Photograph(id: "last")])
+        let begins = try await until(5) { self.isMoving(self.still("lake")) }
+        XCTAssertTrue(begins)
+        let view = try XCTUnwrap(still("lake"))
+        try turn(to: 1)
+        let stops = try await until(0.5) { !self.isMoving(view) }
+        XCTAssertTrue(stops)
+        XCTAssertTrue(view.picture.transform.isIdentity)
+    }
+
+    func testAHoldTakesOverWithoutAJump() async throws {
+        try await open([Photograph(id: "lake", framing: Self.measured), Photograph(id: "last")])
+        let isUnderWay = try await until(8) { (1.01...1.04).contains(self.size(self.still("lake"))) }
+        XCTAssertTrue(isUnderWay)
+        let view = try XCTUnwrap(still("lake"))
+        var last = size(view)
+        try hold(true)
+        let end = ContinuousClock.now + .seconds(0.8)
+        while .now < end {
+            let now = size(view)
+            XCTAssertLessThan(abs(now - last), 0.02)
+            last = now
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        XCTAssertEqual(last, 1, accuracy: 0.0001)
+        try hold(false)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertFalse(isMoving(view))
+        XCTAssertEqual(size(view), 1)
+    }
+
+    /// Two fingers keep the photograph as they met it, and it is at rest when they leave.
+    func testAPinchKeepsItWhereItIs() async throws {
+        try await open([Photograph(id: "lake", framing: Self.measured), Photograph(id: "last")])
+        let isUnderWay = try await until(8) { (1.01...1.04).contains(self.size(self.still("lake"))) }
+        XCTAssertTrue(isUnderWay)
+        let view = try XCTUnwrap(still("lake"))
+        try pinch(.began)
+        try pinch(.changed, to: 1.1)
+        try await Task.sleep(for: .milliseconds(100))
+        let met = size(view)
+        XCTAssertGreaterThan(met, 1.004)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(size(view), met, accuracy: 0.0001)
+        try pinch(.ended)
+        let rests = try await until(1) { self.size(view) == 1 && !self.isMoving(view) }
+        XCTAssertTrue(rests)
+    }
+
+    /// Reduce Motion and films that do not start by themselves, a phone that saves power or
+    /// is hot, a clip, a Live Photo, and a picture nobody has measured: as it always was.
+    func testWhereItStandsStill() async throws {
+        let lake = Photograph(id: "lake", framing: Self.measured), last = Photograph(id: "last")
+        var clip = lake, live = lake, unknown = lake
+        (clip.kind, live.kind, unknown.framing) = (.video, .livePhoto, nil)
+        for (words, photograph, starts) in [
+            ([:], lake, false), (["REPLAY_LOW_POWER": "1"], lake, true),
+            (["REPLAY_HEAT": "serious"], lake, true), ([:], clip, true), ([:], live, true),
+            ([:], unknown, true),
+        ] as [([String: String], Photograph, Bool)] {
+            PhoneState.tell(words)
+            try await open([photograph, last], startsByItself: starts)
+            try await Task.sleep(for: .milliseconds(900))
+            XCTAssertEqual(stills.count, 0, "\(words) \(photograph.kind) \(starts)")
         }
     }
 }

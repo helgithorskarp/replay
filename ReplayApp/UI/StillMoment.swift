@@ -1,0 +1,112 @@
+import ReplayCore
+import SwiftUI
+
+/// The photograph itself where it has its page to itself and settles: drawn a little larger
+/// while the page arrives, it comes to rest once the reader has.
+struct StillMoment: UIViewRepresentable {
+    let assetID: String
+    let image: UIImage
+    let motion: StillMotion
+    let touch: StillMomentView.Touch
+    /// How far the page has closed into its light on the earth, if it was asked to.
+    let earth: PlaceVisit.Stage?
+    let model: AppModel
+
+    func makeUIView(context: Context) -> StillMomentView {
+        let view = StillMomentView(assetID: assetID, model: model)
+        view.motion = view.stage.settled.contains(assetID) ? nil : motion
+        view.addSubview(view.picture)
+        return view
+    }
+
+    func updateUIView(_ view: StillMomentView, context: Context) {
+        view.picture.image = image
+        view.earth = earth
+        view.touch = touch
+    }
+
+    static func dismantleUIView(_ view: StillMomentView, coordinator: ()) {
+        view.stage.remove(view)
+    }
+}
+
+extension LiveStage {
+    /// The clips and the Live Photos start by themselves, and the phone has power to spare.
+    var stillsMove: Bool {
+        startsByItself() && !UIAccessibility.isVoiceOverRunning
+            && !PhoneState.isHot && !PhoneState.isSavingPower
+    }
+}
+
+/// Its moment is the way to rest. The system draws that, and nothing is left of it afterwards.
+final class StillMomentView: LiveMomentView {
+    enum Touch { case none, held, pinched }
+
+    let picture = UIImageView()
+    /// Nil from the moment it begins.
+    fileprivate(set) var motion: StillMotion?
+    /// A hold brings it to rest while the page opens. Two fingers keep it where they met it.
+    var touch = Touch.none {
+        didSet {
+            guard touch != oldValue, stage.front === self else { return }
+            touch == .pinched ? stop() : settle()
+        }
+    }
+
+    private var isSettling: Bool { picture.layer.animation(forKey: "settle") != nil }
+    override var isGoing: Bool { isSettling && isScrolled && isOnTheGlass }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        UIView.performWithoutAnimation {
+            picture.bounds = bounds
+            picture.center = CGPoint(x: bounds.midX, y: bounds.midY)
+            if let motion { picture.transform = place(motion.stands[0]) }
+        }
+    }
+
+    private func place(_ stand: StillMotion.Stand) -> CGAffineTransform {
+        CGAffineTransform(
+            a: stand.scale, b: 0, c: 0, d: stand.scale,
+            tx: stand.x * bounds.width, ty: stand.y * bounds.height
+        )
+    }
+
+    override func play() async {
+        guard !Task.isCancelled, touch == .none, let motion else { return }
+        stop()
+        picture.transform = .identity
+        let move = CAKeyframeAnimation(keyPath: "transform")
+        move.values = motion.stands.map { CATransform3DMakeAffineTransform(place($0)) }
+        // Begins softly, and nobody sees when it is over.
+        move.timingFunctions = motion.stands.dropFirst().map { _ in
+            CAMediaTimingFunction(controlPoints: 0.35, 0, 0.2, 1)
+        }
+        move.duration = motion.seconds
+        picture.layer.add(move, forKey: "settle")
+    }
+
+    /// Where it is just now, and it has had its moment.
+    private func stop() {
+        motion = nil
+        stage.settled.insert(assetID)
+        guard isSettling, let now = picture.layer.presentation()?.affineTransform() else { return }
+        picture.layer.removeAnimation(forKey: "settle")
+        picture.transform = now
+    }
+
+    override func settle() {
+        super.settle()
+        stop()
+        UIView.animate(
+            withDuration: 0.35, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]
+        ) { [picture] in picture.transform = .identity }
+    }
+
+    override func letGo() {
+        super.letGo()
+        guard motion == nil else { return }
+        picture.layer.removeAllAnimations()
+        picture.transform = .identity
+    }
+}

@@ -57,6 +57,8 @@ struct PagePictureView: View {
     @State private var image: UIImage?
     /// The same with more of its pixels, while two fingers have it larger.
     @State private var closer: UIImage?
+    /// How it comes to rest, if it does so in front of the reader.
+    @State private var motion: StillMotion?
     @State private var loadedAssetID: String?
     /// The pixels came from another picture of the same moment, because this
     /// one's could not be produced.
@@ -79,7 +81,16 @@ struct PagePictureView: View {
             Color.clear
             if let image {
                 PlacedPicture(place: place, page: page, shade: shade) {
-                    Image(uiImage: closer ?? image).resizable()
+                    if let motion, let look, !isSibling {
+                        StillMoment(
+                            assetID: picture.assetID, image: closer ?? image, motion: motion,
+                            touch: isWhole ? .held : look.isLooking ? .pinched : .none,
+                            earth: look.visit?.stage, model: model
+                        )
+                        .id(motion)
+                    } else {
+                        Image(uiImage: closer ?? image).resizable()
+                    }
                     if plays {
                         // Clear until the clip has a player and a frame to
                         // show, then it dissolves in over its own poster.
@@ -106,6 +117,7 @@ struct PagePictureView: View {
         .animation(reduceMotion ? nil : ReplayStyle.open, value: isWhole)
         .onAppear(perform: request)
         .onChange(of: wanted) { request() }
+        .onChange(of: picture, initial: true) { motion = wayToRest }
         .task(id: look?.closeness) { await lookCloser(look?.closeness ?? 1) }
         .onDisappear {
             closer = nil
@@ -141,6 +153,19 @@ struct PagePictureView: View {
 
     private var isLive: Bool {
         model.assetRecord(for: picture.assetID)?.mediaType == .livePhoto
+    }
+
+    /// Nil on every page where it stands still, and once the reader has seen it come to rest.
+    private var wayToRest: StillMotion? {
+        let stage = model.photoLibrary.liveStage
+        guard opens, look != nil, !isLive, stage.stillsMove,
+              !stage.settled.contains(picture.assetID),
+              stage.front?.assetID != picture.assetID,
+              let record = model.assetRecord(for: picture.assetID) else { return nil }
+        return .settling(
+            TemplateFrame(record: record, signals: model.persisted.signals[picture.assetID]),
+            in: picture.crop
+        )
     }
 
     private var wanted: Wanted {
