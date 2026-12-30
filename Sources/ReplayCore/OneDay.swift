@@ -64,6 +64,12 @@ extension FeedRanker {
             gone += its.dropFirst()
             selected.removeAll(where: its.dropFirst().contains)
         }
+        // A minute says more than a day: whoever shares one with a post goes there first.
+        gone += tellAMinuteOnce(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            assetsByID: assetsByID, pageLaw: pageLaw, context: context
+        )
         var onATrip = false
         func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
         /// The towns this person lives in, or did, or goes to all the time.
@@ -262,8 +268,9 @@ extension FeedRanker {
             return look <= sameThing
         }
         var gone: [Int] = []
-        // Only few posts are this small, and only what was taken close to one is looked at.
-        for guest in selected
+        // Only few posts are this small, and only what was taken close to one is looked at. Of
+        // two that show one thing the first stays.
+        for guest in selected.reversed()
         where prepared[guest].spec.orderedAssetIDs.count < 3 && isFree(guest) {
             let small = prepared[guest].spec
             guard selected.contains(guest), let host = selected.first(where: { index in

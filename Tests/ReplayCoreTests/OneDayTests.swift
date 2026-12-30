@@ -54,7 +54,7 @@ struct OneDayTests {
     private func feed(
         _ posts: [Post], under top: [Post] = [], choices: ReaderChoices = ReaderChoices(),
         liked: Set<String> = [], arrived: Set<String> = [], first: Bool = false,
-        namer: Bool = false, minutes: Bool = false
+        namer: Bool = false
     ) throws -> [PostSpec] {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
@@ -103,13 +103,6 @@ struct OneDayTests {
             candidateAssetSets: &sets, candidateRecipes: &recipes, assetsByID: byID,
             pageLaw: PageLaw(assetsByID: byID, signals: signals), context: context
         )
-        if minutes {
-            gone += FeedRanker.tellAMinuteOnce(
-                selected: &selected, prepared: &prepared, descriptors: &descriptors,
-                candidateAssetSets: &sets, candidateRecipes: &recipes, assetsByID: byID,
-                pageLaw: PageLaw(assetsByID: byID, signals: signals), context: context
-            )
-        }
         #expect(gone.count + selected.count == posts.count)
         for index in selected {
             #expect(sets[index] == Set(prepared[index].spec.orderedAssetIDs))
@@ -282,9 +275,7 @@ struct OneDayTests {
             _ posts: [Post], choices: ReaderChoices = ReaderChoices(),
             liked: Set<String> = [], arrived: Set<String> = []
         ) throws -> [[String]] {
-            pictures(try feed(
-                posts, choices: choices, liked: liked, arrived: arrived, minutes: true
-            ))
+            pictures(try feed(posts, choices: choices, liked: liked, arrived: arrived))
         }
         let one = [["table", "gate", "field", "laughs"]]
         #expect(try told([trip(), pair()]) == one)
@@ -302,6 +293,11 @@ struct OneDayTests {
         // Ten are full.
         let many = ["table"] + (0..<9).map { "p\($0)" }
         #expect(try told([trip(many), pair()]).count == 2)
+        // The minute comes before the day, which has another picture that is alone.
+        let laughs = alone("laughs", hour + 20 * second, 0, off: 0.6)
+        let terrace = alone("terrace", hour + 0.5, 0, off: 1.1)
+        #expect(try told([laughs, terrace]) == [["laughs", "terrace"]])
+        #expect(try told([trip(), laughs, terrace]) == one + [["terrace"]])
     }
 
     /// The last look finds two more pictures of that table, and an occasion they are.
@@ -352,7 +348,8 @@ struct OneDayTests {
     }
 
     @Test func noShotTwiceAndNoFourthOfOneSitting() throws {
-        #expect(try two(hours: 0.01, apart: 0.3) == apart)
+        // One view half a minute later: one of them is enough.
+        #expect(try two(hours: 0.01, apart: 0.3) == [["one"]])
         let minutes = Post(name: "story", pictures: (0..<3).map {
             Picture(id: "s\($0)", hour: 12 + Double($0) / 30, axis: $0)
         })

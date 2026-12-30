@@ -477,8 +477,8 @@ struct FullerFeedTests {
         let rest = Frame(id: "rest", day: 0, minute: 0.4, axis: 0, turned: off(0.6))
         #expect(feed([[alone]] + others, leaving: [rest])[0] == ["alone", "rest"])
         #expect(feed([[alone], shown] + others, leaving: [again, rest])[0] == ["alone"])
-        // Two people at a table: what the other post has of them is another moment only
-        // if one of them has moved since.
+        // Nor another take of what the other post has of two people at a table, whoever has
+        // moved since: that minute would stand in two posts.
         func supper(moved: Double) -> [String] {
             let two = Frame(id: "two", day: 0, axis: 0, faces: 2)
             let next = Frame(
@@ -491,7 +491,7 @@ struct FullerFeedTests {
             return feed([[two], [seen, told[1]]] + others, leaving: [next])[0]
         }
         #expect(supper(moved: 0) == ["two"])
-        #expect(supper(moved: 0.75) == ["two", "next"])
+        #expect(supper(moved: 0.75) == ["two"])
         // The very shot, pixel on pixel, is no other moment because the reader of faces
         // missed somebody in it. That may be a clip, or a file with the same date.
         for (seconds, faces, clip) in [

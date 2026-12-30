@@ -1966,13 +1966,6 @@ public enum FeedRanker {
         gathered.gone.forEach {
             rejectionReasons[prepared[$0].candidate.id, default: []].insert("gathered-with-its-kind")
         }
-        tellAMinuteOnce(
-            selected: &selected, prepared: &prepared, descriptors: &descriptors,
-            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
-            assetsByID: withHearts, pageLaw: pageLaw, context: context
-        ).forEach {
-            rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-with-its-minute")
-        }
         claimWhatIsShown(selected: selected, prepared: &prepared, context: context)
         letFillerWait(
             in: &selected, prepared: prepared, assetsByID: withHearts, context: context

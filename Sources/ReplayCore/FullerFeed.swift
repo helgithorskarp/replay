@@ -898,11 +898,7 @@ extension FeedRanker {
                           isAnotherTake(id, of: $0) && !isOneFilm(id, $0) && !areAsLong(id, $0)
                       }
                   }),
-                  !elsewhere.contains(where: {
-                      SameShot.isSame(next, $0, in: context.sameShot)
-                          && (SameShot.coincide(next, $0, in: context.sameShot)
-                              || !hasMoved(next, $0))
-                  }) {
+                  !elsewhere.contains(where: { SameShot.isSame(next, $0, in: context.sameShot) }) {
                 post.append(next)
             }
             return Array(post.dropFirst(own.count))
