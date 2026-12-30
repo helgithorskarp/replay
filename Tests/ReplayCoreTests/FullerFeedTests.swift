@@ -2593,12 +2593,31 @@ struct FullerFeedTests {
     ]
     private func goesOn(
         _ evening: [Frame], read: Bool = false, choices: ReaderChoices = ReaderChoices(),
-        finished: Bool = true, new: Set<String>? = nil, from noon: [Frame]? = nil
+        finished: Bool = true, new: Set<String>? = nil, from noon: [Frame]? = nil,
+        pets: Set<String> = [], picked: Bool = false
     ) -> [[String]] {
         feed(
-            [], under: [noon ?? self.noon] + pairs, leaving: evening, choices: choices, read: read,
-            finished: finished, new: new ?? Set(evening.map(\.id))
+            [], under: [noon ?? self.noon] + pairs, leaving: evening, pets: pets, choices: choices,
+            read: read, finished: finished, new: new ?? Set(evening.map(\.id)), picked: picked
         )
+    }
+
+    /// The dog of the afternoon belongs to the day as well. It gets no post for itself.
+    @Test func theAnimalOfTheHouseIsPartOfADayThatGoesOn() {
+        // It was there on four other days, so it is one of theirs.
+        let dogs = Set(evening.map(\.id) + pairs.prefix(4).map { $0[0].id })
+        #expect(goesOn(evening, pets: dogs)[0] == ["n0", "n1", "e0", "e1"])
+        let known = goesOn(evening, read: true, pets: dogs)
+        #expect(known.count == 1 + pairs.count)
+        #expect(known[0].starts(with: ["n0", "n1"]) && known[0].count > 2)
+    }
+
+    /// Whoever picked the noon first and the morning after it wants both.
+    @Test func whatIsPickedLaterIsToldThoughItIsOlder() {
+        var early = evening
+        (early[0].minute, early[1].minute) = (-60, -45)
+        #expect(goesOn(early).joined().contains { $0.hasPrefix("e") } == false)
+        #expect(Set(goesOn(early, picked: true).joined()).isSuperset(of: ["e0", "e1"]))
     }
 
     /// While nobody has been to it, the day is one post.

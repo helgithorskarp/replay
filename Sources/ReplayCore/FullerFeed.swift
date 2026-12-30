@@ -1178,6 +1178,8 @@ extension FeedRanker {
 
         /// All of the animals of this library that may be shown and are not.
         let animals = pets.values.flatMap(\.self)
+        /// The same, by the occasion they belong to.
+        let animalsOfTheDay = pets
 
         /// The post with these pictures too, in the order they were taken, behind the
         /// picture it opens on.
@@ -2089,10 +2091,15 @@ extension FeedRanker {
         func tellTheRestOfTheDay() {
             guard isComplete, context.feedIsFinished, !RuleSwitches.isDisabled("full.dayGoesOn")
             else { return }
-            let late = context.newAssetIDs.intersection(context.photographedSince())
+            // Whoever picks photographs one by one wants each of them told, older ones too.
+            let late = context.werePicked
+                ? context.newAssetIDs
+                : context.newAssetIDs.intersection(context.photographedSince())
             let before = new.count
-            // An occasion that a post of this run tells has given it what there is.
-            for (event, pool) in pools.sorted(by: { $0.key < $1.key })
+            // An occasion that a post of this run tells has given it what there is. The
+            // animal of the house and the birds of a walk belong to the day as well.
+            for (event, pool) in pools.merging(animalsOfTheDay, uniquingKeysWith: +)
+                .sorted(by: { $0.key < $1.key })
             where told[event] != nil && hosts[event] == nil && born[event] == nil
                 && !shut.contains(event) {
                 var rest = pool.filter {
@@ -2143,7 +2150,9 @@ extension FeedRanker {
                 let whole = left.choose(
                     from: rest, joining: [], beside: pictures(of: event), shown: shown
                 )
-                if tellings[event] ?? 0 < tellingsOfAnOccasion, isWorthTelling(whole, left: left) {
+                // An animal alone gets no post here: those have seats of their own.
+                if tellings[event] ?? 0 < tellingsOfAnOccasion, !whole.allSatisfy(left.isCompanion),
+                   isWorthTelling(whole, left: left) {
                     tell(event, whole)
                 }
                 if !hasJoined, new.count == count { _ = joinTheLast(isKnown: true) }
