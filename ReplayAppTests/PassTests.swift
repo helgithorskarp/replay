@@ -932,7 +932,19 @@ final class PassTests: XCTestCase {
         XCTAssertTrue(away.isSubset(of: model.persisted.feedState.queue.flatMap(\.orderedAssetIDs)))
     }
 
-    /// An update makes the feed anew, and the Wi-Fi goes while its first posts are read.
+    /// Whoever leaves the house while a picture is on its way has not lost it.
+    func testAPictureOnItsWayWhenTheWiFiGoesIsAskedForAgain() {
+        let model = makeModel([Self.photograph("away")], posts: [])
+        DeferredFetchGate.shared.pretended = Self.underground
+        model.letItWait("away", wasAsked: true)
+        XCTAssertEqual(model.persisted.ioFailureReasons["away"], AppModel.deferredFetchReason)
+        DeferredFetchGate.shared.pretended = Self.home
+        model.letItWait("away", wasAsked: true)
+        XCTAssertEqual(model.persisted.ioFailureReasons["away"], AppModel.failedFetchReason)
+    }
+
+    /// An update makes the feed anew, and the Wi-Fi goes while its first posts are read, or
+    /// before anything came for the post it will open on.
     func testAFeedMadeAnewLosesNothingWhenTheWiFiGoes() async throws {
         func made(until last: Int) async throws -> AppModel {
             DeferredFetchGate.shared.pretended = Self.home
@@ -956,17 +968,20 @@ final class PassTests: XCTestCase {
         }
         let whole = try await made(until: .max).persisted.feedState.queue
         XCTAssertEqual(whole.count, 18)
-        let model = try await made(until: 6)
-        model.picturesToRead = Self.pictures(away: model.persisted.checkpoint.copies ?? [])
-        DeferredFetchGate.shared.pretended = Self.home
-        for _ in 0..<3 {
-            model.fetchesToRead = FetchesToRead()
-            model.didNotComeInARow = []
-            await catchUp(model)
+        for last in [0, 6] {
+            let model = try await made(until: last)
+            model.picturesToRead = Self.pictures(away: model.persisted.checkpoint.copies ?? [])
+            DeferredFetchGate.shared.pretended = Self.home
+            for _ in 0..<3 {
+                model.fetchesToRead = FetchesToRead()
+                model.didNotComeInARow = []
+                await catchUp(model)
+            }
+            XCTAssertEqual(
+                Set(queue(model).map(Set.init)), Set(whole.map { Set($0.orderedAssetIDs) }),
+                "\(last) came"
+            )
         }
-        XCTAssertEqual(
-            Set(queue(model).map(Set.init)), Set(whole.map { Set($0.orderedAssetIDs) })
-        )
     }
 }
 #endif

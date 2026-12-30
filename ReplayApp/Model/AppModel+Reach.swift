@@ -219,7 +219,8 @@ extension AppModel {
     /// - Parameter wasAsked: iCloud was, and had nothing. Otherwise nobody could ask it.
     func letItWait(_ id: String, wasAsked: Bool) {
         rememberCopy(id)
-        guard wasAsked else {
+        // The Wi-Fi may have gone while it was on its way. That says nothing about it.
+        guard wasAsked, DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork else {
             // Nobody will ever fetch a film of an hour, so nobody waits for it.
             let isHopeless = assetsByStableID[id].map(Self.isTooLongToFetch) == true
             persisted.ioFailureReasons[id] =

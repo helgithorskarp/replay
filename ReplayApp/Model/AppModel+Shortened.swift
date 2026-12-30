@@ -142,7 +142,8 @@ extension AppModel {
         ).keys)
     }
 
-    /// A post somebody has seen or is on stays as they saw it.
+    /// A post somebody has seen or is on stays as they saw it. Where the feed will open says
+    /// nothing about that: in a new one nobody has been there yet.
     private func letGoOfWhatSomebodyHasSeen() {
         let queue = persisted.feedState.queue
         let short = (persisted.checkpoint.shortened ?? []).map(\.whole)
@@ -150,7 +151,7 @@ extension AppModel {
         let standing = queue.filter { ids.contains($0.id) }
         let there = Set(standing.map(\.id))
         let seen = seenIDs(of: standing + short.filter { !there.contains($0.id) })
-            .union(there.intersection([onScreenPostID, readerPlace(in: queue)].compactMap(\.self)))
+            .union(there.intersection([onScreenPostID].compactMap(\.self)))
         for post in short where seen.contains(post.id) { letGo(of: post.id) }
     }
 
