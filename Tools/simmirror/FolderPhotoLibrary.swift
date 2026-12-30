@@ -337,7 +337,11 @@ final class PhotoLibraryAdapter: NSObject {
             .flatMap(Int.init).map { .milliseconds($0) }
     private var hasAsked = false
 
+    /// As in the app's own adapter.
+    var pretendedStatus: PHAuthorizationStatus?
+
     var authorizationStatus: PHAuthorizationStatus {
+        if let pretendedStatus { return pretendedStatus }
         var access = Self.script?.access ?? Self.access
         if access == "ask" {
             guard hasAsked else { return .notDetermined }

@@ -663,6 +663,26 @@ final class ComingBackTests: XCTestCase {
         XCTAssertLessThan(-(try XCTUnwrap(model.lastActiveAt)).timeIntervalSinceNow, 60)
     }
 
+    /// The app knew all of them, and nothing about them is new but that they were picked.
+    @MainActor
+    func testWhoPicksAFewOfThemAllGetsThoseTold() async {
+        let model = finishedModel()
+        model.persisted.checkpoint.lastCompletedAt = .now
+        let spare = (0..<3).map {
+            AssetRecord(stableID: "spare-\($0)", creationDate: .now.addingTimeInterval(-90_000))
+        }
+        await model.reconcile(with: model.persisted.assets + spare)
+        model.persisted.checkpoint.scoredAssetIDs = Set(model.persisted.assets.map(\.stableID))
+        let shown = model.persisted.assets.filter { $0.stableID.hasPrefix("asset-0-") }
+
+        // One that is deleted is no reason to arrange anything.
+        await model.reconcile(with: model.persisted.assets.filter { $0.stableID != "spare-2" })
+        XCTAssertNil(model.persisted.checkpoint.unrankedAssetIDs)
+        model.photoAuthorization = .limited
+        await model.reconcile(with: shown + spare.prefix(2))
+        XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, ["spare-0", "spare-1"])
+    }
+
     // MARK: Nothing to show
 
     @MainActor
@@ -778,6 +798,19 @@ final class ComingBackTests: XCTestCase {
         model.setSceneActive(false)
         _ = await model.prepareForBackgroundPass()
         XCTAssertFalse(model.isSceneActive)
+    }
+
+    /// iOS may start the app at night before anybody has given it access. There is nothing to
+    /// open yet, and the first feed is drawn as soon as there is one.
+    @MainActor
+    func testANightBeforeAnyAccessHidesNothing() async {
+        let model = feedOfTheNight()
+        model.photoLibrary.pretendedStatus = .notDetermined
+        let isAdmitted = await model.prepareForBackgroundPass()
+        XCTAssertFalse(isAdmitted)
+        model.photoAuthorization = .authorized
+        model.phase = .ready
+        XCTAssertTrue(model.showsTheFeed)
     }
 
     /// Somebody hid a story, and later deletes what a post beside it showed of its own.

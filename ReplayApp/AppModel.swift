@@ -681,7 +681,6 @@ final class AppModel {
         // `true` and defers the pass to a next launch that will do the same.
         // Who opened the app while the state was being read is looking at it.
         isSceneActive = visitIsOpen
-        if !started { waitsForItsVisit = true }
         if musicLibrary == nil { musicLibrary = try? MusicLibrary.load() }
         // `indexLibrary` gates on this, and in a process the UI never touched
         // nothing has read it — an unset `.notDetermined` would make every
@@ -693,6 +692,8 @@ final class AppModel {
         default:
             return false
         }
+        // Only where there is a library to open, or nothing would take it back.
+        if !started { waitsForItsVisit = true }
         // See `BackgroundPassPolicy.admitsWindow`.
         guard BackgroundPassPolicy.admitsWindow(
             firstPassComplete: persisted.checkpoint.lastCompletedAt != nil,
@@ -2134,6 +2135,14 @@ final class AppModel {
         // later broadened, a previously hidden identifier must stay hidden.
         trimDeletedPhotographs()
         enforceHardExclusions()
+        // Whoever goes from all photographs to a few picks the ones that are to be told, and
+        // the app may know them already. What stands in no post is arranged once more.
+        if photoAuthorization == .limited, !gone.isEmpty,
+           persisted.checkpoint.lastCompletedAt != nil {
+            owe(persisted.checkpoint.scoredAssetIDs.subtracting(
+                persisted.feedState.queue.lazy.flatMap(\.orderedAssetIDs)
+            ))
+        }
     }
 
     /// The list as the library gives it now, with what was earned by reading a

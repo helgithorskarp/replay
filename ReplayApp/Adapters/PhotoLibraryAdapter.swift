@@ -126,8 +126,11 @@ final class PhotoLibraryAdapter: NSObject {
         }
     }
 
+    /// For tests: what somebody has answered, or that nobody has asked yet.
+    var pretendedStatus: PHAuthorizationStatus?
+
     var authorizationStatus: PHAuthorizationStatus {
-        PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        pretendedStatus ?? PHPhotoLibrary.authorizationStatus(for: .readWrite)
     }
 
     func observeChanges(_ handler: @escaping @MainActor (PHAuthorizationStatus) -> Void) {
