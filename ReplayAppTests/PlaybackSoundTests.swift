@@ -140,9 +140,13 @@ final class PlaybackSoundTests: XCTestCase {
         playback.transitionMusic(to: first)
         await wait(800)
         playback.transitionMusic(to: second)
-        await wait(400)
-        XCTAssertEqual(opened.count, 2)
-        XCTAssertTrue(opened.allSatisfy { $0.song.volume > 0 }, "a fade is under way")
+        // Both can be heard for a tenth of a second and a little more.
+        var isFading = false
+        for _ in 0..<200 where !isFading {
+            await wait(5)
+            isFading = opened.count == 2 && opened.allSatisfy { $0.song.volume > 0 }
+        }
+        XCTAssertTrue(isFading)
 
         playback.setMuted(true)
 
