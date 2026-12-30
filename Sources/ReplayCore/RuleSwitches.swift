@@ -83,9 +83,9 @@ public enum RuleSwitches {
         // feed (2): where the feed ends, and the order of a new visit, which moves no
         // post in or out, so no score depends on it.
         "feed.endsWhileGood", "feed.visitOrder",
-        // full (16): what the last pass adds behind everything else.
+        // full (17): what the last pass adds behind everything else.
         "full.bestTake", "full.dayOut", "full.takesNeedNoSeat", "full.wildIsNoPet",
-        "full.anotherMoment", "full.dayGoesOn", "full.sentPicturesJoin",
+        "full.anotherMoment", "full.dayGoesOn", "full.nightGoesOn", "full.sentPicturesJoin",
         "full.fewSayLittle", "full.filmAlone", "full.filmIsNoRepeat", "full.happening", "full.oneFilmOnce",
         "full.plainDays", "full.plainDaysFirst", "full.pressedForLongest", "full.whatWasPicked",
         // last (4): what comes when all of that has its place, and moves none of it.

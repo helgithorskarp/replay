@@ -103,6 +103,17 @@ extension FeedRanker {
                     $0.sceneLabels.contains { $0.label == "outdoor" && $0.confidence >= 0.3 }
                 }
         }
+        /// What was photographed after midnight is of the evening before, as long as both
+        /// together are told with its date.
+        func isOneNight(_ guest: PostSpec, _ host: PostSpec) -> Bool {
+            guard !RuleSwitches.isDisabled("full.nightGoesOn") else { return false }
+            var both = host
+            both.orderedAssetIDs += guest.orderedAssetIDs
+            return OneNight.isOne(
+                both.restated(with: guest.orderedAssetIDs.compactMap { assetsByID[$0] }),
+                assetsByID: assetsByID, arrived: context.arrived
+            )
+        }
         /// The time between a picture that is alone and the post it belongs with. A trip is as
         /// long as a heading names its days: three visits in two years are none. And a heading
         /// says 'Christmas 2025' of one day only: two such posts, made one, would lose the name.
@@ -110,10 +121,13 @@ extension FeedRanker {
             let guest = prepared[lone].spec, its = prepared[host].spec.orderedAssetIDs
             guard let day = daysOf[lone]?.first, let id = guest.orderedAssetIDs.first,
                   let first = daysOf[host]?.first, let last = daysOf[host]?.last,
-                  onATrip ? first - 1 <= day && day <= last + 1 : first == day && last == day,
                   guest.orderedAssetIDs.count == 1, its.count < (onATrip ? 6 : 4),
+                  case let isOneDay = first == day && last == day
+                      || last - first < 2 && (first - 1...last + 1).contains(day)
+                      && isOneNight(guest, prepared[host].spec),
+                  onATrip ? first - 1 <= day && day <= last + 1 : isOneDay,
                   let here = guest.captionInputs, let there = prepared[host].spec.captionInputs,
-                  first == day && last == day
+                  isOneDay
                       || here.holiday == nil && (there.holiday == nil || first < last)
                       && max(last, day) - min(first, day) < TimePlaceCaption.dayRangeLongest,
                   [nil, here.placeName].contains(there.placeName) || here.placeName == nil,

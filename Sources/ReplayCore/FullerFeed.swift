@@ -2166,6 +2166,91 @@ extension FeedRanker {
             )
             outcome.told += behind
         }
+        /// To a calendar the last hours of a party are another day, and what was photographed in
+        /// them is often too little for a post of its own. It joins the post that tells the
+        /// evening, as does what is left of the evening a post that begins after midnight, as
+        /// long as the whole is told with the evening's date (`OneNight`).
+        func tellTheRestOfTheNight() {
+            guard isComplete, !RuleSwitches.isDisabled("full.nightGoesOn") else { return }
+            // Beside a feed that stands only what came since is told.
+            let since = context.feedIsFinished
+                ? context.newAssetIDs.intersection(context.photographedSince()) : nil
+            let open = pools.filter { !closed.contains($0.key) && !shut.contains($0.key) }
+            let rest = open.values.joined().filter {
+                since?.contains($0) != false && !shown.contains($0) && !left.hasArrived($0)
+                    && (left.isStrong($0) || left.isWorthWatching.contains($0) || left.isLoved($0))
+            }.map { (id: $0, date: left.date($0)) }.sorted { ($0.date, $0.id) < ($1.date, $1.id) }
+            /// What is left of the evening past midnight that this post tells a part of.
+            func ofTheSameNight(as spec: PostSpec) -> [String] {
+                let own = spec.orderedAssetIDs.map(left.date)
+                guard let first = own.min(), let last = own.max(), !choices.isLoved(spec),
+                      own.count < fullPost, tellsADay(spec), let zones = spec.captionInputs?.captionZones
+                else { return [] }
+                // One that ends earlier in the day is too far from midnight, and most do.
+                let clock = last.timeIntervalSince1970 + Double(zones.end.secondsFromGMT(for: last))
+                let hour = clock / 3_600 - (clock / 86_400).rounded(.down) * 24
+                guard hour < Double(OneNight.morning) || hour >= 24 - OneNight.longestPause / 3_600
+                else { return [] }
+                func away(_ date: Date) -> TimeInterval {
+                    max(first.timeIntervalSince(date), date.timeIntervalSince(last), 0)
+                }
+                let start = rest.partitioningIndex { $0.date >= first - halfADay }
+                let near = rest[start...].prefix { $0.date <= last + halfADay }
+                    .sorted { (away($0.date), $0.id) < (away($1.date), $1.id) }
+                var whole = spec, found: [String] = []
+                // The first round finds the other side of midnight, the second this one.
+                for _ in 0..<2 {
+                    for (id, _) in near where !found.contains(id) && !shown.contains(id) {
+                        // Hours away it is another part of the day.
+                        guard let asset = assetsByID[id], whole.orderedAssetIDs.contains(where: {
+                            abs(left.date($0).timeIntervalSince(left.date(id))) <= OneNight.longestPause
+                        }) else { continue }
+                        let next = grown(whole, by: [id]).restated(with: [asset])
+                        guard isOneNight(next) else { continue }
+                        whole = next
+                        found.append(id)
+                    }
+                }
+                return found
+            }
+            func isOneNight(_ spec: PostSpec) -> Bool {
+                OneNight.isOne(spec, assetsByID: assetsByID, arrived: context.arrived)
+            }
+            // The app may have been opened in the middle of the night. Then the evening stands in
+            // the feed, and no post of this run tells it.
+            let posts = selected.map { (spec: prepared[$0].spec, index: Int?.some($0)) }
+                + standing().filter { !choices.mostlyRepeatsAHiddenStory($0.orderedAssetIDs) }
+                    .map { (spec: $0, index: nil) }
+            // Each goes to the nearest of the posts that could take it.
+            var homes: [String: (post: Int, away: TimeInterval)] = [:]
+            for (at, post) in posts.enumerated() {
+                for id in ofTheSameNight(as: post.spec) {
+                    let away = post.spec.orderedAssetIDs.map {
+                        abs(left.date($0).timeIntervalSince(left.date(id)))
+                    }.min() ?? .infinity
+                    if away < homes[id]?.away ?? .infinity { homes[id] = (at, away) }
+                }
+            }
+            for (at, its) in Dictionary(grouping: homes.keys, by: { homes[$0]!.post })
+                .sorted(by: { $0.key < $1.key }) {
+                let (spec, index) = posts[at], own = spec.orderedAssetIDs
+                let events = Set((own + its).compactMap { context.eventOfAsset[$0] })
+                var more = left.choose(
+                    from: its.sorted(), joining: own,
+                    beside: events.sorted().flatMap { pictures(of: $0, except: own) }, shown: shown
+                )
+                // Without the picture between two others the pause between them may be too long.
+                while !more.isEmpty {
+                    let next = grown(spec, by: more).restated(with: more.compactMap { assetsByID[$0] })
+                    if isOneNight(next), room(next) - room(spec) >= roomOfItsOwn * Double(more.count) {
+                        break
+                    }
+                    more.removeLast()
+                }
+                guard !more.isEmpty else { continue }
+                if let index { grow(index, by: more) } else { rejoin(spec, with: more) }
+            }
+        }
         /// Somebody has a dozen photographs, or gave the app a handful to see what it does.
         /// The robin in them is no post beside a hundred others, and better than nothing. Of
         /// what they picked by hand every occasion is told, however much one is like another.
@@ -2196,6 +2281,7 @@ extension FeedRanker {
             keepWhatTheyLovedInOnePost(beside: [])
             tellHappenings()
             tellTheRestOfTheDay()
+            tellTheRestOfTheNight()
             tellTheBestThereIs()
             addAnotherMoment()
             return outcome
@@ -2410,6 +2496,7 @@ extension FeedRanker {
         outcome.told += marked
         tellHappenings()
         tellTheRestOfTheDay()
+        tellTheRestOfTheNight()
         tellTheBestThereIs()
         addAnotherMoment()
         return outcome

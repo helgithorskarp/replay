@@ -115,11 +115,20 @@ import Testing
     @Test func whatIsNoSingleNightKeepsBothDays() {
         // Ten to midnight, and eight the next morning.
         #expect(asked("2023-12-31T23:50:00Z", [0, 490]).headline == both)
-        // Somebody slept, or it is morning, or it had not been evening yet.
+        // Somebody slept, or it is morning.
         #expect(asked("2023-12-31T23:50:00Z", [0, 240]).headline == both)
         #expect(asked("2023-12-31T21:00:00Z", [0, 170, 340, 485]).headline == both)
-        #expect(asked("2023-12-31T15:50:00Z", [0, 170, 340, 500]).headline == both)
         #expect(asked("2023-12-31T16:10:00Z", [0, 170, 340, 480]).headline == "New Year's Eve 2023")
+    }
+
+    /// A wedding from one in the afternoon until one at night is of one day, however long nobody
+    /// took a picture before it was dark.
+    @Test func aDayThatGoesOnIsToldWithItsDate() {
+        let hours: [Double] = [0, 40, 300, 520, 640, 710]
+        #expect(asked("2023-06-10T13:00:00Z", hours).headline == "June 10, 2023")
+        #expect(asked("2023-12-31T13:00:00Z", hours).headline == "New Year's Eve 2023")
+        // Before breakfast it is the night before that goes on.
+        #expect(asked("2023-06-10T01:00:00Z", [0, 1_300, 1_400]).headline == "June 10 to 11, 2023")
     }
 
     @Test func aTimeOfSavingMakesNoNight() {

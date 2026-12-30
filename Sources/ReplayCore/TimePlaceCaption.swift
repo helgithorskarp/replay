@@ -720,20 +720,18 @@ public struct DayWitness: Codable, Hashable, Sendable {
     var isOneNight: Bool?
 }
 
-/// An evening that goes on past midnight is told with the day on which it began, as people
-/// say it, and a feast of that day keeps its name. A party from nine to two on the last of
-/// December is New Year's Eve.
+/// A day that goes on past midnight is told with the day on which it began, as people say it,
+/// and a feast of that day keeps its name. A party from nine to two on the last of December is
+/// New Year's Eve, and a wedding is of the day somebody said yes.
 ///
 /// Only a finished post knows this, for its words alone. What ranks counts two days.
 enum OneNight {
-    /// By this hour New Year's Eve has begun too (`CaptionOccasionFacts.feast`).
-    private static let evening = 16
     /// From here on it is morning, as for the days of a trip.
-    private static let morning = 5
+    static let morning = 5
     /// What is longer may be somebody's sleep.
-    private static let longestPause: TimeInterval = 3 * 3_600
+    static let longestPause: TimeInterval = 3 * 3_600
 
-    /// The midnight a post goes past that begins in an evening and ends before morning.
+    /// The midnight a post goes past that begins on the day before and ends before morning.
     static func midnight(in inputs: CaptionInputs) -> Date? {
         let (first, last) = (inputs.startDate, inputs.endDate)
         guard inputs.savedIn == nil, first < last, last.timeIntervalSince(first) < 86_400 else { return nil }
@@ -744,7 +742,7 @@ enum OneNight {
             let calendar = ReplayMath.calendar(timeZone: zone)
             let midnight = calendar.startOfDay(for: last)
             return first < midnight && calendar.isDate(midnight - 1, inSameDayAs: first)
-                && calendar.component(.hour, from: first) >= evening
+                && calendar.component(.hour, from: first) >= morning
                 && calendar.component(.hour, from: last) < morning ? midnight : nil
         }
         // On a clock nobody knows, it has to be so on all the clocks there are.
@@ -765,8 +763,20 @@ enum OneNight {
         return evening
     }
 
-    /// Whether these pictures, all of the post, are of one night: no pause to sleep in, one
-    /// clock, no daylight of the next day, and none whose clock says when it was sent or saved.
+    /// Whether this post, whose facts are those of its pictures, tells an evening past midnight.
+    static func isOne(
+        _ spec: PostSpec, assetsByID: [String: AssetRecord], arrived: Set<String>
+    ) -> Bool {
+        guard let inputs = spec.captionInputs, let midnight = midnight(in: inputs) else { return false }
+        return isOne(
+            spec.orderedAssetIDs.compactMap { assetsByID[$0] }, past: midnight,
+            inputs: inputs, arrived: arrived
+        )
+    }
+
+    /// Whether these pictures, all of the post, are of one night: no pause to sleep in from the
+    /// last before midnight on, one clock, no daylight of the next day, and none whose clock
+    /// says when it was sent or saved.
     static func isOne(
         _ pictures: [AssetRecord], past midnight: Date, inputs: CaptionInputs, arrived: Set<String>
     ) -> Bool {
@@ -775,7 +785,9 @@ enum OneNight {
         guard let first = dates.first, let last = dates.last,
               abs(first.timeIntervalSince(inputs.startDate)) < 1,
               abs(last.timeIntervalSince(inputs.endDate)) < 1,
-              zip(dates, dates.dropFirst()).allSatisfy({ $1.timeIntervalSince($0) <= longestPause })
+              zip(dates, dates.dropFirst()).allSatisfy({
+                  $1 < midnight || $1.timeIntervalSince($0) <= longestPause
+              })
         else { return false }
         let clock = inputs.captionZones.start.secondsFromGMT(for: first)
         let spot = pictures.lazy.compactMap(\.coordinate).first(where: ReplayGeography.isValid)
