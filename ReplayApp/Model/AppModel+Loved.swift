@@ -20,6 +20,7 @@ extension AppModel {
         } else {
             persisted.feedState.readerChoices.love(post, at: .now)
             persisted.feedState.likedPostIDs.insert(post.id)
+            keepSongs(of: [post])
             Haptics.heart()
         }
         publishPersistedState(pageGeometryChanged: false)

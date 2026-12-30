@@ -762,6 +762,8 @@ final class AppModel {
             restoreSound()
             // Without it the feed is silent, which is no reason to have no feed.
             if musicLibrary == nil { musicLibrary = try? MusicLibrary.load() }
+            // The hearts from before their songs were kept.
+            keepSongs(of: persisted.feedState.readerChoices.loved.map(\.post))
             publishPersistedState()
             // Asked again now that the state is loaded: the `.active` handler can ask
             // before it is, and would schedule as if no first pass were unfinished.

@@ -39,8 +39,59 @@ final class SongOfAPostTests: XCTestCase {
         addTeardownBlock { @MainActor in
             // These models are not the app's, and must not write its index.
             model.pendingSaveTask?.cancel()
+            model.pendingReaderSave?.cancel()
         }
         return model
+    }
+
+    /// A feed that plays six songs of their own.
+    @MainActor
+    private func modelWithOwnSongs() throws -> AppModel {
+        let model = try model(posts: 24)
+        model.musicLibrary?.personalTracks = (0..<6).map { index in
+            PersonalMusicTrack(
+                id: "personal:\(index).mp3", url: URL(filePath: "/songs/\(index).mp3"),
+                displayName: "Song \(index)"
+            )
+        }
+        return model
+    }
+
+    /// What each of them plays when it is opened another day: the feed has another order
+    /// then, and nothing is dealt yet.
+    @MainActor
+    private func heardNextDay(_ posts: [PostSpec], in model: AppModel) -> [String?] {
+        model.dealtSongs = [:]
+        model.setQueue(model.persisted.feedState.queue.reversed())
+        model.publishPersistedState()
+        return posts.map { model.song(for: $0)?.id }
+    }
+
+    @MainActor
+    func testWhatSomebodyLovesKeepsTheSongItPlays() throws {
+        let model = try modelWithOwnSongs()
+        let posts = model.posts
+        let heard = posts.map { model.song(for: $0, in: posts)?.id }
+        XCTAssertNotEqual(heardNextDay(posts, in: try modelWithOwnSongs()), heard)
+        posts.forEach { model.toggleLike($0) }
+        XCTAssertEqual(heardNextDay(posts, in: model), heard)
+        // It can still be sent away.
+        model.playAnotherSong(for: posts[7])
+        let next = model.song(for: posts[7])?.id
+        XCTAssertNotEqual(next, heard[7])
+        XCTAssertEqual(heardNextDay([posts[7]], in: model), [next])
+    }
+
+    @MainActor
+    func testTheHeartsFromBeforeKeepTheirSongFromTheNextStartOn() async throws {
+        let model = try modelWithOwnSongs()
+        let posts = model.posts
+        posts.forEach { model.persisted.feedState.readerChoices.love($0, at: .now) }
+        model.photoLibrary.pretendedStatus = .notDetermined
+        model.stateLoaded = true
+        await model.start()
+        let heard = posts.map { model.song(for: $0)?.id }
+        XCTAssertEqual(heardNextDay(posts, in: model), heard)
     }
 
     /// Their own songs, once they are there, are the only ones that play.

@@ -102,6 +102,22 @@ extension AppModel {
         }
     }
 
+    /// What somebody loves keeps the song it plays. Their own songs are dealt anew whenever
+    /// the app starts, and the day after a heart it was another one.
+    func keepSongs(of loved: [PostSpec]) {
+        guard let own = musicLibrary?.personalTracks.map(\.id), !own.isEmpty else { return }
+        // This belongs to the reader's small file, not to the index.
+        let indexNeededSaving = indexNeedsSaving
+        defer { indexNeedsSaving = indexNeededSaving }
+        for post in loved where persisted.preferences.otherSongs[post.id] == nil {
+            guard names(of: post).allSatisfy({ persisted.preferences.otherSongs[$0] == nil }),
+                  let song = song(for: post, in: posts), own.contains(song.id)
+            else { continue }
+            persisted.preferences.otherSongs[post.id] = [song.id]
+            saveReaderSoon()
+        }
+    }
+
     /// The songs the reader brought are dealt over the whole feed. A post keeps the
     /// one it got while the app is open, however the feed grows around it.
     private func ownSong(for post: PostSpec, in library: MusicLibrary) -> String? {
