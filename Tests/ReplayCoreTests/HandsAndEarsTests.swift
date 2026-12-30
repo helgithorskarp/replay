@@ -81,8 +81,9 @@ struct HandsAndEarsTests {
     func ear(phone: PageSize) throws {
         let dog = box(0.58, 0.2, 0.4, 0.7)
         let page = try windows(picture(gaze: 0.6...0.95, animals: [dog]), on: phone)
-        #expect(phone.isShort || lost(across(dog), page.before) > 0.01)
-        #expect(lost(across(dog), page.after) < 1e-9)
+        #expect(lost(across(dog), page.before) > 0.01)
+        // The ear stands out of the box a little. Of both the shortest page lacks too little.
+        #expect(phone.isShort ? page.after == page.before : lost(across(dog), page.after) < 1e-9)
     }
 
     /// The box begins inside the tip of an ear, and the other end is cut.
@@ -101,28 +102,6 @@ struct HandsAndEarsTests {
                 }
             }
         }
-    }
-
-    @Test("Somebody alone keeps the hand that shows something", arguments: phones)
-    func hand(phone: PageSize) throws {
-        let hand = 0.87...0.97
-        let page = try windows(picture(
-            gaze: 0.22...0.56, beside: hand, objects: 0...0.45, faces: [box(0.45, 0.2, 0.1, 0.1)],
-            people: [box(0, 0.1, 1, 0.9)]
-        ), on: phone)
-        #expect(lost(hand, page.before) > 0.02)
-        #expect(lost(hand, page.after) < 0.005)
-    }
-
-    /// Behind a face seen from the side is most of the head.
-    @Test("A hand is not paid for with a head", arguments: phones)
-    func handAgainstHead(phone: PageSize) throws {
-        let face = box(0.16, 0.3, 0.13, 0.17), head = across(face, 0.8)
-        let page = try windows(picture(
-            gaze: 0.27...0.42, beside: 0.87...0.97, objects: 0.06...0.21, faces: [face],
-            people: [box(0, 0.2, 1, 0.8)]
-        ), on: phone)
-        #expect(lost(head, page.after) <= lost(head, page.before) + 0.005 + 1e-9)
     }
 
     /// The box is round the one on the left alone.
@@ -152,29 +131,22 @@ struct HandsAndEarsTests {
         #expect(lost(spark, page.after) <= lost(spark, page.before) + 0.01)
     }
 
+    /// Half as much is lost, and nobody would see that it is there again.
+    @Test("What hardly shows moves nothing", arguments: phones)
+    func hardly(phone: PageSize) throws {
+        for (low, moves) in [(0.0, true), (0.1, false)] {
+            let person = box(low, 0.2, 0.36, 0.8)
+            let page = try windows(picture(gaze: 0.05...0.5, people: [person]), on: phone)
+            let share = lost(across(person), page.before) / page.before.width
+            #expect(moves ? share > 0.05 : share < 0.05, "\(share)")
+            #expect((page.after != page.before) == moves)
+        }
+    }
+
     @Test("Nobody moves a picture whom nobody looks at", arguments: phones)
     func bystander(phone: PageSize) throws {
         let page = try windows(picture(gaze: 0.45...0.6, people: [box(0, 0.4, 0.34, 0.5)]), on: phone)
         #expect(page.after == page.before)
-    }
-
-    /// The plain window cuts a hair's breadth off the hand.
-    @Test("No page sinks for the air beside a hand", arguments: phones.filter { !$0.isShort })
-    func airBesideAHand(phone: PageSize) throws {
-        var frame = TemplateFrame.made(
-            4.0 / 3, across: 0.22...0.65, faces: [box(0.363, 0.2, 0.087, 0.15)],
-            people: [box(0.225, 0.2, 0.42, 0.63)]
-        )
-        frame.framing?.attentionColumns = (0..<PhotoFraming.bins).map {
-            switch (Double($0) + 0.5) / Double(PhotoFraming.bins) {
-            case 0.36..<0.46: 255
-            case 0.1875..<0.3125: 138
-            case 0.09..<0.1875: 50
-            default: 12
-            }
-        }
-        let page = try #require(PageComposer.compose([frame], shape: .full, on: phone))
-        #expect(page.name == "top" && page.fill > 0.8)
     }
 
     /// Whatever is in a picture, and wherever: nothing is lost more than before, nobody

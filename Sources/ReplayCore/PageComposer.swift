@@ -79,9 +79,9 @@ public enum PageComposer {
             covered(by: page.island + [page.wordmark, page.menu], composition, frames, on: page)
                 + [Double(facesUnderWords(composition, frames, on: page))]
         }
-        // Every picture is slid under its box to where it loses less of a hand, a friend or
-        // an ear. The page is never another one for this, and no more of anybody comes under
-        // the words or the camera.
+        // Every picture is slid under its box to where it plainly loses less of an arm, a
+        // friend or an ear. The page is never another one for this, and no more of anybody
+        // comes under the words or the camera.
         for (index, frame) in frames.enumerated() {
             let before = composition
             for window in CropWindow.gentler(frame, than: before.crops[index]) {
