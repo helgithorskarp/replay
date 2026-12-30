@@ -476,11 +476,12 @@ public struct EventAnniversaryLens: ReplayLens {
         for event in significant where event.startDate < context.referenceDate {
             let zone = EventLensBuilder.eventTimeZone(event, fallback: context.deviceTimeZone)
             let calendar = ReplayMath.calendar(timeZone: zone)
+            // The week of New Year lies in two years, and both ends of it are one holiday.
             let components = calendar.dateComponents(
-                [.year, .weekOfYear], from: event.startDate
+                [.yearForWeekOfYear, .weekOfYear], from: event.startDate
             )
             guard components.weekOfYear == referenceWeek else { continue }
-            let year = components.year ?? 0
+            let year = components.yearForWeekOfYear ?? 0
             if let current = weekBestByYear[year] {
                 let better = event.worthiness == current.worthiness
                     ? event.id < current.id
@@ -490,14 +491,20 @@ public struct EventAnniversaryLens: ReplayLens {
                 weekBestByYear[year] = event
             }
         }
-        if weekBestByYear.count >= 2 {
-            let selected = weekBestByYear.keys.sorted().compactMap { weekBestByYear[$0] }
+        // The first days of a year and its last are not told as two years either.
+        var years: Set<Int> = []
+        let selected = weekBestByYear.keys.sorted().compactMap { weekBestByYear[$0] }.filter { event in
+            let zone = EventLensBuilder.eventTimeZone(event, fallback: context.deviceTimeZone)
+            let parts = ReplayMath.localComponents(event.startDate, timeZone: zone, components: [.year])
+            return years.insert(parts.year ?? 0).inserted
+        }
+        if selected.count >= 2 {
             if let cluster = EventLensBuilder.cluster(
                 id: "anniversary:week:\(referenceWeek)",
                 events: selected,
                 lens: lensType,
                 confidence: ReplayMath.clamp01(
-                    0.62 + Double(min(4, weekBestByYear.count)) * 0.07
+                    0.62 + Double(min(4, selected.count)) * 0.07
                 ),
                 context: context
             ) {

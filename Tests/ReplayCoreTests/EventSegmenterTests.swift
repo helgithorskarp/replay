@@ -263,6 +263,48 @@ struct EventLensTests {
         #expect(!dayCluster.assetIDs.contains { $0.hasPrefix("errand") })
     }
 
+    /// New Year's Eve and the day after lie in one week and in two years. That is no then and
+    /// now, and beside another year the holiday stands once.
+    @Test
+    func theWeekOfNewYearIsOneHoliday() {
+        func week(_ days: [(name: String, date: Date)]) -> Set<String> {
+            var assets: [AssetRecord] = []
+            var signals: [String: VisionSignals] = [:]
+            for day in days {
+                for index in 0..<4 {
+                    let asset = evsAsset(
+                        "\(day.name) \(index)", day.date + Double(index) * 360,
+                        Coordinate(latitude: -30, longitude: -20)
+                    )
+                    assets.append(asset)
+                    signals[asset.stableID] = evsSignal(
+                        asset.stableID, score: 0.7, faces: 2, labels: ["people"]
+                    )
+                }
+            }
+            let sessions = SessionClusterer.cluster(assets, deviceTimeZone: .gmt)
+            let context = LensContext(
+                assets: assets, sessions: sessions,
+                events: EventSegmenter.segment(
+                    assets: assets, sessions: sessions, signals: signals,
+                    configuration: .default, deviceTimeZone: .gmt
+                ),
+                signals: signals, referenceDate: evsDate(2026, 12, 30, 12), deviceTimeZone: .gmt
+            )
+            let told = EventAnniversaryLens().discover(in: context)
+                .filter { $0.id.hasPrefix("anniversary:week") }.flatMap(\.assetIDs)
+            return Set(told.compactMap { $0.split(separator: " ").first.map(String.init) })
+        }
+        let eve = ("eve", evsDate(2023, 12, 31, 21)), day = ("day", evsDate(2024, 1, 1, 15))
+        let before = ("before", evsDate(2020, 12, 31, 21))
+        #expect(week([eve, day]).isEmpty)
+        #expect(week([before, eve, day]).count == 2)
+        #expect(week([before, eve, day]).contains("before"))
+        #expect(week([before, eve]) == ["before", "eve"])
+        // The first week of that year, and the last evening of it.
+        #expect(week([("january", evsDate(2023, 1, 2, 15)), eve]).isEmpty)
+    }
+
     @Test
     func seasonRecapSelectsWorthiestWholeEventsAndSkipsUtilityOnes() {
         let zone = TimeZone(identifier: "Atlantic/Reykjavik") ?? .gmt
