@@ -388,6 +388,48 @@ struct MusicSequencePlannerTests {
         }
     }
 
+    /// Somebody who looks a song up in the credits lands on its own page.
+    @Test
+    func everySongLeadsToWhereItComesFrom() throws {
+        let tracks = try MusicManifest.decode(
+            Data(contentsOf: musicDirectory().appending(path: "manifest.json"))
+        ).tracks
+        let library = "https://www.scottbuckley.com.au/library/"
+        let songs = tracks.filter { $0.artist == "Scott Buckley" }
+        #expect(songs.count == 8)
+        for song in songs {
+            let page = (song.title ?? "").lowercased().replacingOccurrences(of: " ", with: "-")
+            #expect(song.license == "CC-BY-4.0: \(library)\(page)/")
+        }
+        // Made with voices nobody names, or called after what the app says it does not show.
+        #expect(!tracks.contains { $0.license.contains("Slam_Funk") })
+        for title in ["Hangover", "Where I’m High"] {
+            #expect(!tracks.contains { $0.title == title })
+        }
+    }
+
+    /// What we write about the songs is what we ship.
+    @Test
+    func thePapersCountTheSongs() throws {
+        let music = musicDirectory()
+        let count = try MusicManifest.decode(
+            Data(contentsOf: music.appending(path: "manifest.json"))
+        ).tracks.count
+        for (paper, phrases) in [
+            ("README.md", ["contains \(count) instrumental tracks"]),
+            ("Music/README.md", ["ships \(count) instrumental tracks"]),
+            ("docs/app-store.md", [
+                "content: \(count) songs", "All \(count) songs", "None of the \(count) songs",
+                "in place of the \(count)",
+            ]),
+        ] {
+            let text = try String(
+                contentsOf: music.deletingLastPathComponent().appending(path: paper), encoding: .utf8
+            ).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            for phrase in phrases { #expect(text.contains(phrase), "\(paper): \(phrase)") }
+        }
+    }
+
     /// About 95 posts is the real workload, and their moods are narrow, which must not
     /// collapse the rotation to a few songs.
     @Test

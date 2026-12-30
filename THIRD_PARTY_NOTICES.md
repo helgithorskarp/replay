@@ -4,7 +4,7 @@ These notices apply to the named third-party materials; they do not license Mans
 
 ## Music
 
-The 46 files in `Music/` are excerpts, level-matched from the works credited in [Music/README.md](Music/README.md). Each retains its stated CC0 1.0, CC BY 3.0, or CC BY 4.0 terms. The runtime manifest also carries titles, authors, sources, and attribution.
+The 42 files in `Music/` are excerpts, level-matched from the works credited in [Music/README.md](Music/README.md). Each retains its stated CC0 1.0, CC BY 3.0, or CC BY 4.0 terms. The runtime manifest also carries titles, authors, sources, and attribution.
 
 - [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 - [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)

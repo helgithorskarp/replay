@@ -161,15 +161,13 @@ Expected result: 4+.
 The questions are those of Apple's page on 27 December 2026
 (developer.apple.com/help/app-store-connect/reference/app-information/age-ratings-values-and-definitions).
 They ask about what the app brings and spreads, not about what somebody has in
-their own photo library. Two songs without words are listed in the credits as
-"Hangover" and "Where I’m High". Before answering None about alcohol and drugs,
-leave those two out of the app.
+their own photo library.
 
 ## Other declarations
 
 - **Encryption:** none beyond Apple's own. `ITSAppUsesNonExemptEncryption` is
   already set to false.
-- **Content rights:** yes, the app contains third-party content: 46 songs under
+- **Content rights:** yes, the app contains third-party content: 42 songs under
   CC0 and CC BY, place names from GeoNames under CC BY 4.0, a few border lines
   from OpenStreetMap under ODbL 1.0, map data from Natural Earth in the public
   domain. All are credited in Settings, Credits and licences. **Whether there are all the rights Apple asks for is open for the
@@ -260,7 +258,7 @@ Answers that are true of the code, ready to send.
 
 Open: true of the licences, but see the last section before sending it.
 
-> Yes. All 46 songs are published under CC0 or Creative Commons Attribution, which allow use in an app. Title, artist, source and licence of each are in Settings, Credits and licences.
+> Yes. All 42 songs are published under CC0 or Creative Commons Attribution, which allow use in an app. Title, artist, source and licence of each are in Settings, Credits and licences.
 
 **We only saw an empty page.**
 
@@ -346,8 +344,8 @@ a local App Store that charges nothing.
 - **The songs (the owner decides, before the content rights question).** For an app
   offered outside the United States, Apple's developer agreement, 3.3.4 A (i),
   asks for music that is owned by the developer or licensed to this app alone,
-  and that no collecting society looks after, now or later. None of the 46 songs
-  meets that to the letter: CC0 and CC BY are open to everybody. What would settle it: songs of one's own in place of the 46, or
+  and that no collecting society looks after, now or later. None of the 42 songs
+  meets that to the letter: CC0 and CC BY are open to everybody. What would settle it: songs of one's own in place of the 42, or
   written permission from their makers that meets the clause.
   In the same place belongs Apple's standard licence agreement: it forbids copying
   and changing the app, while CC BY lets anybody copy and change those songs. It
