@@ -182,7 +182,7 @@ class LiveMomentView: UIView, PHLivePhotoViewDelegate {
 
     // MARK: The reader
 
-    fileprivate func arrive() {
+    func arrive() {
         turning = pagers.map {
             $0.observe(\.contentOffset) { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.pageTurns() }
@@ -191,7 +191,7 @@ class LiveMomentView: UIView, PHLivePhotoViewDelegate {
         begin(afterRest: !isHeld)
     }
 
-    fileprivate func leave() {
+    func leave() {
         turning = []
         isPassed = false
         letGo()

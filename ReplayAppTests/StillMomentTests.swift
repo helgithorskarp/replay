@@ -237,6 +237,29 @@ final class StillMomentTests: XCTestCase {
         }
     }
 
+    /// The phone may have less of it at hand than was asked for. That never takes the place
+    /// of what is there already.
+    func testACloserLookIsNeverSofter() async throws {
+        try await open([Photograph(id: "sign"), Photograph(id: "next")])
+        var pixels = CGFloat(480), answers = 0
+        stage.closer = { _, _, _ in
+            answers += 1
+            let size = CGSize(width: pixels, height: pixels * 3 / 4)
+            return UIGraphicsImageRenderer(size: size, format: .init(for: .init(displayScale: 1)))
+                .image { UIColor.red.setFill(); $0.fill(CGRect(origin: .zero, size: size)) }
+        }
+        try pinch(.began)
+        try pinch(.changed, to: 1.4)
+        let isSofter = try await until(1.5) { self.showsMorePixels }
+        XCTAssertFalse(isSofter, "480 pixels in the place of 900")
+        pixels = 1_800
+        try pinch(.changed, to: 3)
+        let comes = try await until(3) { self.showsMorePixels }
+        XCTAssertTrue(comes)
+        XCTAssertEqual(answers, 2)
+        try pinch(.ended)
+    }
+
     // MARK: It settles
 
     private static let measured = PhotoFraming(
@@ -411,6 +434,79 @@ final class StillMomentTests: XCTestCase {
         try turn(to: 0)
         try await Task.sleep(for: .milliseconds(600))
         XCTAssertFalse(isMoving(still("coast")))
+    }
+
+    /// A hold takes over from wherever the picture is, and the page is never bare beside it
+    /// while the strip closes, whichever way it glides.
+    func testAHoldNeverBaresThePageBesideAPanorama() async throws {
+        var other = Self.coast
+        other.framing?.attentionColumns = [0, 9, 0, 0, 0]
+        other.framing?.objectColumns = [0, 9, 0, 0, 0]
+        // The third is let go of again before the strip has closed.
+        for (photograph, moments, held) in [
+            (Self.coast, [0, 0, 0, 0.4, 1, 1.5, 2, 2.5, 3, 6], 0.8), (other, [0, 0.6, 1.5, 2.5], 0.8),
+            (Self.coast, [0, 1, 2.5], 0.15),
+        ] {
+            for moment in moments {
+                try await open([photograph, Photograph(id: "last")])
+                let begins = try await until {
+                    let view = self.still("coast")
+                    return moment > 0 ? self.isMoving(view) : self.stage.front === view && view != nil
+                }
+                XCTAssertTrue(begins)
+                let view = try XCTUnwrap(still("coast")), page = window.bounds.width
+                try await Task.sleep(for: .seconds(moment))
+                let look = try look()
+                try hold(true)
+                let began = ContinuousClock.now
+                var bare = CGFloat(0)
+                while began.duration(to: .now) < .seconds(0.8) {
+                    if held < 0.8, look.isHolding, began.duration(to: .now) > .seconds(held) {
+                        try hold(false)
+                    }
+                    let layer = view.picture.layer.presentation() ?? view.picture.layer
+                    let frame = layer.convert(layer.bounds, to: window.layer.presentation())
+                    bare = max(bare, frame.minX, page - frame.maxX)
+                    try await Task.sleep(for: .milliseconds(8))
+                }
+                XCTAssertLessThan(bare, 2, "points beside it, held after \(moment) s")
+                if held == 0.8 { XCTAssertEqual(view.bounds.width, page, accuracy: 1, "all of it") }
+                XCTAssertEqual(view.picture.frame.minX, view.bounds.minX, accuracy: 1)
+                if held == 0.8 { try hold(false) }
+            }
+        }
+    }
+
+    /// The page in front has the pixels of a panorama that is seen from end to end. What
+    /// waits beside it has those of a page, and lets go of the rest.
+    func testOnlyThePanoramaInFrontIsLarge() async throws {
+        let coasts = (0..<3).map { number in
+            var coast = Self.coast
+            coast.id = "coast\(number)"
+            return coast
+        }
+        try await open(coasts)
+        let page = window.bounds.size, scale = UITraitCollection.current.displayScale
+        for picture in model.photographsToFetch(postID: "coast0", page: 0) {
+            XCTAssertLessThanOrEqual(
+                picture.size.width * picture.size.height,
+                page.width * page.height * scale * scale + 1, picture.assetID
+            )
+        }
+        var large: [String] {
+            stills.filter { ($0.picture.image?.size.width ?? 0) > 5_000 }.map(\.assetID)
+        }
+        for (step, number) in [0, 1, 2, 1].enumerated() {
+            if step > 0 { try turn(to: number) }
+            let end = ContinuousClock.now + .seconds(1.5)
+            while .now < end {
+                XCTAssertLessThanOrEqual(large.count, 1)
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(large, ["coast\(number)"])
+        }
+        XCTAssertLessThanOrEqual(asked.reduce(0) { max($0, $1 * $1 / 4) }, 12e6)
+        XCTAssertEqual(asked.count, 4, "once for every time it is in front")
     }
 
     func testAPanoramaIsTheStripWhereNothingMoves() async throws {

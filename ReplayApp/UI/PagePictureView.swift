@@ -62,6 +62,8 @@ struct PagePictureView: View {
     @State private var motion: StillMotion?
     /// It is a panorama that stands high here, and not the strip.
     @State private var isTall = false
+    /// Its page is the one in front of the reader. Told by what settles or glides alone.
+    @State private var isInFront = false
     @State private var loadedAssetID: String?
     /// The pixels came from another picture of the same moment, because this
     /// one's could not be produced.
@@ -87,13 +89,13 @@ struct PagePictureView: View {
                 PlacedPicture(place: place, page: page, shade: shade) {
                     if let motion, let look, !isSibling {
                         StillMoment(
-                            assetID: picture.assetID, image: closer ?? image, motion: motion,
+                            assetID: picture.assetID, image: sharper(image), motion: motion,
                             touch: isWhole ? .held : look.isLooking ? .pinched : .none,
-                            earth: look.visit?.stage, model: model
+                            earth: look.visit?.stage, isInFront: $isInFront, model: model
                         )
                         .id(motion)
                     } else {
-                        Image(uiImage: closer ?? image).resizable()
+                        Image(uiImage: sharper(image)).resizable()
                     }
                     if plays {
                         // Clear until the clip has a player and a frame to
@@ -123,13 +125,13 @@ struct PagePictureView: View {
         .onChange(of: wanted) { request() }
         .onChange(of: picture, initial: true) { decide() }
         // The fingers may be there before the photograph is.
-        .task(id: image == nil ? 0 : look?.closeness ?? 1) {
+        .task(id: Closeness(
+            of: image?.size.width, zoom: look?.closeness ?? 1, glides: isTall && isInFront
+        )) {
             await lookCloser(look?.closeness ?? 1)
         }
         .onDisappear {
             closer = nil
-            // Nobody holds the pixels of two panoramas.
-            if isTall { (self.image, loadedAssetID) = (nil, nil) }
             // Keep the pixels, so that swiping back to a page finds them. The
             // request is cancelled and the generation rolled so that a late
             // callback cannot land. `DisplayImageCache` bounds everything
@@ -173,7 +175,7 @@ struct PagePictureView: View {
         guard stage.front?.assetID != picture.assetID else { return motion = nil }
         let mayMove = opens && look != nil && !isLive && stage.stillsMove
         isTall = mayMove && picture.tall != nil && !typeSize.isAccessibilitySize
-        guard mayMove, !stage.settled.contains(picture.assetID),
+        guard mayMove, isTall || !stage.settled.contains(picture.assetID),
               let record = model.assetRecord(for: picture.assetID) else { return motion = nil }
         motion = isTall ? .gliding(picture) : .settling(
             TemplateFrame(record: record, signals: model.persisted.signals[picture.assetID]),
@@ -191,27 +193,47 @@ struct PagePictureView: View {
         )
     }
 
+    /// When more pixels are worth a question.
+    private struct Closeness: Equatable {
+        let of: CGFloat?
+        let zoom: Double
+        let glides: Bool
+    }
+
+    private static func wide(_ image: UIImage) -> CGFloat { image.size.width * image.scale }
+
+    private func sharper(_ image: UIImage) -> UIImage {
+        closer.flatMap { Self.wide($0) > Self.wide(image) ? $0 : nil } ?? image
+    }
+
     /// Out of what is on this phone, and kept by nobody. Without it the photograph stays
-    /// as it was.
+    /// as it was. The panorama in front is given as many as it takes from end to end, and
+    /// no other page holds that many.
     private func lookCloser(_ zoom: Double) async {
-        guard zoom > 1 else {
-            // Not before it has sprung back.
-            guard closer != nil, (try? await Task.sleep(for: .milliseconds(600))) != nil
-            else { return }
-            return closer = nil
+        let glides = isTall && isInFront
+        if zoom <= 1, closer != nil {
+            // Not before it has sprung back, but at once where a panorama has left.
+            if !isTall || isInFront {
+                guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
+            }
+            if !glides { closer = nil }
         }
-        guard let image, !isSibling, let record = model.assetRecord(for: picture.assetID),
-              record.mediaType != .video, model.picturesInFront.contains(picture.assetID)
+        guard zoom > 1 || glides, let image, !isSibling,
+              let record = model.assetRecord(for: picture.assetID), record.mediaType != .video, model.picturesInFront.contains(picture.assetID)
         else { return }
         let pixels = drawn.pixels(
             at: zoom, scale: displayScale, of: (record.pixelWidth, record.pixelHeight),
-            most: opens ? 24e6 : 8e6
+            most: zoom <= 1 ? 12e6 : opens ? 24e6 : 8e6
         )
         let size = CGSize(width: pixels.width, height: pixels.height)
-        guard size.width > 1.1 * (closer ?? image).size.width * (closer ?? image).scale else { return }
+        // Under two fingers it only ever grows.
+        let shown = Self.wide(zoom > 1 ? sharper(image) : image)
+        guard size.width > 1.1 * shown else { return }
         let found = await model.photoLibrary.liveStage.closer(model, picture.assetID, size)
-        // Unpacked, and no larger than was asked for, before it is drawn.
-        guard let found = await found?.byPreparingThumbnail(ofSize: size), !Task.isCancelled
+        // The phone may have less at hand than is on the page already. Unpacked, and no
+        // larger than was asked for, before it is drawn.
+        guard let found, Self.wide(found) > shown,
+              let found = await found.byPreparingThumbnail(ofSize: size), !Task.isCancelled
         else { return }
         closer = found
     }

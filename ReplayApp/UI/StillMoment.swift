@@ -10,6 +10,8 @@ struct StillMoment: UIViewRepresentable {
     let touch: StillMomentView.Touch
     /// How far the page has closed into its light on the earth, if it was asked to.
     let earth: PlaceVisit.Stage?
+    /// Whether its page is the one in front of the reader.
+    @Binding var isInFront: Bool
     let model: AppModel
 
     func makeUIView(context: Context) -> StillMomentView {
@@ -22,6 +24,7 @@ struct StillMoment: UIViewRepresentable {
     func updateUIView(_ view: StillMomentView, context: Context) {
         view.picture.image = image
         view.earth = earth
+        view.tell = { [$isInFront] in $isInFront.wrappedValue = $0 }
         view.touch = touch
     }
 
@@ -53,6 +56,23 @@ final class StillMomentView: LiveMomentView {
         }
     }
 
+    var tell: (Bool) -> Void = { _ in }
+
+    // Outside the update that takes the page away.
+    override func arrive() {
+        super.arrive()
+        Task { tell(true) }
+    }
+
+    override func leave() {
+        super.leave()
+        Task { tell(false) }
+    }
+
+    /// While a hold closes a panorama that glides: how wide it was drawn, and how far from
+    /// rest it was, as a share of that.
+    private var closing: (width: CGFloat, left: CGFloat)?
+
     private var isSettling: Bool { picture.layer.animation(forKey: "settle") != nil }
     override var isGoing: Bool { isSettling && isScrolled && isOnTheGlass }
 
@@ -62,6 +82,11 @@ final class StillMomentView: LiveMomentView {
             picture.bounds = bounds
             picture.center = CGPoint(x: bounds.midX, y: bounds.midY)
             if let motion { picture.transform = place(motion.stands[0]) }
+            // By how far it has closed and not by a clock, or the page is bare beside it.
+            if let closing, let glass = window?.bounds.width, closing.width > glass {
+                let isLeft = min(1, max(0, (bounds.width - glass) / (closing.width - glass)))
+                picture.anchorPoint.x = 0.5 - closing.left * isLeft
+            }
         }
     }
 
@@ -99,15 +124,27 @@ final class StillMomentView: LiveMomentView {
     override func settle() {
         super.settle()
         stop()
-        UIView.animate(
-            withDuration: 0.35, delay: 0, options: [.beginFromCurrentState, .curveEaseInOut]
-        ) { [picture] in picture.transform = .identity }
+        // A hold makes the whole picture smaller meanwhile. So the way that is left is a
+        // share of it and no longer points.
+        let left = picture.transform
+        picture.transform = CGAffineTransform(scaleX: left.a, y: left.d)
+        picture.anchorPoint.x -= left.tx / max(1, left.a * bounds.width)
+        picture.anchorPoint.y -= left.ty / max(1, left.d * bounds.height)
+        closing = touch == .held && left.a == 1 && left.tx != 0
+            ? (bounds.width, 0.5 - picture.anchorPoint.x) : nil
+        guard closing == nil else { return }
+        UIView.animate(ReplayStyle.open) { [picture] in
+            picture.transform = .identity
+            picture.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        }
     }
 
     override func letGo() {
         super.letGo()
         guard motion == nil else { return }
+        closing = nil
         picture.layer.removeAllAnimations()
+        picture.anchorPoint = CGPoint(x: 0.5, y: 0.5)
         picture.transform = .identity
     }
 }

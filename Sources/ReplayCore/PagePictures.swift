@@ -39,16 +39,12 @@ public struct PagePicture: Hashable, Sendable {
     /// but never more of them than the page itself has. Most of a cropped
     /// picture lies outside its box, and what it gives up by this is finer than
     /// the eye can see from where a phone is held.
-    /// One that glides is seen from end to end: twelve million pixels at most.
+    /// One that glides is seen from end to end, and gets the rest when it is in front.
     public func fetchedSize(on page: PageSize) -> (width: Double, height: Double) {
-        if tall != nil {
-            let whole = standingTall, area = whole.drawnWidth * whole.drawnHeight
-            let scale = min(1, (12e6 / 9 / area).squareRoot())
-            return (whole.drawnWidth * scale, whole.drawnHeight * scale)
-        }
-        let share = page.width * page.height / max(1e-6, drawnWidth * drawnHeight)
+        let whole = standingTall
+        let share = page.width * page.height / max(1e-6, whole.drawnWidth * whole.drawnHeight)
         let scale = min(1, share.squareRoot())
-        return (drawnWidth * scale, drawnHeight * scale)
+        return (whole.drawnWidth * scale, whole.drawnHeight * scale)
     }
 
     /// The pixels it takes to be sharp when it is drawn `zoom` times larger, on a glass

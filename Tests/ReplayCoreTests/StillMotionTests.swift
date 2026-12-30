@@ -179,13 +179,18 @@ struct GlidingPanoramaTests {
         #expect(try Self.alone(Self.panorama(2.1)).tall == nil)
     }
 
-    @Test("At most twelve million pixels, and enough to be sharp", arguments: [2.4, 4, 9, 14])
+    /// Three panoramas in a row are three pages that are fetched ahead.
+    @Test("No more than a page is fetched ahead, and at most twelve million in front", arguments: [2.4, 4, 9, 14])
     func pixels(aspect: Double) throws {
         let picture = try Self.alone(Self.panorama(aspect, width: 30_000))
-        let size = picture.fetchedSize(on: .reference)
-        #expect(size.width * size.height * 9 <= 12e6 + 1)
-        #expect(abs(size.width / size.height - aspect) < 1e-6)
-        #expect(size.height * 3 >= 1.6 * (try #require(picture.tall)).height)
+        let ahead = picture.fetchedSize(on: .reference), page = PageSize.reference
+        #expect(ahead.width * ahead.height <= page.width * page.height + 1)
+        #expect(abs(ahead.width / ahead.height - aspect) < 1e-6)
+        let front = picture.standingTall.pixels(
+            at: 1, scale: 3, of: (30_000, Int(30_000 / aspect)), most: 12e6
+        )
+        #expect(front.width * front.height <= 12e6 + 1)
+        #expect(front.height >= 1.6 * (try #require(picture.tall)).height)
     }
 
     @Test("From one end to the other, and to rest on the people", arguments: [0.05, 0.2, 0.5, 0.7, 0.97])
