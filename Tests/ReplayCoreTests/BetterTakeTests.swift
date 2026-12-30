@@ -185,6 +185,32 @@ struct BetterTakeTests {
         #expect(try shown(loved: true) == ["dim"])
     }
 
+    /// The bright one is the next picture once more, and only the pixels say so.
+    @Test("A brighter take that is the next picture as well stays out, also one that had lost",
+          arguments: [false, true])
+    func theBrighterOneIsTheNext(lost: Bool) throws {
+        func shown(nextTo place: Double, after seconds: Double = 100) throws -> [String] {
+            var roll = Roll()
+            let scene = Scene(7)
+            roll.add("dim", at: 0, print: 1, aesthetic: 0.78,
+                     plate: scene.plate(gain: 0.6, lift: -50))
+            roll.add("bright", at: 50, print: 1, off: 0.4, aesthetic: 0.79,
+                     plate: scene.plate(x: 0.25, y: 0.25, side: 0.75, gain: 0.6))
+            roll.add("next", at: seconds, print: 1, off: seconds > 100 ? 0.45 : 1.0, aesthetic: 0.79,
+                     plate: (place > 0 ? scene : Scene(8))
+                         .plate(x: place, y: place, side: 1 - place, gain: 0.6))
+            roll.add("other", at: 9_000, print: 2, plate: Scene(3).plate())
+            if lost { roll.lost = ["bright"] }
+            return try roll.rank(
+                [("day", ["dim", "next", "other"])], takes: Set(roll.assets.map(\.stableID))
+            ).posts.flatMap(\.orderedAssetIDs)
+        }
+        #expect(try shown(nextTo: 0.27) == ["dim", "other"])
+        #expect(try shown(nextTo: 0) == ["bright", "next", "other"])
+        // Half an hour on nothing has moved, and the later one is the repeat.
+        #expect(try shown(nextTo: 0.27, after: 2_400) == ["bright", "other"])
+    }
+
     /// The reader of heads calls somebody turned away in one and not in the other, although
     /// nobody moved.
     @Test("No brighter take costs a smile, open eyes or a face")
@@ -371,6 +397,27 @@ struct BetterTakeTests {
         }
         roll.measure("sharp, fills")
         #expect(try shown(roll, ["soft"]).posts.map(\.orderedAssetIDs) == [["sharp, fills"]])
+    }
+
+    @Test("Nor does a sharp take give its place to a blurred one that is only brighter",
+          arguments: [0, 1])
+    func noPageIsWorthABrightBlur(people: Int) throws {
+        var roll = Roll()
+        let dark = Scene(7).plate(gain: 0.6, lift: -20)
+        for (id, seconds, off, looks, plate) in [
+            ("soft", 0.0, 0.0, 0.71, dark.outOfFocus()),
+            ("bright blur", 3, 0.1, 0.73, Scene(7).plate(gain: 0.6, lift: 10).outOfFocus()),
+            ("sharp", 15, 0.3, 0.74, dark),
+        ] {
+            roll.add(id, at: seconds, print: 1, off: off, faces: people, aesthetic: looks,
+                     plate: plate, shape: (3_000, 4_000), quality: people > 0 ? 0.5 : nil)
+            if people > 0 { roll.smile(id, FaceExpression(faces: people, smiling: people)) }
+        }
+        roll.measure("sharp", wide: true)
+        #expect(try shown(roll, ["soft"]).posts.map(\.orderedAssetIDs) == [["sharp"]])
+        #expect(try shown(roll, ["soft"]).fullerTakes == nil)
+        roll.measure("bright blur")
+        #expect(try shown(roll, ["soft"]).posts.map(\.orderedAssetIDs) == [["sharp"]])
     }
 
     @Test("What a crop may not lose is measured of the takes that may fill the phone")

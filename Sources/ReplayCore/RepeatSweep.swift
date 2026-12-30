@@ -23,6 +23,9 @@ extension FeedRanker {
         /// By the picture shown: takes that are as good and may fill the phone, when it
         /// does not, or nobody knows.
         var fuller: [String: [String]] = [:]
+        /// The pixels of brighter takes that had lost before and are shown now. The feed
+        /// has to know them by those, like the rest of what it shows.
+        var plates: [String: GreyPlate] = [:]
         /// Pictures the feed shows for a copy that somebody marked. They have its heart.
         var loved: Set<String> = []
 
@@ -56,6 +59,7 @@ extension FeedRanker {
             of: selected, prepared: &prepared, assetsByID: assetsByID, context: context,
             outcome: &outcome
         )
+        context.sameShot.plates.merge(outcome.plates) { own, _ in own }
         let queue = context.feedState.queue
         let tellings = queue.map {
             SameShot.Telling(frames: $0.orderedAssetIDs, isLocked: true)
@@ -197,7 +201,10 @@ extension FeedRanker {
         where asset.mediaType != .video && context.takes.contains(asset.stableID) {
             near[minute(asset)]?.append(asset.stableID)
         }
-        let shot = context.sameShot
+        var shot = context.sameShot
+        // A brighter take may have lost to another before, and is known by its pixels too.
+        var all = shot
+        all.plates.merge(shot.lostPlates) { own, _ in own }
         // Somebody gave the posts of these a heart, with this take of each.
         let chosen = Set(context.feedState.readerChoices.loved.flatMap(\.post.orderedAssetIDs))
         var replaced: Set<String> = []
@@ -217,6 +224,9 @@ extension FeedRanker {
                 // are two. It would come in for the one and take the other down.
                 func isFree(_ take: String) -> Bool {
                     !beside.contains { SameShot.isSame($0, take, in: shot) }
+                }
+                func isFreeByPixels(_ take: String) -> Bool {
+                    !beside.contains { SameShot.isSame($0, take, in: all) }
                 }
                 if let loved = lovedTake(of: id, among: others, beside: beside, in: context) {
                     better[id] = loved
@@ -238,17 +248,24 @@ extension FeedRanker {
                     rivals.removeAll { $0 == best }
                 }
                 let soft = shown
-                func clearer(
+                func sharper(
                     among takes: [String], if isWanted: (String) -> Bool = { _ in true }
                 ) -> String? {
                     SameShot.sharperTake(
                         of: soft, among: takes, in: shot, worth: context.worth, if: isWanted
-                    ) ?? SameShot.brighterTake(
+                    )
+                }
+                func brighter(
+                    among takes: [String], if isWanted: (String) -> Bool = { _ in true }
+                ) -> String? {
+                    SameShot.brighterTake(
                         of: soft, among: takes, in: shot, worth: context.worth, if: isWanted
                     )
                 }
                 // Asked last of all, because it compares the pixels of every neighbour.
-                if let clear = clearer(among: others, if: isFree) { shown = clear }
+                let sharp = sharper(among: others, if: isFree)
+                let bright = sharp == nil ? brighter(among: others, if: isFreeByPixels) : nil
+                if let clear = sharp ?? bright { shown = clear }
                 let unasked = rivals.isEmpty ? [] : ([id] + rivals).filter {
                     context.signals[$0]?.expression == nil
                 }
@@ -256,14 +273,22 @@ extension FeedRanker {
                     var takes = rivals.isEmpty
                         ? SameShot.views(of: id, among: others, in: shot) : [id] + rivals
                     // No page is worth the blurred or dim take that was just exchanged, nor one
-                    // that nobody can say is clearer.
-                    if shown != soft { takes = takes.filter { clearer(among: [$0]) != nil } }
-                    let fuller = pages.fuller(than: shown, among: takes, if: isFree)
+                    // that nobody can say is better in the same way: a brighter one may be as
+                    // blurred.
+                    if sharp != nil { takes = takes.filter { sharper(among: [$0]) != nil } }
+                    if bright != nil { takes = takes.filter { brighter(among: [$0]) != nil } }
+                    let fuller = pages.fuller(
+                        than: shown, among: takes, if: bright == nil ? isFree : isFreeByPixels
+                    )
                     if let first = fuller.first, first.isCertain {
                         shown = first.id
                     } else if !fuller.isEmpty {
                         outcome.fuller[shown] = fuller.map(\.id)
                     }
+                }
+                if bright != nil, shot.plates[shown] == nil {
+                    shot.plates[shown] = shot.lostPlates[shown]
+                    outcome.plates[shown] = shot.lostPlates[shown]
                 }
                 if !unasked.isEmpty { outcome.unasked[shown] = unasked }
                 if shown != id {
