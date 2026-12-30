@@ -143,6 +143,15 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
             return assetIDs.count(where: known.contains) * 2 >= assetIDs.count
         }
     }
+
+    /// What is left of a post, or nil when it lost photographs and the others mostly tell
+    /// a story the reader has hidden. Beside more of its own it was allowed to show some
+    /// of that. One that lost nothing stays, whatever it shows.
+    public func stillTold(_ left: PostSpec?, of whole: PostSpec) -> PostSpec? {
+        guard let left, left.orderedAssetIDs.count < whole.orderedAssetIDs.count
+        else { return left }
+        return mostlyRepeatsAHiddenStory(left.orderedAssetIDs) ? nil : left
+    }
 }
 
 /// A post with a heart on it, whole.

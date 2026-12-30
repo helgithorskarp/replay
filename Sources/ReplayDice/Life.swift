@@ -278,14 +278,16 @@ struct Life {
             let share = maker.dice.pick([0.02, 0.2, 0.9, 1])
             log.append("deleted \(share)")
             let gone = Set(library.assets.map(\.stableID).filter { _ in maker.dice.chance(share) })
+            library.deleted += library.assets.filter { gone.contains($0.stableID) }
             library.assets.removeAll { gone.contains($0.stableID) }
             for id in gone { library.signals[id] = nil; library.embeddings[id] = nil }
             let left = known
-            state.queue = state.queue.compactMap {
-                $0.removing(
+            // As the app does it.
+            state.queue = state.queue.compactMap { post in
+                state.readerChoices.stillTold(post.removing(
                     gone, assets: left, deviceTimeZone: library.deviceTimeZone,
-                    configuration: world.configuration
-                )
+                    configuration: world.configuration, wereDeleted: true
+                ), of: post)
             }
             for post in state.queue { if post.orderedAssetIDs.contains(where: gone.contains) {
                 fail("deleted photograph still shown", post.id)

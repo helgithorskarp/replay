@@ -121,13 +121,14 @@ extension AppModel {
         let held = heldDeletedPostID
         let known = assetsByStableID
         let before = persisted.feedState.queue.count
+        let choices = persisted.feedState.readerChoices
         persisted.feedState.queue = persisted.feedState.queue.compactMap { post in
             let gone = Set(post.orderedAssetIDs.filter(isGone))
             guard !gone.isEmpty, post.id != held else { return post }
-            return post.removing(
+            return choices.stillTold(post.removing(
                 gone, assets: known, deviceTimeZone: .current,
                 configuration: Self.pipelineConfiguration, wereDeleted: true
-            )
+            ), of: post)
         }
         // Still among the promised ones it would keep a place, and the pages the
         // reader turns to next would not be held in theirs.

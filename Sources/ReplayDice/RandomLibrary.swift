@@ -35,6 +35,8 @@ enum Strangeness: Int {
 }
 
 struct RandomLibrary {
+    /// What somebody has deleted since.
+    var deleted: [AssetRecord] = []
     var assets: [AssetRecord] = []
     var signals: [String: VisionSignals] = [:]
     var embeddings: [String: FeaturePrint] = [:]

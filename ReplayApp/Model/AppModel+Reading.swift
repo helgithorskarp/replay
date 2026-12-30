@@ -40,10 +40,10 @@ extension AppModel {
     func without(
         _ post: PostSpec, _ cannotBeShown: (String) -> Bool
     ) -> PostSpec? {
-        post.removing(
+        persisted.feedState.readerChoices.stillTold(post.removing(
             Set(post.orderedAssetIDs.filter(cannotBeShown)), assets: assetsByStableID,
             deviceTimeZone: .current, configuration: Self.pipelineConfiguration
-        )
+        ), of: post)
     }
 
     /// The first `depth` posts of a new arrangement, each without what cannot be shown.

@@ -212,10 +212,10 @@ enum PageSizes {
         guard !RuleSwitches.isDisabled("wall.savedImage"), !strangers.isEmpty
         else { return queue }
         return queue.compactMap { post in
-            choices.isLoved(post) ? post : post.removing(
+            choices.isLoved(post) ? post : choices.stillTold(post.removing(
                 strangers, assets: byID, deviceTimeZone: deviceTimeZone,
                 configuration: configuration
-            )
+            ), of: post)
         }
     }
 

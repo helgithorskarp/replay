@@ -128,6 +128,15 @@ struct ReaderChoicesTests {
         #expect(!choices.mostlyRepeatsAHiddenStory(["a", "e", "f"]))
         #expect(!choices.mostlyRepeatsAHiddenStory(["e", "f"]))
         #expect(!choices.mostlyRepeatsAHiddenStory([]))
+        // Beside three of its own a post keeps two of them, beside one it does not. One
+        // that lost nothing is not asked.
+        func told(_ ids: [String]) -> PostSpec { .sample(id: "other", assetIDs: ids) }
+        let whole = told(["a", "b", "e", "f", "g", "h"])
+        let more = told(["a", "b", "e", "f", "g"]), less = told(["a", "b", "e"])
+        #expect(choices.stillTold(more, of: whole) == more)
+        #expect(choices.stillTold(less, of: whole) == nil)
+        #expect(choices.stillTold(less, of: less) == less)
+        #expect(choices.stillTold(nil, of: whole) == nil)
     }
 
     /// The next press of each of its pictures tells it as well. That is known only while a

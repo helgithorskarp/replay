@@ -16,7 +16,11 @@ struct Checks {
     let shot: [String: Int]
     private(set) var failures: [String] = []
 
+    /// Photographs that were there once. A place that was named beside one stays true.
+    private let once: [AssetRecord]
+
     init(_ library: RandomLibrary) {
+        once = library.deleted
         assets = Dictionary(library.assets.map { ($0.stableID, $0) }, uniquingKeysWith: { one, _ in one })
         signals = library.signals
         undated = library.undated
@@ -192,7 +196,7 @@ struct Checks {
                 }
                 // One that does not know where it was goes by what was taken beside it.
                 let isKnown = members.contains(where: isPlaced) || members.contains { member in
-                    assets.values.contains {
+                    (once + assets.values).contains {
                         isPlaced($0) && abs($0.creationDate.timeIntervalSince(member.creationDate)) <= 6 * 3_600
                     }
                 }

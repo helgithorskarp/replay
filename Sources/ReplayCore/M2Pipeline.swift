@@ -416,9 +416,9 @@ public enum ReplayPipeline {
                 }
             })
             guard !gone.isEmpty else { return post }
-            if let left = post.removing(
+            if let left = choices.stillTold(post.removing(
                 gone, assets: shot.assets, deviceTimeZone: timeZone, configuration: configuration
-            ), !choices.mostlyRepeatsAHiddenStory(left.orderedAssetIDs) { return left }
+            ), of: post) { return left }
             return loved.union(hearts).subtracting(gone).isDisjoint(with: ids) ? nil : post
         }
     }

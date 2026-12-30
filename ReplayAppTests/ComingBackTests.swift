@@ -780,6 +780,27 @@ final class ComingBackTests: XCTestCase {
         XCTAssertFalse(model.isSceneActive)
     }
 
+    /// Somebody hid a story, and later deletes what a post beside it showed of its own.
+    @MainActor
+    func testWhatIsLeftOfAPostIsNotTheStoryTheyHid() {
+        let model = finishedModel(posts: 2, photosEach: 5)
+        var state = model.persisted
+        let hidden = state.feedState.queue.removeFirst()
+        state.feedState.readerChoices.hide(
+            HiddenChoice(post: hidden, hiddenAt: .now, isStory: true)
+        )
+        state.feedState.queue[0].orderedAssetIDs += hidden.orderedAssetIDs.prefix(3)
+        func withoutItsOwn(_ count: Int) -> [PostSpec] {
+            let gone = Set((0..<count).map { "asset-1-\($0)" })
+            state.assets.removeAll { gone.contains($0.stableID) }
+            model.replacePersistedStateForTesting(state)
+            model.trimDeletedPhotographs()
+            return model.persisted.feedState.queue
+        }
+        XCTAssertEqual(withoutItsOwn(1).map(\.orderedAssetIDs.count), [7])
+        XCTAssertEqual(withoutItsOwn(3), [])
+    }
+
     /// The index outlives the photographs, in case they come back. What Settings says
     /// is about the ones there are.
     @MainActor
