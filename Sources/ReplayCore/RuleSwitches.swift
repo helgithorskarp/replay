@@ -47,8 +47,8 @@ public enum RuleSwitches {
     ///
     /// The rule budget rests on this count: adding a switch requires retiring one.
     public static let knownNames: Set<String> = [
-        // events (1), places (1): which phone, which town.
-        "events.twoThreads", "places.zeroIsNone",
+        // events (1), places (2): which phone, which town, whose clock.
+        "events.twoThreads", "places.homeClock", "places.zeroIsNone",
         // editor (19): one question, "would anybody stop on this photograph", asked
         // wherever a frame earns or loses its place: which frames a story draws, what
         // a post keeps, what it opens on, whether it runs, and what the reader meets

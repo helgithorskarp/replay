@@ -120,6 +120,64 @@ public enum ReplayGeography {
     }
 }
 
+/// The clock of home. A picture without a place goes by it, and not by the clock the phone
+/// happens to have today: whoever opens the app on a journey would find their evenings at home
+/// cut in two, the pictures without a place hours away from those with one.
+enum HomeClock {
+    /// Fewer days with a place than these do not say where home is.
+    static let daysThatTell = 10
+    /// People move. What counts is where they lived in the last year.
+    static let lately: TimeInterval = 365 * 86_400
+
+    /// These pictures and the zone they go by where they name none. That is the phone's own
+    /// at home and wherever nobody can say where home is.
+    static func told(
+        _ assets: [AssetRecord], phone: TimeZone, today: Date
+    ) -> (assets: [AssetRecord], zone: TimeZone) {
+        guard !RuleSwitches.isDisabled("places.homeClock") else { return (assets, phone) }
+        let places = assets.compactMap { asset -> (date: Date, zone: String)? in
+            guard asset.coordinate.map(ReplayGeography.isValid) == true else { return nil }
+            return (asset.timeZoneIdentifier ?? ReplayMath.placeTimeZoneIdentifier(for: asset))
+                .map { (asset.creationDate, $0) }
+        }
+        guard let home = home(of: places, until: today), !isOneClock(home, phone, today) else {
+            return (assets, phone)
+        }
+        // What came since they left is of the journey. Of yesterday the phone knows it itself.
+        let lastAtHome = places.filter { $0.zone == home.identifier }.map(\.date).max()
+        let firstAway = places.filter { $0.date > lastAtHome ?? .distantPast }.map(\.date).min()
+        let left = min(firstAway ?? .distantFuture, today.addingTimeInterval(-86_400))
+        return (assets.map { asset in
+            guard asset.creationDate >= left, asset.timeZoneIdentifier == nil else { return asset }
+            var asset = asset
+            asset.journeyZone = phone.identifier
+            return asset
+        }, home)
+    }
+
+    /// The zone more than half of the days with a place were spent in.
+    private static func home(of places: [(date: Date, zone: String)], until today: Date) -> TimeZone? {
+        for since in [today.addingTimeInterval(-lately), .distantPast] {
+            var days: [String: Set<Int>] = [:]
+            for place in places where place.date >= since {
+                days[place.zone, default: []]
+                    .insert(Int((place.date.timeIntervalSinceReferenceDate / 86_400).rounded(.down)))
+            }
+            let count = days.values.reduce(0) { $0 + $1.count }
+            guard count >= daysThatTell else { continue }
+            return days.first { $0.value.count * 2 > count }.flatMap { TimeZone(identifier: $0.key) }
+        }
+        return nil
+    }
+
+    /// Whether two clocks show the same time, in summer and in winter.
+    private static func isOneClock(_ one: TimeZone, _ other: TimeZone, _ today: Date) -> Bool {
+        [today, today.addingTimeInterval(-lately / 2)].allSatisfy {
+            one.secondsFromGMT(for: $0) == other.secondsFromGMT(for: $0)
+        }
+    }
+}
+
 /// Local-calendar operations that never consult global process locale or timezone.
 public enum ReplayLocalCalendar {
     /// Uses capture metadata when it contains a valid IANA timezone identifier.
@@ -129,7 +187,7 @@ public enum ReplayLocalCalendar {
         for asset: AssetRecord,
         fallback: TimeZone
     ) -> TimeZone {
-        guard let identifier = asset.timeZoneIdentifier,
+        guard let identifier = asset.timeZoneIdentifier ?? asset.journeyZone,
               let capturedTimeZone = TimeZone(identifier: identifier)
         else {
             return fallback

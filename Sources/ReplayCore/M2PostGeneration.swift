@@ -6528,7 +6528,7 @@ public enum PostCandidateGenerator {
             ).0,
             startTimeZoneIdentifier: timeFacts.startZoneIdentifier,
             endTimeZoneIdentifier: timeFacts.endZoneIdentifier,
-            deviceTimeZoneIdentifier: context.deviceTimeZone.identifier,
+            deviceTimeZoneIdentifier: earliestAsset?.journeyZone ?? context.deviceTimeZone.identifier,
             // The user's own pin wins, then a name read off a frame, then the gazetteer's
             // town. `placeWasRead` is only true for a name read from a picture.
             placeName: namedPlace ?? reading.placeName ?? named?.town,
@@ -6763,7 +6763,7 @@ enum CaptionTimeResolver {
         }
 
         func zone(for asset: AssetRecord) -> TimeZone {
-            zoneIdentifier(for: asset).flatMap(TimeZone.init(identifier:))
+            (zoneIdentifier(for: asset) ?? asset.journeyZone).flatMap(TimeZone.init(identifier:))
                 ?? deviceTimeZone
         }
 

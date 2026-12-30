@@ -195,10 +195,12 @@ public enum VisitOrder {
                     hasThisDay = false
                     break
                 }
-                let zone = record.timeZoneIdentifier
-                    .flatMap(TimeZone.init(identifier:)) ?? deviceTimeZone
+                // Its day is the one its page says, wherever the phone is today.
+                let zone = post.captionInputs == nil
+                    ? ReplayMath.timeZone(for: record, fallback: deviceTimeZone)
+                    : post.spokenTimeZone(of: record)
                 let day = ReplayMath.calendar(timeZone: zone)
-                    .dateComponents([.year, .month, .day], from: record.creationDate)
+                    .dateComponents([.year, .month, .day], from: post.spokenDate(of: record))
                 guard let captured = day.year, captured < (today.year ?? 0),
                       year == nil || year == captured
                 else {

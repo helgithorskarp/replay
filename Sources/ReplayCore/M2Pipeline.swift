@@ -158,6 +158,9 @@ public struct ReplayPipelineInput: Sendable {
         input.assets = HeaderClock.besidePlaces(
             CameraClocks.corrected(input.assets, signals: input.signals)
         )
+        (input.assets, input.deviceTimeZone) = HomeClock.told(
+            input.assets, phone: deviceTimeZone, today: referenceDate
+        )
         if FacesThatDoNotShow.areTheRule(
             in: input.assets, signals: input.signals, configuration: input.configuration
         ) {

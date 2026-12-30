@@ -105,7 +105,7 @@ enum ReplayMath {
     }
 
     static func timeZone(for asset: AssetRecord, fallback: TimeZone) -> TimeZone {
-        asset.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? fallback
+        (asset.timeZoneIdentifier ?? asset.journeyZone).flatMap(TimeZone.init(identifier:)) ?? fallback
     }
 
     /// The zone a caption prints dates and hours in. Capture metadata is trusted

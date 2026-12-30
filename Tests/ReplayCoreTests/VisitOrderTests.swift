@@ -406,6 +406,28 @@ struct VisitOrderTests {
         }
     }
 
+    /// Seen from a phone five hours behind home, the evening before is still the same day.
+    @Test(arguments: [("the fifteenth", 2.0, false), ("the fourteenth", -21.0, true)])
+    func aYearAgoTodayIsTheDayThePageSays(name: String, hoursAfterMidnight: Double, isToday: Bool) {
+        // 14 November 2023, a quarter past five in the afternoon where the phone is.
+        let phone = TimeZone(identifier: "Etc/GMT+5")!
+        var told = post(name)
+        // Midnight at home between the fourteenth and the fifteenth, a year before.
+        let taken = Date(timeIntervalSince1970: 1_668_470_400 + hoursAfterMidnight * 3_600)
+        told.captionInputs = CaptionInputs(
+            startDate: taken, endDate: taken, season: .autumn,
+            deviceTimeZoneIdentifier: "UTC", assetCount: 2
+        )
+        let posts = [post("other"), told]
+        var assets = records(posts)
+        for id in told.orderedAssetIDs { assets[id]?.creationDate = taken }
+        let order = VisitOrder.arrange(
+            queue: posts, assets: assets, tellingHistory: [:], lastVisitAt: now, now: now,
+            deviceTimeZone: phone
+        )
+        #expect(order.first?.id == (isToday ? name : "other"))
+    }
+
     // MARK: During a visit
 
     private func slipped(

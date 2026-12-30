@@ -18,6 +18,7 @@ struct PageSizesTests {
         AssetRecord(
             stableID: id, creationDate: Self.start.addingTimeInterval(day * 86_400),
             coordinate: place ? Coordinate(latitude: 10, longitude: 10) : nil,
+            timeZoneIdentifier: place ? "GMT" : nil,
             mediaType: media, pixelWidth: width, pixelHeight: height,
             isFavorite: favourite, isScreenshot: screen, hasCameraMetadata: header
         )

@@ -61,6 +61,9 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
     /// (`HeaderClock.besidePlaces`) and, like `cameraHeaderLikelihood`, never saved.
     var zoneOfPlaceBeside: String?
     var awayFromPlace: TimeInterval = .infinity
+    /// The zone they are travelling in, for a picture of this journey that has no place
+    /// (`HomeClock`). Filled once per pass and never saved either.
+    var journeyZone: String?
     /// The clock its day is said by, on every page and in every file it leaves in: where it
     /// was taken, or as the camera's own clock stood. Nil is the phone's.
     public var spokenTimeZone: TimeZone? {
