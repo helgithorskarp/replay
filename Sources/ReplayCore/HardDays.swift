@@ -6,9 +6,8 @@ import Foundation
 /// app never opens on it, a new feed does not begin with it, the wait does not show it
 /// and its song is a quiet one. Nothing in the app says why.
 ///
-/// Read from the words Vision wrote down, and it is sparing with them. Of 24,000 pictures
-/// in eighteen libraries it calls eleven a grave: nine from 0.4 up, one under snow at
-/// 0.23, one wrongly at 0.11. The wards have 0.36 and more, and guesses less than 0.3.
+/// Read from the words Vision wrote down, and it is sparing with them: it seldom says
+/// grave or ward, and what it only guesses at stays below these.
 public struct HardDays: Sendable {
     static let surenessOfAGrave = 0.2
     static let surenessOfCare = 0.3
