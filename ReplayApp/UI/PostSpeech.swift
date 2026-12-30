@@ -23,9 +23,11 @@ struct PostSpeech: ViewModifier {
             .accessibilityElement(children: .ignore)
             .accessibilityIdentifier(pages > 1 ? "post-carousel" : "post-photo")
             .accessibilityLabel(sentence)
-            .accessibilityValue(
-                pages > 1 ? "Page \(page + 1) of \(pages)" : ""
-            )
+            .accessibilityValue(Self.value(
+                page: page, pages: pages,
+                isMissing: !planned.isEmpty && !MissingPictures.shared.ids
+                    .isDisjoint(with: planned[page].assetIDs)
+            ))
             .accessibilityAddTraits(.isImage)
             .accessibilityActions {
                 if selectedPage < pages - 1 {
@@ -58,6 +60,11 @@ struct PostSpeech: ViewModifier {
                     Button("Hide this post") { model.hide(post: post) }
                 }
             }
+    }
+
+    static func value(page: Int, pages: Int, isMissing: Bool) -> String {
+        [pages > 1 ? "Page \(page + 1) of \(pages)" : nil, isMissing ? "Not downloaded" : nil]
+            .compactMap(\.self).joined(separator: ", ")
     }
 
     static func words(for scope: AppModel.ShareScope, pages: Int) -> String {

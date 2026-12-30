@@ -19,6 +19,24 @@ extension AppModel {
         if lovedShelf == nil { rememberPage(photos) }
     }
 
+    /// The library has changed, and what was fetched for this page and the next may be gone.
+    func fetchAheadAgain() {
+        guard let restingOn else { return }
+        let photos = photographsToFetch(postID: restingOn.postID, page: restingOn.page)
+        if !photos.isEmpty { photoLibrary.keepReady(photos) }
+    }
+
+    /// There is a network again. A clip that stands there as its poster comes over Wi-Fi
+    /// only, and none begins behind the last page or the wall.
+    func askAgainForThePage() {
+        guard DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork else { return }
+        if let restingOn, playback.activeVideoAssetID != nil {
+            keepReady(postID: restingOn.postID, page: restingOn.page)
+        } else {
+            fetchAheadAgain()
+        }
+    }
+
     /// What `keepReady` would fetch there, the most urgent first.
     func photographsToFetch(
         postID: String, page: Int

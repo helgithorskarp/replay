@@ -844,8 +844,8 @@ final class PhotoLibraryAdapter: NSObject {
     /// A `PHAsset` handle per local identifier, so drawing a page does not run a
     /// Photos database query per frame while the reader is scrolling.
     ///
-    /// Any library change empties it, since that is the only event that can retire
-    /// a handle. A miss falls through to the query.
+    /// A library change is the only event that can retire a handle (`handlesUnchanged`).
+    /// A miss falls through to the query.
     private let assetCacheLock = NSLock()
     nonisolated(unsafe) private var cachedAssets: [String: PHAsset] = [:]
 
@@ -869,6 +869,24 @@ final class PhotoLibraryAdapter: NSObject {
         assetCacheLock.lock()
         defer { assetCacheLock.unlock() }
         cachedAssets.removeAll(keepingCapacity: true)
+    }
+
+    /// Which of these photographs are what they were before the change. The others get
+    /// their new handle, or none if they are gone.
+    nonisolated private func handlesUnchanged(by change: PHChange) -> Set<String> {
+        assetCacheLock.lock()
+        let handles = cachedAssets
+        assetCacheLock.unlock()
+        var unchanged = Set(handles.keys)
+        for (id, asset) in handles {
+            guard let details = change.changeDetails(for: asset) else { continue }
+            let now = details.objectWasDeleted ? nil : details.objectAfterChanges
+            if now == nil || details.assetContentChanged { unchanged.remove(id) }
+            assetCacheLock.lock()
+            cachedAssets[id] = now
+            assetCacheLock.unlock()
+        }
+        return unchanged
     }
 
     nonisolated private func fetchAsset(id: String) -> PHAsset? {
@@ -897,12 +915,15 @@ final class PhotoLibraryAdapter: NSObject {
 extension PhotoLibraryAdapter: PHPhotoLibraryChangeObserver {
     nonisolated func photoLibraryDidChange(_ changeInstance: PHChange) {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-        // An edit, a delete or a narrowed selection can retire a handle. All are
-        // dropped; one batch query refills them.
-        invalidateAssetCache()
-        // The pixels too: an edited photograph keeps its identifier, so a cached
-        // image would still show the old version.
-        DisplayImageCache.shared.purge()
+        // Most changes are a favourite, an album or a download of our own, and what was
+        // fetched ahead of the reader stays. A selection that was narrowed names nothing
+        // that left it, so there everything goes.
+        if status == .authorized {
+            DisplayImageCache.shared.keep(only: handlesUnchanged(by: changeInstance))
+        } else {
+            invalidateAssetCache()
+            DisplayImageCache.shared.purge()
+        }
         Task { @MainActor [weak self] in
             self?.changeHandler?(status)
         }

@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import Observation
 import UIKit
 
 /// The one place that knows whether photographs may come down from the reader's own
@@ -25,6 +26,10 @@ final class DeferredFetchGate {
         var hasEnoughBattery = false
         var isSavingPower = false
         var isHot = false
+        /// Mobile data or somebody's hotspot, or Low Data Mode is on.
+        var hasMeteredNetwork = false
+
+        var isConnected: Bool { hasUnmeteredNetwork || hasMeteredNetwork }
 
         /// Off the charger, while somebody is using it.
         var canSpareIt: Bool { hasEnoughBattery && !isSavingPower && !isHot }
@@ -36,10 +41,19 @@ final class DeferredFetchGate {
     private(set) var changes = 0
     private var lastTold: Reading?
 
+    /// Counts how often a network came where there was none, or Wi-Fi where there was only
+    /// mobile data. A page that had to do without its photograph asks once more then.
+    @MainActor @Observable
+    final class Returns { fileprivate(set) var count = 0 }
+    let returns = Returns()
+    /// Called when that count goes up.
+    var onReturn: (@MainActor () -> Void)?
+
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "is.replay.app.path-monitor")
     private var started = false
     private var pathIsUnmetered: Bool?
+    private var pathIsMetered = false
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     #if DEBUG
@@ -74,18 +88,18 @@ final class DeferredFetchGate {
             }
         }
         monitor.pathUpdateHandler = { [weak self] path in
-            let unmetered = path.status == .satisfied
-                && !path.isExpensive
-                && !path.isConstrained
+            let isThere = path.status == .satisfied
+            let unmetered = isThere && !path.isExpensive && !path.isConstrained
             Task { @MainActor [weak self] in
-                self?.recordPath(isUnmetered: unmetered)
+                self?.recordPath(isUnmetered: unmetered, isMetered: isThere && !unmetered)
             }
         }
         monitor.start(queue: queue)
     }
 
-    private func recordPath(isUnmetered: Bool) {
+    private func recordPath(isUnmetered: Bool, isMetered: Bool) {
         pathIsUnmetered = isUnmetered
+        pathIsMetered = isMetered
         let resuming = waiters
         waiters.removeAll()
         for waiter in resuming.values { waiter.resume() }
@@ -95,9 +109,14 @@ final class DeferredFetchGate {
     private func tellIfItChanged() {
         let reading = lastKnownReading
         guard reading != lastTold else { return }
+        let isBack = reading.isConnected && lastTold?.isConnected != true
+            || reading.hasUnmeteredNetwork && lastTold?.hasUnmeteredNetwork != true
         lastTold = reading
         changes += 1
         onChange?()
+        guard isBack else { return }
+        returns.count += 1
+        onReturn?()
     }
 
     /// Suspends until the monitor's first callback or `timeout`, whichever
@@ -145,7 +164,8 @@ final class DeferredFetchGate {
             hasExternalPower: Self.isOnExternalPower,
             hasEnoughBattery: UIDevice.current.batteryLevel > 0.2,
             isSavingPower: PhoneState.isSavingPower,
-            isHot: PhoneState.isHot
+            isHot: PhoneState.isHot,
+            hasMeteredNetwork: pathIsMetered
         )
     }
 

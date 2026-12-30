@@ -68,6 +68,8 @@ struct PagePictureView: View {
     /// The pixels came from another picture of the same moment, because this
     /// one's could not be produced.
     @State private var isSibling = false
+    /// As good as it was asked for, and not a small copy that stands in for it.
+    @State private var isFinished = false
     @State private var isUnavailable = false
     @State private var requestToken: UUID?
     @State private var generation = UUID()
@@ -121,8 +123,12 @@ struct PagePictureView: View {
         .frame(width: page.width, height: page.height, alignment: .topLeading)
         // With Reduce Motion the pager crossfades instead; see `FeedLookGestures`.
         .animation(reduceMotion ? nil : ReplayStyle.open, value: isWhole)
-        .onAppear(perform: request)
+        .onAppear { request() }
         .onChange(of: wanted) { request() }
+        .onChange(of: DeferredFetchGate.shared.returns.count) {
+            // One that is out of sight asks when it comes back.
+            if isUnavailable, requestToken != nil { request(again: true) }
+        }
         .onChange(of: picture, initial: true) { decide() }
         // The fingers may be there before the photograph is.
         .task(id: Closeness(
@@ -238,7 +244,18 @@ struct PagePictureView: View {
         closer = found
     }
 
-    private func request() {
+    /// Whether a picture that has come takes the place of the one that is held. What is
+    /// sharp stays until something as good is there.
+    static func lands(
+        width: CGFloat, isFinished: Bool, over held: (width: CGFloat, isFinished: Bool)?
+    ) -> Bool {
+        guard let held, !isFinished else { return true }
+        return !held.isFinished && width >= held.width
+    }
+
+    /// - Parameter again: the page has said that there is nothing, and goes on saying so
+    ///   until there is.
+    private func request(again: Bool = false) {
         let wanted = wanted
         guard wanted.pixels.width > 1, wanted.pixels.height > 1 else { return }
         model.photoLibrary.cancelImageRequest(requestToken)
@@ -247,8 +264,13 @@ struct PagePictureView: View {
         if loadedAssetID != wanted.assetID {
             image = nil
             isSibling = false
+            isFinished = false
         }
-        isUnavailable = false
+        if !again {
+            isUnavailable = false
+            MissingPictures.shared.note(wanted.assetID, isMissing: false)
+        }
+        let returns = DeferredFetchGate.shared.returns.count
         let asked = ContinuousClock.now
         let requestGeneration = UUID()
         generation = requestGeneration
@@ -260,6 +282,10 @@ struct PagePictureView: View {
             guard generation == requestGeneration,
                   delivery.requestedAssetID == wanted.assetID
             else { return }
+            guard Self.lands(
+                width: Self.wide(delivery.image), isFinished: !delivery.isDegraded,
+                over: image.map { (Self.wide($0), isFinished) }
+            ) else { return }
             // A picture is nearly always ready before its page is. One that
             // comes while somebody waits for it comes softly.
             let isLate = image == nil && asked.duration(to: .now) > .milliseconds(150)
@@ -269,13 +295,32 @@ struct PagePictureView: View {
             }
             isSibling = delivery.usedSiblingFallback
                 || delivery.deliveredAssetID != wanted.assetID
-            if !delivery.isDegraded { model.photographWasDrawn(wanted.assetID) }
+            isFinished = !delivery.isDegraded
+            isUnavailable = false
+            MissingPictures.shared.note(wanted.assetID, isMissing: false)
+            if isFinished { model.photographWasDrawn(wanted.assetID) }
         } unavailable: {
             guard generation == requestGeneration else { return }
+            // The network came back while this was still being asked.
+            guard returns == DeferredFetchGate.shared.returns.count
+            else { return request(again: isUnavailable) }
             isUnavailable = true
+            MissingPictures.shared.note(wanted.assetID, isMissing: image == nil)
             model.photographWasDrawn(wanted.assetID)
             model.localMediaBecameUnavailable(assetID: wanted.assetID)
         }
+    }
+}
+
+/// The photographs in whose place a page says "Not downloaded", for whoever hears the page.
+@MainActor @Observable
+final class MissingPictures {
+    static let shared = MissingPictures()
+    private(set) var ids: Set<String> = []
+
+    func note(_ id: String, isMissing: Bool) {
+        guard ids.contains(id) != isMissing else { return }
+        if isMissing { ids.insert(id) } else { ids.remove(id) }
     }
 }
 

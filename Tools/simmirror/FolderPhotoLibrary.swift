@@ -271,8 +271,33 @@ final class PhotoLibraryAdapter: NSObject {
     /// What has come down stays on the phone for a while.
     nonisolated private static let hasCome = OSAllocatedUnfairLock(initialState: Set<String>())
 
+    /// A test's own pictures and films, in `test-library` in the Documents folder: they lie
+    /// in `frames` and `clips` there, and `away.json` says which of them are in iCloud, how
+    /// large a copy the phone keeps of those, and whether iCloud `fails` or is `silent`:
+    /// `{"ids": [asset ids], "previews": 480, "answer": "fails"}`.
+    private struct Away: Decodable {
+        var ids: Set<String>
+        var previews: Double?
+        var answer: String?
+    }
+
+    nonisolated private static let testFolder =
+        URL.documentsDirectory.appending(path: "test-library")
+
+    nonisolated private static var away: Away? {
+        (try? Data(contentsOf: testFolder.appending(path: "away.json")))
+            .flatMap { try? JSONDecoder().decode(Away.self, from: $0) }
+    }
+
+    nonisolated private static func file(_ path: String) -> URL {
+        let own = testFolder.appending(path: path)
+        return FileManager.default.fileExists(atPath: own.path)
+            ? own : folder.appendingPathComponent(path)
+    }
+
     nonisolated private static func isAway(_ id: String) -> Bool {
-        inICloud.contains(id) && !hasCome.withLock { $0.contains(id) }
+        (inICloud.contains(id) || away?.ids.contains(id) == true)
+            && !hasCome.withLock { $0.contains(id) }
     }
 
     /// Whether iCloud hands this one over, after as long as it takes.
@@ -284,8 +309,9 @@ final class PhotoLibraryAdapter: NSObject {
     }
 
     nonisolated private static func iCloudAnswers() async -> Bool {
-        let script = script
-        guard (script?.network ?? network) != "none" else { return false }
+        let script = script, answer = away?.answer
+        if answer == "silent" { try? await Task.sleep(for: .seconds(3_600)) }
+        guard (script?.network ?? network) != "none", answer != "fails" else { return false }
         try? await Task.sleep(for: script?.fetch == "slow" ? .seconds(2) : fetchPause)
         return script?.fetch != "fails"
     }
@@ -306,7 +332,7 @@ final class PhotoLibraryAdapter: NSObject {
         let battery = script?.battery ?? battery
         let reading = DeferredFetchGate.Reading(
             hasUnmeteredNetwork: network == "wifi", hasExternalPower: battery == "charging",
-            hasEnoughBattery: battery != "low"
+            hasEnoughBattery: battery != "low", hasMeteredNetwork: network == "mobile"
         )
         if DeferredFetchGate.shared.pretended != reading {
             DeferredFetchGate.shared.pretended = reading
@@ -364,7 +390,10 @@ final class PhotoLibraryAdapter: NSObject {
                 try? await Task.sleep(for: .seconds(1))
                 let now = try? Data(contentsOf: Self.scriptFile)
                 Self.pretendTheNetwork()
-                if now != last { handler(self.authorizationStatus) }
+                if now != last {
+                    DisplayImageCache.shared.keep(only: Set(Self.records.map(\.stableID)))
+                    handler(self.authorizationStatus)
+                }
                 last = now
             }
         }
@@ -396,7 +425,7 @@ final class PhotoLibraryAdapter: NSObject {
         for assetID: String, longestSide: CGFloat
     ) -> CGImage? {
         let name = assetID.split(separator: "/").first.map(String.init) ?? assetID
-        let url = folder.appendingPathComponent("frames/\(name).jpg")
+        let url = file("frames/\(name).jpg")
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -447,7 +476,7 @@ final class PhotoLibraryAdapter: NSObject {
                 await find(candidates.filter { !Self.isAway($0) })
             }.value
             if found == nil, mayUseNetwork {
-                if let side = Self.previewSide, self?.pending.contains(token) == true,
+                if let side = Self.away?.previews.map({ CGFloat($0) }) ?? Self.previewSide, self?.pending.contains(token) == true,
                    let copy = Self.image(for: assetID, longestSide: min(side, longest)) {
                     delivery(ImageDelivery(
                         requestedAssetID: assetID, deliveredAssetID: assetID,
@@ -536,7 +565,7 @@ final class PhotoLibraryAdapter: NSObject {
     nonisolated private static func clip(for assetID: String) -> URL? {
         let name = assetID.split(separator: "/").first.map(String.init) ?? assetID
         return ["clips", "frames"]
-            .map { folder.appendingPathComponent("\($0)/\(name).mov") }
+            .map { file("\($0)/\(name).mov") }
             .first { FileManager.default.fileExists(atPath: $0.path) }
     }
     nonisolated func localAVAsset(

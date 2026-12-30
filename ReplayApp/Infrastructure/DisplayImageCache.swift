@@ -37,6 +37,10 @@ final class DisplayImageCache: @unchecked Sendable {
     }()
 
     private let entries = NSCache<NSString, Entry>()
+    /// Whose pixels lie under which key, and for whom: an `NSCache` does not say what it
+    /// holds. Some of them may have left it already.
+    private var owners: [NSString: Set<String>] = [:]
+    private let ownersLock = NSLock()
 
     private init() {
         entries.totalCostLimit = Self.costLimit()
@@ -94,19 +98,34 @@ final class DisplayImageCache: @unchecked Sendable {
             deliveredAssetID: deliveredAssetID,
             usedSiblingFallback: usedSiblingFallback
         )
-        entries.setObject(
-            entry,
-            forKey: Self.key(
-                assetID: assetID, targetSize: targetSize, contentMode: contentMode
-            ),
-            cost: Self.cost(of: image)
-        )
+        let key = Self.key(assetID: assetID, targetSize: targetSize, contentMode: contentMode)
+        ownersLock.withLock {
+            if owners.count >= 4 * entries.countLimit {
+                owners = owners.filter { entries.object(forKey: $0.key) != nil }
+            }
+            owners[key] = [assetID, deliveredAssetID]
+            entries.setObject(entry, forKey: key, cost: Self.cost(of: image))
+        }
     }
 
-    /// On a memory warning, and on a library change: an edited photograph keeps
-    /// its identifier and gets new pixels.
+    /// On a library change: an edited photograph keeps its identifier and gets new pixels.
+    /// Whatever is not known to be as it was goes, and the rest stays.
+    func keep(only unchanged: Set<String>) {
+        ownersLock.withLock {
+            owners = owners.filter { key, ids in
+                if ids.isSubset(of: unchanged) { return true }
+                entries.removeObject(forKey: key)
+                return false
+            }
+        }
+    }
+
+    /// On a memory warning, and when nothing is known of what is in it.
     func purge() {
-        entries.removeAllObjects()
+        ownersLock.withLock {
+            owners = [:]
+            entries.removeAllObjects()
+        }
     }
 
     private static func cost(of image: UIImage) -> Int {

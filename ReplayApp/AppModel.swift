@@ -743,6 +743,7 @@ final class AppModel {
         // asked the system about the path yet.
         DeferredFetchGate.shared.start()
         DeferredFetchGate.shared.onChange = { [weak self] in self?.fetchWhatWaits() }
+        DeferredFetchGate.shared.onReturn = { [weak self] in self?.askAgainForThePage() }
         // Not awaited: what was bought is remembered, and the feed must not wait
         // for the App Store's records to be read.
         if let purchases { Task { await purchases.start() } }
@@ -793,6 +794,7 @@ final class AppModel {
                 // Authorization is the other late-arriving fact the
                 // pass-starter needs — see the `phase` didSet. Idempotent.
                 self.ensurePassAlive()
+                self.fetchAheadAgain()
                 self.noteLibraryChange()
             case .denied, .restricted:
                 self.cancelPendingLibraryChange()
