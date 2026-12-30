@@ -16,7 +16,8 @@ import Foundation
 ///
 ///     Christmas 2024          a holiday, and every frame is that one day
 ///     January 4, 2024         every frame is that one day
-///     April 2 to 3, 2026      the first and last day are a week apart at most
+///     April 2 to 3, 2026      the first and last day are a week apart at most, and it is
+///                             not one evening that went on past midnight (`OneNight`)
 ///     January 2024            every frame shares one month
 ///     April to June 2024      every frame shares one year
 ///     Dec 2023 to Jan 2024    one stretch across a new year
@@ -142,6 +143,9 @@ public enum TimePlaceCaption {
         if inputs.dayWitness != nil, isWhereClocksBegin(start) || isWhereClocksBegin(end),
            !RuleSwitches.isDisabled("caption.futureIsNoDate") {
             return Rung(text: yearSpan, family: "date-years")
+        }
+        if let evening = OneNight.evening(of: inputs) {
+            return dateRung(inputs: evening, locale: locale)
         }
         let days = inclusiveDayCount(start: start, end: end)
         let plainDates = RuleSwitches.isDisabled("caption.datesSayTheirDays")
@@ -502,7 +506,9 @@ enum CaptionOccasionFacts {
             }
         }
         guard !RuleSwitches.isDisabled("caption.feastShown") else { return feast }
-        let isShown = witness.shown.contains { inputs.startDate <= $0 && $0 <= inputs.endDate }
+        // The sign of a night may be from after midnight, and that is the next day.
+        let isShown = witness.isOneNight == true ? !witness.shown.isEmpty
+            : witness.shown.contains { inputs.startDate <= $0 && $0 <= inputs.endDate }
         switch feast {
         case "Christmas": return isShown || witness.keepsChristmas ? feast : nil
         case "Halloween", "Valentine's Day": return isShown ? feast : nil
@@ -618,6 +624,13 @@ enum CaptionOccasionFacts {
         }.map(\.creationDate).sorted()
     }
 
+    /// When those of these pictures were taken that show this feast.
+    static func signs(
+        of feast: String, in assets: [AssetRecord], signals: [String: VisionSignals]
+    ) -> [Date] {
+        assets.filter { shows(feast, signals[$0.stableID]) }.map(\.creationDate)
+    }
+
     /// Dates a caption may name outright. Deliberately small and unambiguous —
     /// a wrong holiday is worse than none, and these are the ones whose photos
     /// read as that occasion without needing to guess.
@@ -702,6 +715,118 @@ public struct DayWitness: Codable, Hashable, Sendable {
     /// The zone each picture was told by. What is read, learned or deleted later changes
     /// none of the words that were shown. Nil in a post from before it was kept.
     var zones: [String: String]?
+    /// Whether the pictures are of one evening that went on past midnight. Nil where nobody
+    /// has asked, or the post does not go past one. See `OneNight`.
+    var isOneNight: Bool?
+}
+
+/// An evening that goes on past midnight is told with the day on which it began, as people
+/// say it, and a feast of that day keeps its name. A party from nine to two on the last of
+/// December is New Year's Eve.
+///
+/// Only a finished post knows this, for its words alone. What ranks counts two days.
+enum OneNight {
+    /// By this hour New Year's Eve has begun too (`CaptionOccasionFacts.feast`).
+    private static let evening = 16
+    /// From here on it is morning, as for the days of a trip.
+    private static let morning = 5
+    /// What is longer may be somebody's sleep.
+    private static let longestPause: TimeInterval = 3 * 3_600
+
+    /// The midnight a post goes past that begins in an evening and ends before morning.
+    static func midnight(in inputs: CaptionInputs) -> Date? {
+        let (first, last) = (inputs.startDate, inputs.endDate)
+        guard inputs.savedIn == nil, first < last, last.timeIntervalSince(first) < 86_400 else { return nil }
+        let zones = inputs.captionZones
+        guard zones.start.secondsFromGMT(for: first) == zones.end.secondsFromGMT(for: first)
+        else { return nil }
+        func midnight(_ zone: TimeZone) -> Date? {
+            let calendar = ReplayMath.calendar(timeZone: zone)
+            let midnight = calendar.startOfDay(for: last)
+            return first < midnight && calendar.isDate(midnight - 1, inSameDayAs: first)
+                && calendar.component(.hour, from: first) >= evening
+                && calendar.component(.hour, from: last) < morning ? midnight : nil
+        }
+        // On a clock nobody knows, it has to be so on all the clocks there are.
+        let clocks = inputs.startTimeZoneIdentifier == nil ? inputs.dayWitness?.clocks ?? [] : []
+        guard clocks.compactMap(TimeZone.init(secondsFromGMT:)).allSatisfy({ midnight($0) != nil })
+        else { return nil }
+        return midnight(zones.start)
+    }
+
+    /// The facts of a post of one night, as if it had ended at midnight.
+    static func evening(of inputs: CaptionInputs) -> CaptionInputs? {
+        guard inputs.dayWitness?.isOneNight == true, let midnight = midnight(in: inputs) else { return nil }
+        var evening = inputs
+        evening.endDate = midnight - 1
+        evening.endTimeZoneIdentifier = inputs.startTimeZoneIdentifier
+        evening.memberLocalYearMonths = []
+        evening.holiday = CaptionOccasionFacts.feast(of: evening)
+        return evening
+    }
+
+    /// Whether these pictures, all of the post, are of one night: no pause to sleep in, one
+    /// clock, no daylight of the next day, and none whose clock says when it was sent or saved.
+    static func isOne(
+        _ pictures: [AssetRecord], past midnight: Date, inputs: CaptionInputs, arrived: Set<String>
+    ) -> Bool {
+        let dates = pictures.map(\.creationDate).sorted()
+        // A second for what a date loses when it is written to the file.
+        guard let first = dates.first, let last = dates.last,
+              abs(first.timeIntervalSince(inputs.startDate)) < 1,
+              abs(last.timeIntervalSince(inputs.endDate)) < 1,
+              zip(dates, dates.dropFirst()).allSatisfy({ $1.timeIntervalSince($0) <= longestPause })
+        else { return false }
+        let clock = inputs.captionZones.start.secondsFromGMT(for: first)
+        let spot = pictures.lazy.compactMap(\.coordinate).first(where: ReplayGeography.isValid)
+        return pictures.allSatisfy { picture in
+            if let zones = inputs.dayWitness?.zones {
+                let zone = (zones[picture.stableID] ?? inputs.deviceTimeZoneIdentifier)
+                    .flatMap(TimeZone.init(identifier:)) ?? .current
+                guard zone.secondsFromGMT(for: first) == clock else { return false }
+            }
+            if picture.creationDate >= midnight,
+               let spot = picture.coordinate.flatMap({ ReplayGeography.isValid($0) ? $0 : nil }) ?? spot,
+               ReplayMath.solarAltitudeDegrees(
+                   latitude: spot.latitude, longitude: spot.longitude, utc: picture.creationDate
+               ) > 0 { return false }
+            let origin = picture.provenance
+            return !arrived.contains(picture.stableID) && !origin.statesAcquisition
+                && !picture.sourceHints.contains(.shared)
+                && (picture.mediaType == .video ? origin.isWitnessed : !origin.headerProvenAbsent
+                    && (origin.hasCaptureCoordinate || !picture.isExcusedForItsHeader))
+        }
+    }
+}
+
+extension PostSpec {
+    /// This finished post, which knows whether it is of one night. `members` are its pictures
+    /// at the time they are told at.
+    func knowingItsNight(
+        of members: [AssetRecord], arrived: Set<String>, signals: [String: VisionSignals]
+    ) -> PostSpec {
+        guard !RuleSwitches.isDisabled("caption.eveningGoesOn"),
+              var inputs = captionInputs, let witness = inputs.dayWitness, witness.isOneNight != true,
+              members.count == orderedAssetIDs.count, let midnight = OneNight.midnight(in: inputs)
+        else { return self }
+        let isOne = OneNight.isOne(members, past: midnight, inputs: inputs, arrived: arrived)
+        inputs.dayWitness?.isOneNight = isOne
+        guard isOne else {
+            var post = self
+            post.captionInputs = inputs
+            return post
+        }
+        if let feast = CaptionOccasionFacts.holiday(
+            inputs.startDate, timeZone: inputs.captionZones.start,
+            zoneIdentifier: inputs.startTimeZoneIdentifier
+        ) {
+            let late = members.filter { $0.creationDate >= midnight }
+            inputs.dayWitness?.shown = Set(
+                witness.shown + CaptionOccasionFacts.signs(of: feast, in: late, signals: signals)
+            ).sorted()
+        }
+        return saying(inputs)
+    }
 }
 
 /// A picture's date in the library, and the one its post was told with.

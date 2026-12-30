@@ -321,8 +321,8 @@ import UniformTypeIdentifiers
         let day = try read("2023-12-31T14:05:00Z")
         #expect(day.post.headline == "December 31, 2023")
         #expect(day.without([0, 1, 2]) == "December 31, 2023")
-        // Past midnight the days are said, as ever.
-        #expect(try read("2023-12-31T22:35:00Z").post.headline == "December 31 to January 1, 2024")
+        // Past midnight it is still that evening.
+        #expect(try read("2023-12-31T22:35:00Z").post.headline == "New Year's Eve 2023")
     }
 
     /// Pictures join a post and leave it before anybody has read it. What it shows in the

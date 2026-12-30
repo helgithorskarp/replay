@@ -1445,8 +1445,14 @@ public enum ReplayPipeline {
         var state = workingFeedState
         state.hiddenAssetIDs = rawInput.feedState.hiddenAssetIDs
         state.readerChoices = rawInput.feedState.readerChoices
+        func knowingItsNight(_ post: PostSpec) -> PostSpec {
+            post.knowingItsNight(
+                of: post.orderedAssetIDs.compactMap { includedAssetsByID[$0] },
+                arrived: rankingContext.arrived, signals: input.signals
+            )
+        }
         func worded(_ post: PostSpec, moved: Set<String>) -> PostSpec {
-            let post = post.keeping(movedClocks, of: moved)
+            let post = knowingItsNight(post.keeping(movedClocks, of: moved))
             let members = post.orderedAssetIDs.compactMap { includedAssetsByID[$0] }
             guard let namer = rankingContext.placeNamer else { return post }
             return namer.withItsJourney(namer.withoutHome(post, of: members), of: members)
@@ -1463,6 +1469,11 @@ public enum ReplayPipeline {
             }
         }
         if let guests { state.queue = guests.putBack(into: state.queue) }
+        // A post from before an evening could go on past midnight is asked once.
+        for place in state.queue.indices
+        where state.queue[place].captionInputs?.dayWitness?.isOneNight == nil {
+            state.queue[place] = knowingItsNight(state.queue[place])
+        }
         // The queue must never hold two posts with one id: the pager's diffable
         // snapshot traps on a duplicate identifier and crashes the app. Ranking
         // rejects retained ids and the split pass skips retained part offsets; this

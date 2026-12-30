@@ -68,11 +68,11 @@ public enum RuleSwitches {
         "assembly.unsureFloorRelief", "assembly.unsureLastResort",
         // bg (1)
         "bg.finishesAnInterruptedFirstPass",
-        // caption (12): a caption is a place and a date, so these guard only the place
+        // caption (14): a caption is a place and a date, so these guard only the place
         // vote, how `PlaceIdentity` relates places, how dates are worded, and which day
         // and which feast are known well enough to be named.
-        "caption.correctedClock", "caption.feastShown", "caption.futureIsNoDate",
-        "caption.journey", "caption.offsetZone", "caption.savedDay", "caption.smallHome",
+        "caption.correctedClock", "caption.eveningGoesOn", "caption.feastShown",
+        "caption.futureIsNoDate", "caption.journey", "caption.offsetZone", "caption.savedDay", "caption.smallHome",
         "caption.datesSayTheirDays", "caption.placeFollowsTheCut",
         "caption.placeNameNeedsMemberMajority", "caption.placeRelation",
         "caption.townByPull", "caption.townNextDoor",
