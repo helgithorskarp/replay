@@ -50,9 +50,17 @@ extension FeedRanker {
             let count = ((date.year ?? 0) * 12 + (date.month ?? 1)) / 3
             return "\(count / 4)S\(count % 4 + 1)"
         }
+        // The same animal within a minute has turned its head. What somebody loves is shown,
+        // whatever else shows that minute.
+        func tellsItsMinuteAgain(_ id: String, _ other: String, look: Double) -> Bool {
+            look <= anotherAnimal && left.between(id, other).time <= SameShot.retakeWindow
+                && !left.isLoved(id) && !RuleSwitches.isDisabled("rank.oneMinuteOnePost")
+        }
         let good = free.filter { id in
             isGood(id, left: left) && !known.contains {
-                left.distance(id, $0) < newInFeed || SameShot.isSame(id, $0, in: left.context.sameShot)
+                let look = left.distance(id, $0)
+                return look < newInFeed || tellsItsMinuteAgain(id, $0, look: look)
+                    || SameShot.isSame(id, $0, in: left.context.sameShot)
             }
         }.sorted(by: left.isBetter)
         var seasons: [(name: String, pictures: [String])] = []

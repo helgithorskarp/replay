@@ -246,6 +246,25 @@ struct SeasonsTests {
         #expect(only((0..<5).map { dog($0, day: 3 + 14 * $0, apart: 0.3) }).isEmpty)
     }
 
+    /// The dog on the path is told in the post of a walk. Half a minute later it stands on
+    /// the same path, and five minutes later it swims.
+    @Test func anotherTakeOfAToldMinuteIsNoneOfThem() {
+        func feed(after minutes: Double, heart: Bool = false, alone: Bool = false) -> [[String]] {
+            var left = summer
+            left[1].minute = minutes
+            left[1].favourite = heart
+            let walk = [dog(22, day: 17), Shot(id: "gate", day: 17, minute: 30, axis: 21),
+                        Shot(id: "lake", day: 17, minute: 60, axis: 23)]
+            return told(42, with: days + [alone ? [walk[0]] : walk], leaving: left)
+        }
+        func season(_ feed: [[String]]) -> [String]? { feed.first { $0.first == "dog2" } }
+        #expect(season(feed(after: 0.75)) == ["dog2", "dog0", "dog3", "dog4"])
+        #expect(season(feed(after: 5)) == ["dog2", "dog0", "dog1", "dog3", "dog4"])
+        // What somebody loves is shown, and beside a lone one another take is company.
+        #expect(feed(after: 0.75, heart: true).contains(["dog1", "dog0", "dog2", "dog3", "dog4"]))
+        #expect(feed(after: 0.75, alone: true).contains(["dog22", "dog1"]))
+    }
+
     @Test func anotherDogDoesNotJoin() {
         var friend = dog(9, day: 40, worth: 0.9)
         friend.axis = 62
