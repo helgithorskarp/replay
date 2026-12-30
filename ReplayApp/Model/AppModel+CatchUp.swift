@@ -458,6 +458,7 @@ extension AppModel {
                 startingIDs: startingIDs,
                 visibleID: readerPlace(in: current),
                 newAssetIDs: newAssetIDs,
+                shown: VisitOrder.shown(in: persisted.feedState.tellingHistory),
                 // As many as have left. An empty feed takes what there is.
                 others: current.isEmpty
                     ? result.count

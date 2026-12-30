@@ -118,9 +118,7 @@ public enum VisitOrder {
         // What was photographed after they had the post on the screen, or after they left, they
         // have not seen: a post grows with its day. Of a clock that runs ahead every picture
         // says so, and one that was on the screen is not new.
-        let seen = tellingHistory.values.reduce(into: Set<String>()) { seen, records in
-            for record in records where record.wasSeen { seen.formUnion(record.assetIDs) }
-        }
+        let seen = shown(in: tellingHistory)
         func hasSomethingNew(_ post: PostSpec) -> Bool {
             let date = readAt[post.id].flatMap { $0 > .distantPast ? $0 : nil }
             guard let since = date ?? lastVisitAt else { return false }
@@ -159,6 +157,13 @@ public enum VisitOrder {
             result.insert(result.remove(at: opener), at: 0)
         }
         return result
+    }
+
+    /// Every photograph that was on the screen, in whichever post.
+    public static func shown(in tellingHistory: [String: [TellingRecord]]) -> Set<String> {
+        tellingHistory.values.reduce(into: []) { shown, records in
+            for record in records where record.wasSeen { shown.formUnion(record.assetIDs) }
+        }
     }
 
     /// The post that is about today's date in an earlier year.
@@ -237,6 +242,8 @@ public enum VisitOrder {
     ///   - visibleID: the page on screen. It never leaves under the reader.
     ///   - newAssetIDs: the photographs this catch-up read. A post comes in
     ///     because it holds one.
+    ///   - shown: the photographs that were on the screen. One of them is no news, also when
+    ///     its post has left the feed and it was read once more.
     ///   - others: how many posts may come in that hold none, to stand in for
     ///     ones that left. The rest were not worth a place when the feed was
     ///     made, and one new photograph does not make them so.
@@ -247,6 +254,7 @@ public enum VisitOrder {
         startingIDs: Set<String>,
         visibleID: String?,
         newAssetIDs: Set<String>,
+        shown: Set<String> = [],
         others: Int,
         isUnread: (PostSpec) -> Bool
     ) -> [PostSpec] {
@@ -280,11 +288,12 @@ public enum VisitOrder {
             arrivingIDs.insert(post.id).inserted
                 && heldAssets.isDisjoint(with: post.orderedAssetIDs)
         }
+        let news = newAssetIDs.subtracting(shown)
         let standIns = arriving.filter {
-            newAssetIDs.isDisjoint(with: $0.orderedAssetIDs)
+            news.isDisjoint(with: $0.orderedAssetIDs)
         }.prefix(max(0, others))
         let ordered = arriving.filter {
-            !newAssetIDs.isDisjoint(with: $0.orderedAssetIDs)
+            !news.isDisjoint(with: $0.orderedAssetIDs)
         } + standIns.filter(isUnread)
         // What is left of a post somebody read is not news.
         let readBefore = standIns.filter { !isUnread($0) }

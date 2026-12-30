@@ -580,6 +580,34 @@ final class ComingBackTests: XCTestCase {
         )
     }
 
+    /// The post with the latest photographs was read and has left the feed, so they count
+    /// as photographed since. When it comes back it is no news.
+    @MainActor
+    func testWhatWasOnTheScreenIsNoNews() {
+        let model = finishedModel()
+        model.feedLength = 6
+        model.didShowPost(id: "post-0")
+        model.didShowPost(id: "post-1", previousID: "post-0")
+        let queue = model.persisted.feedState.queue
+        let left = Array(queue.dropFirst())
+        func arrived(_ post: PostSpec) -> [String] {
+            let place = model.slippingIn(
+                startingIDs: Set(left.map(\.id)), newAssetIDs: Set(post.orderedAssetIDs)
+            )
+            return place(left + [post], left).map(\.id)
+        }
+        XCTAssertEqual(
+            arrived(queue[0]), ["post-1", "post-2", "post-3", "post-4", "post-5", "post-0"]
+        )
+        // One picture more, that nobody has seen, is.
+        var grown = queue[0]
+        grown.id = "grown"
+        grown.orderedAssetIDs.append("n-0")
+        XCTAssertEqual(
+            arrived(grown), ["post-1", "post-2", "grown", "post-3", "post-4", "post-5"]
+        )
+    }
+
     func testAStoryArrivingUnderAParkedReaderIsTheirPage() {
         XCTAssertEqual(
             FeedPagerRules.arrival(atTheEndOf: ["a", "b"], in: ["a", "b", "c", "d"]),
