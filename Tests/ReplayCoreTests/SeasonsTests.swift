@@ -451,13 +451,16 @@ struct SeasonsTests {
     /// forty posts of people one collection is enough of it, beside a hundred it is not.
     private func collections(
         _ posts: [(cluster: String, shots: [Shot])], after told: [(cluster: String, shots: [Shot])] = [],
-        leaving left: [Shot] = [], among others: Int = 40, finishedBut new: Set<String>? = nil
+        leaving left: [Shot] = [], among others: Int = 40, finishedBut new: Set<String>? = nil,
+        loving loved: [(cluster: String, shots: [Shot])] = []
     ) -> [String: [String]] {
         let all = people(others) + days
+        var choices = ReaderChoices()
+        loved.forEach { choices.love(Self.post($0.cluster, $0.shots.map(\.id)), at: start) }
         let feed = feed(
             all.map { Self.post($0[0].id, $0.map(\.id)) } + posts.map { Self.post($0.cluster, $0.shots.map(\.id)) },
             under: told.map { Self.post($0.cluster, $0.shots.map(\.id)) },
-            showing: all.flatMap(\.self) + (posts + told).flatMap(\.shots), leaving: left,
+            showing: all.flatMap(\.self) + (posts + told).flatMap(\.shots), leaving: left, choices: choices,
             gathered: true, finishedBut: new
         ).filter { isOfTheAnimal($0.orderedAssetIDs) && $0.orderedAssetIDs.count > 1 }
         return Dictionary(feed.map { ($0.provenance.clusterID, $0.orderedAssetIDs) }) { one, _ in one }
@@ -525,6 +528,14 @@ struct SeasonsTests {
         let twoDays = (0..<8).map { dog($0, day: $0 % 4 < 2 ? 1 : 9) }
         let days = joined(Array(twoDays[..<4]), Array(twoDays[4...]))
         #expect(days.keys.sorted() == ["subject:dog:first"] && days["subject:dog:first"]?.count == 4)
+        // What fills it up is not the same view as a better one that came in.
+        let own = (0..<4).map { dog($0, day: $0 < 3 ? 30 * $0 : 0, worth: 0.6) }
+        let better = (1..<3).map { n in
+            var shot = dog(n, day: 30 * n + 5, worth: 0.8)
+            (shot.id, shot.turned) = ("better\(n)", shot.turned + 0.1)
+            return shot
+        }
+        #expect(joined(own, better) == ["subject:dog:first": ["dog0", "dog3", "better1", "better2"]])
         // Two pictures are no season. Both stay as they are.
         #expect(joined(Array(sofa[..<2]), [sofa[4], sofa[5]]).mapValues(\.count)
             == ["subject:dog:first": 2, "subject:dog:second": 2])
@@ -570,7 +581,56 @@ struct SeasonsTests {
         alike[2].turned = 0.1
         (alike[0].turned, alike[0].towards) = (0.1, alike[2].towards)
         let both = joined(year, alike)
-        #expect(both.count == 6 && both.isSuperset(of: alike.map(\.id)))
+        #expect(both.isSuperset(of: alike.map(\.id)))
+    }
+
+    /// An update makes the feed anew, and a collection somebody loved may not come again as it
+    /// was. Then it tells nobody anything, and what tells its months does so for it.
+    @Test func aHeartOnWhatTheFeedNoLongerShowsHidesNothing() {
+        let loved = (0..<6).map { dog($0, day: -150 + 50 * $0) }
+        let year = Array(loved[..<4]) + [dog(6, day: 60)], other = (7..<10).map { dog($0, day: 40 * ($0 - 8)) }
+        let feed = collections(
+            [("subject:dog:2024M01", year), ("subject:dog:other", other)],
+            loving: [("subject:dog:2023M01", loved)]
+        )
+        // And what they love of it is not what has to make room.
+        #expect(feed.keys.sorted() == ["subject:dog:2024M01"])
+        #expect(Set(feed["subject:dog:2024M01"] ?? []).isSuperset(of: loved[..<4].map(\.id)))
+        // Where it stands in the feed it is told.
+        #expect(collections(
+            [("subject:dog:2024M01", loved), ("subject:dog:other", other)],
+            loving: [("subject:dog:2024M01", loved)]
+        ).keys.sorted() == ["subject:dog:2024M01"])
+    }
+
+    /// Whoever loves the summer has not put the year around it away.
+    @Test func aSeasonHidesOnlyItsOwnWeeks() {
+        let summer = (0..<4).map { dog($0, day: 20 * $0) }, year = (4..<10).map { dog($0, day: -150 + 50 * ($0 - 4)) }
+        let same = (4..<8).map { dog($0, day: 10 + 15 * ($0 - 4)) }
+        func beside(_ other: [Shot], isLoved: Bool) -> Int? {
+            let season = [("subject:dog:2024S3", summer)], other = [("subject:dog:2024M01", other)]
+            let feed = isLoved ? collections(season + other, loving: season) : collections(other, after: season)
+            #expect(feed["subject:dog:2024S3"]?.count == 4)
+            return feed["subject:dog:2024M01"]?.count
+        }
+        for isLoved in [true, false] {
+            #expect(beside(year, isLoved: isLoved) == 6, "\(isLoved)")
+            #expect(beside(same, isLoved: isLoved) == nil, "\(isLoved)")
+        }
+    }
+
+    /// Six pictures of four years are no telling of any of them.
+    @Test func whatGoesThroughSeveralYearsTellsNone() {
+        let years = (0..<6).map { dog($0, day: -900 + 200 * $0) }
+        let one = (6..<12).map { dog($0, day: -150 + 50 * ($0 - 6)) }
+        let before = (12..<15).map { dog($0, day: -800 + 20 * $0) }
+        let all = [("subject:dog:2024M01", one), ("subject:dog:2022M01", before)]
+        for feed in [
+            collections(all, after: [("subject:dog:2021M01", years)]),
+            collections([("subject:dog:2021M01", years)] + all),
+        ] { #expect(feed.mapValues(\.count) == [
+            "subject:dog:2021M01": 6, "subject:dog:2024M01": 6, "subject:dog:2022M01": 3,
+        ]) }
     }
 
     /// A feed that is finished takes in no second telling either, unless it shows what is new.

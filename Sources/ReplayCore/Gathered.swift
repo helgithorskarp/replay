@@ -49,11 +49,14 @@ extension FeedRanker {
                 PlaceIdentity.localDayIndex(for: $0, deviceTimeZone: context.deviceTimeZone)
             }
         }
-        /// The posts about an animal that tell a time of it once more.
+        /// The posts about an animal that tell a time of it once more. A post with a heart is
+        /// told where the feed shows it. When everything is made anew it may be gone, and then
+        /// it speaks for nothing.
         func toldAgain(among new: [Int]) -> [Int] {
-            tellEachTimeOfTheAnimalOnce(
+            let judged = new.map { prepared[$0].spec }.filter(isJudged)
+            return tellEachTimeOfTheAnimalOnce(
                 of: new.filter { !isJudged(prepared[$0].spec) }, in: queue + new.map { prepared[$0].spec },
-                prepared: &prepared, standing: queue + choices.loved.map(\.post),
+                prepared: &prepared, standing: queue + judged,
                 assetsByID: assetsByID, context: context, day: day
             )
         }

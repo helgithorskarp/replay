@@ -56,7 +56,8 @@ extension FeedRanker {
         func quarter(_ id: String) -> String { name(ofQuarter: count(ofQuarter: day(id) ?? 0)) }
         /// The quarters that a collection of the animal goes through, whoever made that one.
         let passed = Set((feed + loved).compactMap { collection($0, day: day) }
-            .filter { isToldOften($0.animal, in: feed, day: day) }.flatMap { animal, days in
+            .filter { isOneTime($0.days) && isToldOften($0.animal, in: feed, day: day) }
+            .flatMap { animal, days in
                 (count(ofQuarter: days.lowerBound)...count(ofQuarter: days.upperBound))
                     .map { "\(animal) \(name(ofQuarter: $0))" }
             })
@@ -109,13 +110,14 @@ extension FeedRanker {
         _ animal: String, in feed: [PostSpec], day: (String) -> Int?
     ) -> Bool {
         guard !RuleSwitches.isDisabled("rank.oneTimeOfTheAnimal") else { return false }
-        var years: [ClosedRange<Int>] = [], seasons: [ClosedRange<Int>] = []
+        var years: [ClosedRange<Int>] = [], seasons: [ClosedRange<Int>] = [], others = 0
         for spec in feed {
             guard let its = collection(spec, day: day), its.animal == animal else { continue }
+            guard isOneTime(its.days) else { others += 1; continue }
             if isSeason(spec) { seasons.append(its.days) } else { years.append(its.days) }
         }
         let times = stretches(of: years)
-        let others = seasons.count { season in !times.contains { $0.overlaps(season) } }
+        others += seasons.count { season in !times.contains { $0.overlaps(season) } }
         return (times.count + others) * postsPerCollection > feed.count
     }
 
@@ -130,6 +132,9 @@ extension FeedRanker {
                 }
             }
     }
+
+    /// About a year, or less. Half a dozen pictures of several years tell none of them.
+    private static func isOneTime(_ days: ClosedRange<Int>) -> Bool { days.count <= 367 }
 
     /// Which animal a collection is of, and its first and last day. Nil for any other post.
     static func collection(
@@ -157,18 +162,28 @@ extension FeedRanker {
                 desk.signals[one]?.featureVector ?? [], desk.signals[other]?.featureVector ?? []
             ) ?? 2
         }
+        let loved = Set(context.feedState.readerChoices.loved.flatMap(\.post.orderedAssetIDs))
         func hasToStay(_ id: String) -> Bool {
-            !context.heartsAreNotes && assetsByID[id]?.isFavorite == true
+            loved.contains(id) || !context.heartsAreNotes && assetsByID[id]?.isFavorite == true
                 || context.feedIsFinished && context.newAssetIDs.contains(id)
         }
-        let told = standing.compactMap { collection($0, day: day) }
+        let told = standing.compactMap { post in
+            collection(post, day: day).map { (animal: $0.animal, days: $0.days, isSeason: isSeason(post)) }
+        }.filter { isOneTime($0.days) }
+        /// A season is one part of a year. It hides what shows the same weeks, and not the rest.
+        func isTold(_ ids: [String], of animal: String, on days: ClosedRange<Int>) -> Bool {
+            told.contains { its in
+                its.animal == animal && its.days.overlaps(days)
+                    && (!its.isSeason || ids.compactMap(day).count(where: its.days.contains) * 2 > ids.count)
+            }
+        }
         var gone: [Int] = [], open: [(animal: String, days: ClosedRange<Int>, post: Int)] = []
         // A season was asked before it became one.
         for index in selected where !isSeason(prepared[index].spec) {
             let spec = prepared[index].spec
-            guard let (animal, days) = collection(spec, day: day),
+            guard let (animal, days) = collection(spec, day: day), isOneTime(days),
                   isToldOften(animal, in: feed, day: day) else { continue }
-            if !told.contains(where: { $0.animal == animal && $0.days.overlaps(days) }) {
+            if !isTold(spec.orderedAssetIDs, of: animal, on: days) {
                 open.append((animal, days, index))
             } else if !spec.orderedAssetIDs.contains(where: hasToStay) {
                 gone.append(index)
@@ -197,7 +212,10 @@ extension FeedRanker {
             keep(upTo: picturesOfASeason.upperBound) { id in
                 kept.allSatisfy { look($0, id) >= newInSeason && day($0) != day(id) }
             }
-            keep(upTo: min(own.count, picturesOfASeason.upperBound), where: own.contains)
+            // They stood side by side before, but not beside a better one of the same.
+            keep(upTo: min(own.count, picturesOfASeason.upperBound)) { id in
+                own.contains(id) && kept.allSatisfy { own.contains($0) || look($0, id) >= newInSeason }
+            }
             // Too much that has to stay for one post, or too little for any: both are told.
             guard picturesOfASeason.contains(kept.count) else { continue }
             for guest in posts.dropFirst() {
