@@ -2546,7 +2546,9 @@ public enum PostCandidateGenerator {
             if archetype == .seasonRecap || archetype == .tripRecap,
                !context.events.isEmpty {
                 var eventByAssetID: [String: String] = [:]
-                for event in context.events {
+                // Only the events these are of: a library has thousands.
+                for at in context.eventIndex.holders.positions(holding: selected.map(\.stableID)) {
+                    let event = context.events[at]
                     for assetID in event.assetIDs {
                         eventByAssetID[assetID] = event.id
                     }
