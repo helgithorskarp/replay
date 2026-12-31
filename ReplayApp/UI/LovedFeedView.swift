@@ -30,12 +30,15 @@ struct LovedFeedView: View {
     var body: some View {
         ZStack {
             if posts.isEmpty {
-                MessageScreen(
+                MessageScreen(model.lovedPostsAreOutOfReach ? .init(
+                    title: "Your loved posts are waiting",
+                    detail: "They come back when Manstu may see their photos again."
+                ) : .init(
                     title: "No loved posts",
                     detail: "Double tap a post to keep it here.",
                     // A double tap is how VoiceOver presses anything at all.
                     spokenDetail: "Love a post to keep it here."
-                )
+                ))
                 .onAppear { model.playback.transitionMusic(to: nil) }
                 WallHeader(close: close).pinnedAsHeader()
             } else if isWall {
@@ -59,6 +62,18 @@ struct LovedFeedView: View {
         // VoiceOver is left with the last: a close button and nothing to close.
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
+    }
+}
+
+extension AppModel {
+    /// There are hearts, and the photographs under them are not among those that were
+    /// picked. With full access one that is not there was deleted, and nothing waits for it.
+    var lovedPostsAreOutOfReach: Bool {
+        photoAuthorization == .limited && persisted.feedState.readerChoices.loved.contains {
+            $0.post.orderedAssetIDs.contains {
+                assetsByStableID[$0] == nil && !persisted.feedState.hiddenAssetIDs.contains($0)
+            }
+        }
     }
 }
 

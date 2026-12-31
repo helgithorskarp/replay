@@ -1,5 +1,6 @@
 import Foundation
 import ReplayCore
+import UIKit
 
 /// What the earth knows of the feed, and the picture of it that can be sent.
 extension AppModel {
@@ -26,8 +27,20 @@ extension AppModel {
             let file = try await Task.detached(priority: .userInitiated) {
                 try ExportService.write(picture, at: folder.appending(path: ReplayMark.software))
             }.value
-            return ([file], await ShareSheet.head(EarthPicture.title, for: file))
+            return ([file], ShareSheet.head(EarthPicture.title, picture: EarthPicture.small(picture)))
         }
+    }
+}
+
+extension EarthPicture {
+    /// For the head of the share sheet, which makes a square of whatever it gets and would
+    /// cut through the words under the earth. They stand beside it there.
+    static func small(_ picture: CGImage) -> UIImage? {
+        let side = picture.width
+        // The middle of the earth is 256 points down.
+        return picture.cropping(to: CGRect(
+            x: 0, y: Int(256 * scale) - side / 2, width: side, height: side
+        )).map(UIImage.init(cgImage:))
     }
 }
 

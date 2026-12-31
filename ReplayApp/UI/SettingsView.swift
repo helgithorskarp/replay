@@ -26,6 +26,8 @@ struct SettingsView: View {
                 StartOverSection { dismiss() }
             }
             .listSectionSpacing(20)
+            // The line under the title would run through it.
+            .scrollEdgeEffectStyle(.hard, for: .top)
             .contentMargins(.top, 0, for: .scrollContent)
             .navigationTitle("Settings")
             // The other one stops growing, and its line would be larger than it.

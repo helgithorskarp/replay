@@ -35,7 +35,7 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Manstu adds a photo or video to your library only when you choose to save one.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Manstu looks through your photos and videos on this iPhone to build your feed. Nothing is uploaded.</string>
+	<string>Manstu looks through your photos and videos on this device to build your feed. Nothing is uploaded.</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

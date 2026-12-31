@@ -365,6 +365,18 @@ struct PlaceOnEarthTests {
         #expect(model.carouselPage(for: one.id) == 1)
     }
 
+    /// The ring with its way out goes with the photograph.
+    @Test("What was being sent is not sent from the earth")
+    func endsAShare() async throws {
+        let one = post(["a"])
+        let model = model([record("a", Self.lisbon)], [one])
+        let look = FeedLook()
+        model.sharing = ActiveShare(postID: one.id, page: 0)
+        look.showOnTheEarth(one, of: .feed, in: model)
+        #expect(model.sharing == nil)
+        look.visit?.end()
+    }
+
     @Test("An earth that was turned flies back before anything opens")
     func fliesBack() async throws {
         let one = post(["a"])

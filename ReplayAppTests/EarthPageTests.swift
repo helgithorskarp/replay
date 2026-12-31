@@ -99,6 +99,33 @@ struct EarthPageTests {
         #expect(ReplayMark.isPresent(in: known))
     }
 
+    @Test("In the head of the share sheet the earth stands alone, and no word is cut through")
+    func smallPicture() async throws {
+        let words = EarthPicture.Words(posts: "1 post", places: 3, photographs: "3 photos")
+        let whole = try #require(await EarthPicture.draw(LibrarySurvey(), words: words))
+        let small = try #require(EarthPicture.small(whole)?.cgImage)
+        #expect(small.width == small.height, "the sheet cuts nothing off a square")
+        // The words are the only thing white, and no light stands on this earth.
+        #expect(try white(in: small) == 0)
+        #expect(try white(in: whole) > 0)
+    }
+
+    private func white(in image: CGImage) throws -> Int {
+        let width = image.width, height = image.height
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let canvas = CGContext(
+            data: &bytes, width: width, height: height, bitsPerComponent: 8,
+            bytesPerRow: width * 4, space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        )
+        let context = try #require(canvas)
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return stride(from: 0, to: bytes.count, by: 4).count {
+            min(bytes[$0], bytes[$0 + 1], bytes[$0 + 2]) > 240
+        }
+    }
+
     @Test("A place or two is no number worth saying")
     func words() {
         let few = EarthPicture.Words(posts: "9 posts", places: 2, photographs: "80 photos")

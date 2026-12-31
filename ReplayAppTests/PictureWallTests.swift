@@ -41,6 +41,27 @@ final class PictureWallTests: XCTestCase {
 
     // MARK: Hearts
 
+    /// The hearts are kept, and the page must not say that there never were any.
+    func testHeartsWaitForPhotographsThatMayNotBeSeen() {
+        let posts = ["a", "b"].map { post($0, ["1-\($0)"]) }
+        let model = model(posts)
+        model.photoAuthorization = .limited
+        XCTAssertFalse(model.lovedPostsAreOutOfReach, "there are none")
+        for post in posts { model.toggleLike(post) }
+        XCTAssertFalse(model.lovedPostsAreOutOfReach, "they are all there")
+        var state = model.persisted
+        state.assets = [AssetRecord(stableID: "other", creationDate: .now)]
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.lovedPosts, [])
+        XCTAssertTrue(model.lovedPostsAreOutOfReach)
+        // Deleted, or never to be shown again: nothing is waiting.
+        model.photoAuthorization = .authorized
+        XCTAssertFalse(model.lovedPostsAreOutOfReach)
+        model.photoAuthorization = .limited
+        model.persisted.feedState.hiddenAssetIDs = ["1-a", "1-b"]
+        XCTAssertFalse(model.lovedPostsAreOutOfReach)
+    }
+
     /// The reader is looking at the post, so it stays until they are back.
     func testAPostWithoutItsHeartLeavesTheWallOnlyWhenTheReaderIsBack() {
         let posts = ["a", "b", "c", "d"].map { post($0, ["1-\($0)"]) }

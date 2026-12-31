@@ -29,6 +29,15 @@ final class TrustTests: XCTestCase {
         XCTAssertTrue(words.contains("notes about your photos are left out"))
     }
 
+    /// The app runs on an iPad too, and the question is asked there in the same words.
+    func testTheQuestionForThePhotosNamesNoPhone() throws {
+        let question = try XCTUnwrap(
+            Bundle.main.object(forInfoDictionaryKey: "NSPhotoLibraryUsageDescription") as? String
+        )
+        XCTAssertTrue(question.contains("on this device"), question)
+        XCTAssertFalse(question.contains("iPhone"), question)
+    }
+
     func testTheRecordOfItsOwnWorkStaysOutOfTheBackup() async throws {
         await FirstOpenTrace.shared.erase()
         await FirstOpenTrace.shared.mark("test")

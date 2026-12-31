@@ -96,11 +96,13 @@ enum ShareSheet {
 extension ShareSheet {
     /// The picture and the words for the top of the sheet.
     static func head(_ title: String, for file: URL) async -> LPLinkMetadata {
+        head(title, picture: await picture(of: file))
+    }
+
+    static func head(_ title: String, picture: UIImage?) -> LPLinkMetadata {
         let head = LPLinkMetadata()
         head.title = title
-        if let picture = await picture(of: file) {
-            head.imageProvider = NSItemProvider(object: picture)
-        }
+        if let picture { head.imageProvider = NSItemProvider(object: picture) }
         return head
     }
 

@@ -42,6 +42,8 @@ final class FeedLook {
             return visit.stage == .opening ? visit.close() : visit.open()
         }
         visit?.end()
+        // Its button is not there on the earth, and nobody expects its sheet.
+        model.cancelShare()
         pace = ReplayStyle.appearing
         FeedLesson.learnt(FeedLesson.hasSeenAPlaceKey)
         // The words the finger was on go over into the ones about the earth.
