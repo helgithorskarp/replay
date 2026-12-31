@@ -49,7 +49,7 @@ import Testing
     private func feed(
         of party: Party, on day: String = "2024-03-09", behind standing: Bool = false,
         openedAfter opened: Int = 0, reading isRead: Bool = false, hiding hidden: [PostSpec] = [],
-        whileItIsRead isFirstTime: Bool = false
+        whileItIsRead isFirstTime: Bool = false, comingMeanwhile: Bool = false
     ) throws -> [PostSpec] {
         let (assets, signals) = try library(party, on: day)
         func isNew(_ id: String) -> Bool { id.hasPrefix("party-") && Int(id.dropFirst(6))! >= opened }
@@ -85,7 +85,13 @@ import Testing
         var before = standing || opened > 0
             ? made(of: assets.filter { !isNew($0.stableID) }, around: nil) : nil
         if isRead, !isFirstTime { before = before.map { TellingHistory.markSeen(throughDepth: $0.queue.count, in: $0) } }
-        return made(of: assets, around: before).queue
+        let made = made(of: assets, around: before).queue
+        guard comingMeanwhile, let known = before?.queue else { return made }
+        // They came to it after all, before this feed was there.
+        var reveal = StreamingRevealState()
+        (reveal.isOpen, reveal.revealedPostIDs) = (true, known.map(\.id))
+        reveal.seenDepth = known.count
+        return StreamingRevealPolicy.withoutCompany(forReached: known, in: made, state: reveal)
     }
 
     private func own(_ post: PostSpec) -> [Int] {
@@ -145,6 +151,20 @@ import Testing
         #expect(try posts([130, 145, 160], reading: true, alike: [7]) == [Array(0..<6)])
         #expect(try posts([130, 145], reading: true, alike: [7]) == [Array(0..<6)])
         #expect(try posts([130], reading: true) == [Array(0..<6)])
+    }
+
+    /// Somebody comes to that post while the feed is being made in which it tells the rest too.
+    /// They see it as it was, and the rest does as if they had been there before.
+    @Test func whoComesToADayWhileItIsMadeWholeMeetsItOnce() throws {
+        func posts(_ later: [Double], alike: Set<Int> = []) throws -> [[Int]] {
+            try feed(
+                of: Party(name: "six, and more", minutes: [10, 20, 40, 60, 80, 100] + later, alike: alike),
+                openedAfter: 6, whileItIsRead: true, comingMeanwhile: true
+            ).map(own).filter { !$0.isEmpty }
+        }
+        #expect(try posts([130, 145]) == [Array(0..<6), [6, 7]])
+        #expect(try posts([130, 145], alike: [7]) == [Array(0..<6)])
+        #expect(try posts([130]) == [Array(0..<6)])
     }
 
     /// Whenever it is opened: nothing is told twice.

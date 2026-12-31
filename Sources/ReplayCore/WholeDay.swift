@@ -463,6 +463,10 @@ extension FeedRanker {
 /// are, whatever is found out about their days. The rest of such a day used to come as a
 /// second post, twenty posts later, that looked much like the first. It comes now only where
 /// it shows something else. Anything less waits until the feed is made anew.
+///
+/// The same goes for what a promised post takes in. Somebody may come to that post before the
+/// feed it was made for is up, and then they see it without its company
+/// (`StreamingRevealPolicy.withoutCompany`), which is no post of its own either.
 extension FeedRanker {
     /// So many pictures nobody has seen the like of make a post of a day that was told. Two do
     /// where there are no others.
@@ -470,8 +474,8 @@ extension FeedRanker {
 
     /// Returns the posts that wait.
     static func holdBackWhatWasTold(
-        selected: inout [Int], prepared: [PreparedPost], assetsByID: [String: AssetRecord],
-        context: RankingContext
+        selected: inout [Int], prepared: [PreparedPost], fuller: inout FullerFeed,
+        assetsByID: [String: AssetRecord], context: RankingContext
     ) -> [Int] {
         let state = context.feedState, queue = state.queue
         guard state.streamingReveal?.isOpen == true, !queue.isEmpty, !context.isFirstChapter,
@@ -482,8 +486,8 @@ extension FeedRanker {
             if let day = book.day(id) { toldOf[day, default: []].append(id) }
         }
         let choices = context.feedState.readerChoices
-        let waiting = selected.filter { index in
-            let spec = prepared[index].spec, ids = spec.orderedAssetIDs
+        func waits(_ spec: PostSpec) -> Bool {
+            let ids = spec.orderedAssetIDs
             guard spec.archetype != .thenAndNow, !choices.isLoved(spec),
                   !ids.contains(where: { assetsByID[$0]?.isFavorite == true }) else { return false }
             let days = ids.compactMap(book.day)
@@ -492,6 +496,14 @@ extension FeedRanker {
             return ids.count { id in !seen.contains { book.look(id, $0) < oneSubject } }
                 < min(anotherScene, max(2, ids.count))
         }
+        for var post in fuller.rejoined {
+            guard let before = queue.first(where: { $0.id == post.id }), let parts = post.madeOf
+            else { continue }
+            let seen = Set(before.orderedAssetIDs)
+            post.madeOf = parts.filter { !seen.isDisjoint(with: $0.orderedAssetIDs) || !waits($0) }
+            if post.madeOf != parts { fuller.rejoin(post) }
+        }
+        let waiting = selected.filter { waits(prepared[$0].spec) }
         selected.removeAll(where: Set(waiting).contains)
         return waiting
     }

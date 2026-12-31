@@ -1992,7 +1992,8 @@ public enum FeedRanker {
             assetsByID: withHearts, pageLaw: pageLaw, context: context
         )
         let waiting = holdBackWhatWasTold(
-            selected: &selected, prepared: prepared, assetsByID: withHearts, context: context
+            selected: &selected, prepared: prepared, fuller: &fuller,
+            assetsByID: withHearts, context: context
         )
         waiting.forEach {
             rejectionReasons[prepared[$0].candidate.id, default: []].insert("waits-for-the-next-visit")
