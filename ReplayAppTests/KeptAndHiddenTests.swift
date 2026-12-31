@@ -628,33 +628,93 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertFalse(model.indexNeedsSaving, "nothing changed")
     }
 
+    /// A feed that is still being made. Somebody has turned to these posts of it. The pass
+    /// has begun, and stands still.
+    private func making(_ posts: [PostSpec], shown: [String]) async -> AppModel {
+        let model = model(posts) {
+            var reveal = StreamingRevealState()
+            reveal.isOpen = true
+            reveal.revealedPostIDs = shown
+            $0.checkpoint.lastCompletedAt = nil
+            $0.feedState.streamingReveal = reveal
+            $0.feedState.rulesEpoch = PipelineRules.epoch
+            for index in $0.assets.indices {
+                let id = $0.assets[index].stableID
+                $0.assets[index].pixelWidth = 3_000
+                $0.assets[index].pixelHeight = 4_000
+                $0.assets[index].hasCameraMetadata = true
+                $0.assets[index].creationDate += Double(index) * 9 * 86_400
+                $0.signals[id]?.framing = PhotoFraming()
+                $0.checkpoint.scoredAssetIDs.insert(id)
+            }
+        }
+        model.photoAuthorization = .authorized
+        model.phase = .ready
+        let hold = Task { _ = try? await Task.sleep(for: .seconds(600)) }
+        model.embeddingLoad = hold
+        let pass = Task { await model.indexLibrary(reason: .initial) }
+        while !model.isIndexing { await Task.yield() }
+        // It waits for the prints. The arrangements of the test do not.
+        model.embeddingLoad = nil
+        addTeardownBlock { @MainActor in
+            model.passGeneration += 1
+            pass.cancel()
+            hold.cancel()
+            await pass.value
+        }
+        for id in shown { model.didShowPost(id: id) }
+        return model
+    }
+
     /// An arrangement that began while the story was hidden does not know that it is back.
     func testAStoryShownAgainDuringTheFirstPassStays() async throws {
-        let posts = ["a", "b", "c"].map { post($0, [$0]) }
+        let posts = ["a", "b", "c", "d"].map { post($0, [$0 + "1", $0 + "2"]) }
         for hidden in [[0], [1], [2], [0, 1, 2]] {
-            let model = model(posts) {
-                var reveal = StreamingRevealState()
-                reveal.isOpen = true
-                reveal.revealedPostIDs = ["a", "b"]
-                $0.checkpoint.lastCompletedAt = nil
-                $0.feedState.streamingReveal = reveal
-            }
-            model.photoAuthorization = .authorized
-            model.phase = .ready
-            model.didShowPost(id: "a")
+            let model = await making(posts, shown: ["a", "b"])
             for index in hidden { model.hide(post: posts[index]) }
             model.justHidden = nil
             // It would look at the photographs of this phone.
             model.refillTask?.cancel()
-            var made = await model.runPipeline()
-            made.state.queue = posts.filter { post in !hidden.contains { posts[$0].id == post.id } }
-            for item in model.hiddenItems { model.showAgain(item) }
-            model.apply(made)
-            XCTAssertTrue(model.hiddenItems.isEmpty)
-            XCTAssertEqual(
-                model.persisted.feedState.queue.map(\.id).sorted(), ["a", "b", "c"], "\(hidden)"
+            let made = await model.rebuiltFeed(
+                readingThrough: 8, passGen: model.passGeneration,
+                placing: { arranged in
+                    XCTAssertFalse(arranged.contains { post in hidden.contains { posts[$0].id == post.id } })
+                    for item in model.hiddenItems { model.showAgain(item) }
+                    return arranged
+                }
             )
+            model.apply(try XCTUnwrap(made))
+            XCTAssertTrue(model.hiddenItems.isEmpty)
+            let queue = Set(model.persisted.feedState.queue.map(\.id))
+            XCTAssertTrue(queue.isSuperset(of: hidden.map { posts[$0].id }), "\(hidden): \(queue)")
             model.refillTask?.cancel()
+        }
+    }
+
+    /// Somebody has turned to it, and reading it says that it is a passport, or a picture
+    /// out of a web page. The arrangement leaves it out, and out it stays.
+    func testWhatAnArrangementTookOutDoesNotComeBack() async throws {
+        for isPassport in [true, false] {
+            let model = await making(["a", "b", "c", "d", "e"].map { post($0, [$0]) }, shown: ["a", "b", "c"])
+            if isPassport {
+                model.persisted.signals["b"]?.recognizedText = [RecognizedTextLine(
+                    text: "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<", confidence: 0.9
+                )]
+                model.clearedAssetIDs.remove("b")
+            } else {
+                let index = try XCTUnwrap(model.persisted.assets.firstIndex { $0.stableID == "b" })
+                model.persisted.assets[index].pixelWidth = 1_200
+                model.persisted.assets[index].pixelHeight = 800
+                model.persisted.assets[index].hasCameraMetadata = false
+                model.rebuildAssetIndex()
+            }
+            let made = await model.rebuiltFeed(readingThrough: 8, passGen: model.passGeneration)
+            model.apply(try XCTUnwrap(made))
+            let queue = model.persisted.feedState.queue.map(\.id)
+            XCTAssertFalse(queue.contains("b"), "\(isPassport): \(queue)")
+            XCTAssertEqual(Array(model.posts.map(\.id).prefix(2)), ["a", "c"], "\(isPassport)")
+            model.completePassForTesting()
+            XCTAssertTrue(model.feedIsWhole, "and the last page can come")
         }
     }
 
@@ -732,6 +792,32 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertEqual(Set(model.hiddenItems.flatMap(\.assetIDs)), ["b", "c"])
         XCTAssertEqual(model.persisted.preferences.hiddenPostIDs, ["b"])
         XCTAssertEqual(model.persisted.feedState.hiddenAssetIDs, ["c", "old"])
+    }
+
+    /// Two photographs that are never to be shown, and one of them out of reach. The list
+    /// offers the other.
+    func testAPhotographOutOfReachStaysHiddenWhenTheOneBesideItIsShown() throws {
+        for isAll in [false, true] {
+            let posts = [post("a", ["1", "2"]), post("b", ["3"])]
+            let model = model(posts)
+            model.neverShowMedia(in: posts[0])
+            let all = model.persisted.assets
+            model.persisted.assets.removeAll { $0.stableID == "2" }
+            model.rebuildAssetIndex()
+            XCTAssertEqual(model.hiddenItems.map(\.assetIDs), [["1"]])
+            if isAll { model.showAllHiddenAgain() } else { model.showAgain(try XCTUnwrap(model.hiddenItems.first)) }
+            XCTAssertTrue(model.hiddenItems.isEmpty)
+            XCTAssertEqual(model.persisted.feedState.hiddenAssetIDs, ["2"])
+            XCTAssertEqual(Set(model.persisted.feedState.queue.map(\.orderedAssetIDs)), [["1"], ["3"]])
+
+            // Within reach again it is in the list, and comes when it is asked for.
+            model.persisted.assets = all
+            model.rebuildAssetIndex()
+            XCTAssertEqual(model.hiddenItems.map(\.assetIDs), [["2"]])
+            model.showAgain(try XCTUnwrap(model.hiddenItems.first))
+            XCTAssertTrue(model.persisted.feedState.hiddenAssetIDs.isEmpty)
+            XCTAssertEqual(Set(model.persisted.feedState.queue.flatMap(\.orderedAssetIDs)), ["1", "2", "3"])
+        }
     }
 
     func testPhotosHiddenByAnEarlierVersionAreListed() throws {

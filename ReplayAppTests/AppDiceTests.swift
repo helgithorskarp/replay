@@ -498,12 +498,7 @@ final class DiceLife {
             if item.isStory {
                 hiddenStories.removeAll { "story:" + $0.id == item.id }
             } else {
-                // What the line in the list holds comes back, and nothing else does.
-                let own = neverShown.contains { "photos:" + $0.id == item.id }
-                neverShown = neverShown.compactMap { post in
-                    guard !own || "photos:" + post.id == item.id else { return post }
-                    return post.keepingOnly { !item.assetIDs.contains($0) }
-                }
+                mayBeShown(item)
             }
             broughtBack.formUnion(Set(phone.posts.map(\.id)).subtracting(orderBefore))
         case .unhideAll:
@@ -514,7 +509,7 @@ final class DiceLife {
             askedBack.formUnion(items.flatMap(\.assetIDs))
             model.showAllHiddenAgain()
             hiddenStories.removeAll { ids.contains("story:" + $0.id) }
-            neverShown.removeAll { ids.contains("photos:" + $0.id) }
+            items.filter { !$0.isStory }.forEach(mayBeShown)
             broughtBack.formUnion(Set(phone.posts.map(\.id)).subtracting(orderBefore))
         case .photo: arrive(1, pick: pick, today: true)
         case .photos: arrive(2 + pick % 12, pick: pick, today: pick % 2 == 0)
@@ -587,6 +582,17 @@ final class DiceLife {
         case .rest: await rest()
         }
         phone.look()
+    }
+
+    /// What the line in the list holds comes back, and nothing else does: of a post that was
+    /// partly out of reach the rest has a line of its own.
+    private func mayBeShown(_ item: HiddenItem) {
+        let line = item.id.replacing("#rest", with: "")
+        let own = neverShown.contains { "photos:" + $0.id == line }
+        neverShown = neverShown.compactMap { post in
+            guard !own || "photos:" + post.id == line else { return post }
+            return post.keepingOnly { !item.assetIDs.contains($0) }
+        }
     }
 
     private func forgetTheReader() {

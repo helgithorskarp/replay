@@ -223,6 +223,13 @@ extension AppModel {
             persisted.feedState.readerChoices.hidden.removeAll {
                 !$0.isStory && $0.id == choice?.id
             }
+            // What is out of reach is not in the list. Nobody asked for it, so it stays
+            // hidden, under a name of its own: this one is in the feed again.
+            if var rest = choice, let left = rest.post.keepingOnly({ isMissing($0, in: item) }) {
+                rest.post = left
+                rest.post.id += "#rest"
+                persisted.feedState.readerChoices.hidden.append(rest)
+            }
             // A photograph can have been hidden with two different stories.
             let stillHidden = Set(
                 persisted.feedState.readerChoices.hidden
@@ -233,6 +240,15 @@ extension AppModel {
             )
         }
         return choice?.post
+    }
+
+    /// Not one of these, nor the name one of them had on an earlier iPhone.
+    private func isMissing(_ id: String, in item: HiddenItem) -> Bool {
+        let here = item.assetIDs.compactMap { assetsByStableID[$0] }
+        var one = FeedState(hiddenAssetIDs: [id])
+        one.readerChoices.marks = persisted.feedState.readerChoices.marks
+        one.recognise(in: here, by: assetsByStableID, before: assetsByStableID)
+        return !item.assetIDs.contains(id) && one.hiddenAssetIDs.contains(id)
     }
 
     /// All that the list offers. What is out of reach is not in it, and nobody was asked

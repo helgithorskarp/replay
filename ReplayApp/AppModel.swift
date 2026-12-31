@@ -2809,16 +2809,6 @@ final class AppModel {
             return hiddenStories[post.orderedAssetIDs.min()]?
                 .contains { $0.tellsTheSameStory(as: post) } == true
         }
-        // An arrangement that began before a hidden post was shown again does not have it.
-        if feedIsProvisional, let reveal = persisted.feedState.streamingReveal {
-            var told = Set(persisted.feedState.queue.flatMap(\.orderedAssetIDs))
-            for (place, id) in reveal.revealedPostIDs.enumerated() {
-                guard let post = revealedSpecsByID[id], told.isDisjoint(with: post.orderedAssetIDs)
-                else { continue }
-                persisted.feedState.queue.insert(post, at: min(place, persisted.feedState.queue.count))
-                told.formUnion(post.orderedAssetIDs)
-            }
-        }
         persisted.feedState.queue = StreamingRevealPolicy.withoutWhatWasHidden(
             in: persisted.feedState.queue, postIDs: hiddenPosts, assetIDs: hiddenAssets,
             choices: persisted.feedState.readerChoices

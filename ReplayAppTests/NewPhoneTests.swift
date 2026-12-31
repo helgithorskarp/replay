@@ -97,6 +97,21 @@ final class NewPhoneTests: XCTestCase {
         XCTAssertEqual(new.hiddenItems.map(\.isStory), [true])
     }
 
+    /// One of two photographs that are never to be shown is there and is shown again. Nobody
+    /// was asked about the other, and it is hidden when it arrives.
+    func testTheOneThatArrivesLaterIsStillHidden() async throws {
+        _ = try await oldPhone()
+        let new = try await movedOver()
+        let whole = library(on: "new")
+        await new.reconcile(with: whole.filter { $0.stableID != "new-8" })
+        XCTAssertEqual(new.hiddenItems.map(\.assetIDs), [["new-7"], ["new-5", "new-6"]])
+        new.showAgain(new.hiddenItems[0])
+        await new.reconcile(with: whole)
+        XCTAssertFalse(new.persisted.feedState.hiddenAssetIDs.contains("new-7"))
+        XCTAssertTrue(new.persisted.feedState.hiddenAssetIDs.contains("new-8"))
+        XCTAssertEqual(new.hiddenItems.filter { !$0.isStory }.map(\.assetIDs), [["new-8"]])
+    }
+
     /// The photographs come down over hours. Whenever some are there to be arranged, the
     /// hidden ones among them are known.
     func testTheyComeAlongWhenTheLibraryArrivesInThreeParts() async throws {
