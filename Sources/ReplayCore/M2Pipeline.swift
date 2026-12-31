@@ -257,9 +257,11 @@ public struct ReplayPipelineOutput: Sendable {
     public var cohesiveClusters: [ClusterCandidate]
     public var candidates: [PostCandidate]
     public var decisions: [AssetDecision]
-    public var promisePlan: VisionPromisePlan
+    /// What to look at next. Worked out when somebody asks: nobody does who only wants the feed.
+    public var promisePlan: VisionPromisePlan { planned() }
+    private let planned: @Sendable () -> VisionPromisePlan
     /// The subset the App still needs to score, in Core-selected order.
-    public var pendingVisionAssetIDs: [String]
+    public var pendingVisionAssetIDs: [String] { promisePlan.orderedAssetIDs }
     /// Clusters with enough actual signals to generate at least one candidate.
     public var readyClusterIDs: [String]
     /// Diagnosis only: the cohesive clusters that survived
@@ -282,8 +284,7 @@ public struct ReplayPipelineOutput: Sendable {
         cohesiveClusters: [ClusterCandidate],
         candidates: [PostCandidate],
         decisions: [AssetDecision],
-        promisePlan: VisionPromisePlan,
-        pendingVisionAssetIDs: [String],
+        promisePlan: @escaping @Sendable () -> VisionPromisePlan,
         readyClusterIDs: [String],
         generationClusterIDs: [String] = [],
         preparedPosts: [PreparedPost],
@@ -299,8 +300,7 @@ public struct ReplayPipelineOutput: Sendable {
         self.cohesiveClusters = cohesiveClusters
         self.candidates = candidates
         self.decisions = decisions
-        self.promisePlan = promisePlan
-        self.pendingVisionAssetIDs = pendingVisionAssetIDs
+        planned = promisePlan
         self.readyClusterIDs = readyClusterIDs
         self.generationClusterIDs = generationClusterIDs
         self.preparedPosts = preparedPosts
@@ -866,23 +866,8 @@ public enum ReplayPipeline {
         ))
         finishStage("lensDiscovery", since: lensStart)
 
-        let promiseStart = ProcessInfo.processInfo.systemUptime
-        // Always retain the complete policy order for replays/checkpoints. The
-        // pending view below subtracts already-scored signals for the App.
-        var promisePlan = VisionPromisePrioritizer.plan(
-            clusters: lensClusters,
-            assets: prefilter.includedAssets,
-            referenceDate: input.referenceDate,
-            alreadyScoredAssetIDs: Set(input.signals.keys),
-            assetBudget: input.visionAssetBudget,
-            configuration: input.configuration,
-            frontloadAssetIDs: input.calibrationFrontloadAssetIDs
-        )
-        promisePlan.orderedAssetIDs += (sent?.decisions ?? [])
+        let pendingGuestIDs = (sent?.decisions ?? [])
             .filter { $0.disposition == .pendingVision }.map(\.assetID)
-        let pendingVisionAssetIDs = promisePlan.orderedAssetIDs
-        finishStage("promisePrioritization", since: promiseStart)
-
         let visionAvailableIDs = Set(dedupe.availableAssetIDs)
             .subtracting(alreadyShownShotIDs)
         // On an incremental pass, a former recipe may become utility/sub-floor
@@ -1562,8 +1547,24 @@ public enum ReplayPipeline {
             cohesiveClusters: cohesiveClusters,
             candidates: candidates,
             decisions: decisions,
-            promisePlan: promisePlan,
-            pendingVisionAssetIDs: pendingVisionAssetIDs,
+            promisePlan: { [
+                // Not the whole input: whoever keeps the answer would keep all its prints.
+                assets = prefilter.includedAssets, today = input.referenceDate,
+                budget = input.visionAssetBudget, configuration = input.configuration,
+                first = input.calibrationFrontloadAssetIDs
+            ] in
+                var plan = VisionPromisePrioritizer.plan(
+                    clusters: lensClusters,
+                    assets: assets,
+                    referenceDate: today,
+                    alreadyScoredAssetIDs: actuallyScored,
+                    assetBudget: budget,
+                    configuration: configuration,
+                    frontloadAssetIDs: first
+                )
+                plan.orderedAssetIDs += pendingGuestIDs
+                return plan
+            },
             readyClusterIDs: readyClusterIDs,
             generationClusterIDs: generationClusters.map(\.id),
             preparedPosts: prepared,

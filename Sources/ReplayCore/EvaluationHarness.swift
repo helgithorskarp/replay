@@ -762,6 +762,7 @@ private extension EvaluationHarness {
             splitImpurePostCount = 0
         }
 
+        let plan = output.promisePlan
         let counts = EvaluationCounts(
             inputAssets: input.assets.count,
             unavailableAssets: input.unavailableAssetIDs.count,
@@ -770,8 +771,8 @@ private extension EvaluationHarness {
             sessions: output.sessions.count,
             lensClusters: output.lensClusters.count,
             cohesiveClusters: output.cohesiveClusters.count,
-            promiseRequests: output.promisePlan.requests.count,
-            requestedVisionAssets: output.promisePlan.orderedAssetIDs.count,
+            promiseRequests: plan.requests.count,
+            requestedVisionAssets: plan.orderedAssetIDs.count,
             postCandidates: output.candidates.count,
             preparedPosts: output.preparedPosts.count,
             feedPosts: posts.count,
