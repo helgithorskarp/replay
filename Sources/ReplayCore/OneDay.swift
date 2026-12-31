@@ -188,10 +188,11 @@ extension FeedRanker {
         return gone
     }
 
-    /// The two as one post, or nil for an emptier page or a fourth of one sitting.
+    /// The two as one post, or nil for an emptier page or a fourth of one sitting. `inOneTown`
+    /// also where the town of one is not the town of both.
     private static func together(
-        _ first: PreparedPost, _ second: PreparedPost, assetsByID: [String: AssetRecord],
-        pageLaw: PageLaw, context: RankingContext
+        _ first: PreparedPost, _ second: PreparedPost, inOneTown: Bool = false,
+        assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
     ) -> PreparedPost? {
         func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
         var post = first
@@ -225,7 +226,9 @@ extension FeedRanker {
         var named = post
         refreshCaptionAfterTrim(&named, assetsByID: assetsByID, context: context)
         guard [own, guest].compactMap(\.captionInputs?.venueName)
-            .allSatisfy({ $0 == named.spec.captionInputs?.venueName }) else { return nil }
+            .allSatisfy({ $0 == named.spec.captionInputs?.venueName }),
+              !inOneTown || [own, guest].compactMap(\.captionInputs?.placeName)
+                  .allSatisfy({ $0 == named.spec.captionInputs?.placeName }) else { return nil }
         let emptiest = [post.spec, own, guest].map {
             pageLaw.pages(of: $0).map(\.composition.fill).min() ?? 0
         }
@@ -331,8 +334,8 @@ extension FeedRanker {
     /// The library is cut by the calendar. So what was photographed after midnight may stand
     /// with the next afternoon, or by itself under the next date, while another post tells the
     /// evening it belongs to. It goes there when the whole is told with the evening's date
-    /// (`OneNight`), and what is left of the day behind it is still a post, or there is nothing
-    /// left. No post moves. Returns the posts that went.
+    /// (`OneNight`) and with the town of both, and what is left of the day behind it is still a
+    /// post, or there is nothing left. No post moves. Returns the posts that went.
     private static func tellANightWithItsEvening(
         selected: inout [Int], prepared: inout [PreparedPost],
         descriptors: inout [StoryDescriptor],
@@ -372,6 +375,9 @@ extension FeedRanker {
             faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
         )
         let desk = EditorDesk(context: context, assetsByID: assetsByID)
+        let state = context.feedState, choices = state.readerChoices
+        let known = state.queue + choices.loved.map(\.post) + choices.hidden.map(\.post)
+        let taken = Set((known + known.flatMap { $0.madeOf ?? [] }).map(\.id))
         var gone: [Int] = []
         for guest in selected where tellsADay(guest) {
             let night = smallHours(prepared[guest].spec)
@@ -380,6 +386,10 @@ extension FeedRanker {
             var late = prepared[guest], day = prepared[guest]
             if !rest.isEmpty {
                 show(night, in: &late, assetsByID: assetsByID, context: context)
+                // It may come back alone, and the day it leaves goes on under the old name.
+                late.spec.madeOf = nil
+                late.spec.id += "#night"
+                while taken.contains(late.spec.id) { late.spec.id += "+" }
                 if night.contains(day.spec.orderedAssetIDs[0]),
                    let opener = openingFrame(of: rest, desk: desk) {
                     rest = [opener] + rest.filter { $0 != opener }
@@ -407,7 +417,8 @@ extension FeedRanker {
             var changed: [(index: Int, post: PreparedPost)] = []
             for (host, _) in hosts where changed.isEmpty {
                 changed += together(
-                    prepared[host], late, assetsByID: assetsByID, pageLaw: pageLaw, context: context
+                    prepared[host], late, inOneTown: true, assetsByID: assetsByID, pageLaw: pageLaw,
+                    context: context
                 ).map { [(host, $0)] } ?? []
             }
             guard !changed.isEmpty else { continue }

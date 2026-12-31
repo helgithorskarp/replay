@@ -85,6 +85,8 @@ struct OneDayTests {
                 resolver: try GazetteerFixture.resolver([
                     GazetteerFixture.cannes,
                     GazetteerFixture.town("Harbour City", 10.6937, 10.5023, population: 2_592_413),
+                    GazetteerFixture.town("Near Town", 10.95, 10.5023, population: 100_000),
+                    GazetteerFixture.town("Far Town", 12.5, 10.5023, population: 100_000),
                     GazetteerFixture.venue("Harbour Park", .stadium, 10.76, 10.52),
                 ]),
                 assets: assets, signals: signals, placeIdentity: places, deviceTimeZone: .gmt
@@ -369,6 +371,35 @@ struct OneDayTests {
         // What somebody loved stays as it is.
         let loved = ReaderChoices(loved: [LovedPost(post: Self.prepared(next).spec, lovedAt: Self.midnight)])
         #expect(try shown([next], loved) == [evening, next].map { $0.pictures.map(\.id) })
+    }
+
+    /// Somebody drove on after dinner. What they photographed at the inn is of the town where
+    /// the inn is, however late it was, and the evening keeps the name of its own.
+    @Test func aNightInAnotherTownStaysThere() throws {
+        func told(_ latitude: Double?, _ town: String) throws -> [PostSpec] {
+            func post(_ name: String, _ hours: [Double], _ axis: Int, _ latitude: Double?, _ town: String) -> Post {
+                Post(name: name, pictures: hours.enumerated().map { at, hour in
+                    Picture(
+                        id: "\(name)\(at)", hour: hour, axis: axis + at,
+                        spot: latitude.map { Coordinate(latitude: $0, longitude: 10.5023) }
+                    )
+                }, place: town)
+            }
+            return try feed([
+                post("evening", [20, 22, 23], 0, 10.6937, "Harbour City"),
+                post("next", [25.5, 38, 39], 10, latitude, town),
+            ], namer: true, minutes: true)
+        }
+        let evening = ["evening0", "evening1", "evening2"], next = ["next0", "next1", "next2"]
+        for (latitude, town) in [(10.95, "Near Town"), (12.5, "Far Town")] {
+            let posts = try told(latitude, town)
+            #expect(posts.map(\.orderedAssetIDs) == [evening, next])
+            #expect(posts.map(\.captionInputs?.placeName) == ["Harbour City", town])
+        }
+        // A few streets on it is the same town.
+        let posts = try told(10.70, "Harbour City")
+        #expect(posts.map(\.orderedAssetIDs) == [evening + ["next0"], ["next1", "next2"]])
+        #expect(posts.map(\.captionInputs?.placeName) == ["Harbour City", "Harbour City"])
     }
 
     @Test func aMinuteIsOnePostInAWholeFeed() throws {
@@ -984,6 +1015,76 @@ struct OneDayTests {
                 #expect(post.captionInputs?.assetCount == post.orderedAssetIDs.count)
             }
         }
+    }
+
+    /// Evenings that go on past midnight, each with an afternoon behind it. The first feed tells
+    /// the night with the afternoon, and the next one with its evening.
+    private func nightsWhileReading() -> (first: [PostSpec], second: [PostSpec]) {
+        func roll() -> ReplayPipelineInput {
+            var (assets, signals) = InventedRoll.days(10, framesPerDay: 7)
+            let hours = [20, 21, 22.5, 24.5, 25, 38, 39.5]
+            for at in assets.indices {
+                assets[at].creationDate = Self.midnight
+                    .addingTimeInterval((Double(at / 7) * 96 + hours[at % 7]) * 3_600)
+                var vector = [Double](repeating: 0, count: 160)
+                vector[at] = 1
+                signals[assets[at].stableID]?.featureVector = vector
+                signals[assets[at].stableID]?.aestheticScore = 0.8
+            }
+            return InventedRoll.input(assets: assets, signals: signals)
+        }
+        var input = roll()
+        input.isFirstChapter = true
+        let sketch = ReplayPipeline.run(input).state
+        var again = roll()
+        again.feedState = FeedState().carryingPipelineResult(sketch)
+        again.feedState.queue = Array(sketch.queue.prefix(3))
+        again.feedState.streamingReveal = Self.open(3, of: sketch.queue)
+        again.retainedQueueIsLocked = true
+        return (sketch.queue, ReplayPipeline.run(again).state.queue)
+    }
+
+    /// The night moved to its evening while somebody read that evening, or put it away. It
+    /// stands alone then, and the afternoon it came from is still a post of its own.
+    @Test func aNightThatComesBackIsNotTheNextDay() throws {
+        let (first, second) = nightsWhileReading()
+        let moved = second.filter { $0.madeOf?.count == 2 }
+        #expect(!moved.isEmpty)
+        for depth in 4...first.count {
+            var state = Self.open(depth, of: first)
+            state.seenDepth = depth
+            let kept = StreamingRevealPolicy.keeping(
+                reached: Array(first[3..<depth]),
+                in: StreamingRevealPolicy.withoutCompany(
+                    forReached: first, in: second, state: state
+                ),
+                state: state
+            )
+            #expect(Set(kept.map(\.id)).count == kept.count)
+            #expect(Set(kept.flatMap(\.orderedAssetIDs)).isSuperset(of: second.flatMap(\.orderedAssetIDs)))
+        }
+        for evening in moved {
+            let left = StreamingRevealPolicy.withoutWhatWasHidden(
+                in: second, postIDs: [evening.id], assetIDs: [], choices: ReaderChoices()
+            )
+            #expect(Set(left.map(\.id)).count == left.count)
+        }
+        // Also where the day was two posts before.
+        func post(_ id: String, _ hours: [Double], _ axis: Int, _ off: Double = 0) -> Post {
+            Post(name: id, pictures: hours.enumerated().map { at, hour in
+                Picture(
+                    id: "\(id)\(at)", hour: hour, axis: axis - at, turned: Self.off(off), size: (4032, 3024)
+                )
+            })
+        }
+        let told = try feed([
+            post("evening", [20, 22, 23.5], 5), post("next", [25.5, 34], 11), post("beach", [38], 10, 0.7),
+        ], minutes: true)
+        #expect(told.map(\.orderedAssetIDs)
+            == [["evening0", "evening1", "evening2", "next0"], ["next1", "beach0"]])
+        let parts = try #require(told.first?.madeOf)
+        #expect(parts.map(\.orderedAssetIDs) == [["evening0", "evening1", "evening2"], ["next0"]])
+        #expect(Set(parts.map(\.id)).isDisjoint(with: [told[1].id]))
     }
 
     /// The reader changes the year the feed begins with, and it is made anew under the post
