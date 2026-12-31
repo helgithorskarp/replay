@@ -859,16 +859,15 @@ struct WholeDayTests {
         #expect(feed([both], holidays: [0: "New Year's Day"]).after.allSatisfy { $0.captionInputs?.holiday != nil })
     }
 
-    /// Where a day that never turned rested most is not known before it is over. A turn is one
-    /// whatever comes after it. A feed is made for the last midnight, so the next morning has to
-    /// do, also after a party that went on until then: a finished feed keeps what it was given.
-    @Test func aDayThatGoesOnIsOnlyCutWhereItTurned() {
+    /// Whoever opens the app on the evening of such a day keeps what they get, so it has its
+    /// parts by then. A feed is made for the last midnight.
+    @Test func aFullDayHasItsPartsTheSameEvening() {
         let day = Self.wedding, itsMidnight = -10 * 60.0, theNextOne = 14 * 60.0
         let long = Self.shots(20, "a", from: 0, axis: 0), late = Self.shots(20, "a", from: 11.5 * 60, axis: 0)
-        #expect(feed([long], now: itsMidnight).after.count == 1)
-        #expect(feed([long], now: theNextOne).after.count == 2)
-        #expect(feed([late], now: itsMidnight).after.count == 1)
-        #expect(feed([late], now: theNextOne).after.count == 2)
+        for now in [itsMidnight, theNextOne] {
+            #expect(feed([long], now: now).after.count == 2)
+            #expect(feed([late], now: now).after.count == 2)
+        }
         #expect(feed([day.dressing + day.church], now: itsMidnight).after.count == 2)
     }
 

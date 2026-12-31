@@ -368,6 +368,25 @@ struct HeartTests {
         #expect(Set(feed.posts.flatMap(\.orderedAssetIDs)) == ["lake, soft", "boat", "wood"])
     }
 
+    /// The pictures of a post they loved are in other hands now, and a feed that is made anew has
+    /// a post of that name again. The heart is not on it, and in Loved no two have one name.
+    @Test func noOtherPicturesComeUnderTheNameOfALovedPost() throws {
+        let (assets, signals) = InventedRoll.days(8, framesPerDay: 4)
+        var input = InventedRoll.input(assets: assets, signals: signals)
+        let first = try #require(ReplayPipeline.run(input).state.queue.first)
+        func again(lovingUnderItsName ids: [String]) throws -> PostSpec {
+            var loved = first
+            loved.orderedAssetIDs = ids
+            input.feedState.readerChoices = ReaderChoices()
+            input.feedState.readerChoices.love(loved, at: input.referenceDate)
+            let feed = ReplayPipeline.run(input).state.queue
+            #expect(Set(feed.map(\.id)).count == feed.count)
+            return try #require(feed.first { !Set($0.orderedAssetIDs).isDisjoint(with: first.orderedAssetIDs) })
+        }
+        #expect(try again(lovingUnderItsName: ["gone"]).id != first.id)
+        #expect(try again(lovingUnderItsName: first.orderedAssetIDs).id == first.id)
+    }
+
     // MARK: - A post that is there already
 
     /// A feed that was gone over once knows none of the papers above.

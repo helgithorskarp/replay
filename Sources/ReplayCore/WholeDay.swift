@@ -625,7 +625,7 @@ extension FeedRanker {
 extension FeedRanker {
     /// A post this full is looked at, and one with more than the second of them is too long
     /// even where the day never turned.
-    private static let tooFull = Int(EditorOverrides.double("PARTS_FROM", Double(mostOfADay + 1)))
+    static let tooFull = Int(EditorOverrides.double("PARTS_FROM", Double(mostOfADay + 1)))
     private static let muchTooFull = mostWithLeftovers
     /// So many pictures are a post by themselves. A day has a part for every so many.
     private static let leastOfAPart = 4
@@ -794,11 +794,8 @@ extension FeedRanker {
             if zip(trial, trial.dropFirst()).allSatisfy({ $1 - $0 >= leastOfAPart }) { cuts = trial }
         }
         // What never turned and is more than anybody swipes through parts where it rested most.
-        // Nobody knows where that is before the day is over. The date that a feed is made for is
-        // the last midnight, and the hours after it belonged to the evening before.
-        let morning = book.context.referenceDate + Double(OneNight.morning) * anHour
-        let isOver = ids.allSatisfy { book.date($0) < morning }
-        while isOver, cuts.count <= mostPartsOfADay,
+        // Whoever looks on the same evening keeps what they get, so nobody waits for its end.
+        while cuts.count <= mostPartsOfADay,
               let long = zip(cuts, cuts.dropFirst()).first(where: { $1 - $0 > muchTooFull }) {
             let places = Array(long.0 + leastOfAPart...long.1 - leastOfAPart)
             // Of rests much alike one that leaves two posts and not three.

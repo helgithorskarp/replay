@@ -62,6 +62,33 @@ struct ToldWholeTests {
         #expect(placed(whole, feed, into: queue).map(\.id) == feed.map(\.id))
     }
 
+    /// The first post of it knew something of the morning and something of the evening.
+    @Test
+    func `A very full day that was met half told comes in its parts`() {
+        let assets = assets(days: 2, each: 20)
+        func ids(_ which: some Sequence<Int>) -> [String] { which.map { "0-\($0)" } }
+        let queue = [
+            post("met", ids(stride(from: 0, to: 20, by: 3))), post("more", ids([1, 7, 13, 19])), post("b", ["1-0"]),
+        ]
+        func feed(_ parts: [PostSpec], stays: Set<String> = []) -> [String] {
+            let whole = ToldWhole(
+                met: ["met"], in: queue, assets: assets, away: [], deviceTimeZone: zone, stays: stays
+            )
+            let (new, gone, _) = whole.told(
+                by: parts + [queue[2]], in: queue, now: whole, assets: assets, hidden: []
+            )
+            return (queue.filter { !gone.contains($0.id) } + new).map(\.id)
+        }
+        let morning = post("morning", ids(0..<10)), evening = post("evening", ids(10..<20))
+        #expect(feed([morning, evening]) == ["b", "morning", "evening"])
+        // A picture they have met is in none of them, one of the posts before has a heart, or
+        // it is a day like others.
+        #expect(feed([morning, post("evening", ids(13..<20))]) == ["met", "more", "b"])
+        #expect(feed([morning, evening], stays: ["more"]) == ["met", "more", "b"])
+        #expect(feed([post("morning", ids([0, 1, 3, 6, 7])), post("evening", ids([9, 10, 12, 13, 15, 18, 19]))])
+            == ["met", "more", "b"])
+    }
+
     @Test
     func `What the new feed does not tell again stays`() {
         let queue = [post("a", ["0-0", "0-1", "0-2"]), post("b", ["1-0"])]

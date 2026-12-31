@@ -1241,6 +1241,12 @@ public enum ReplayPipeline {
                         $0.contains(asset.creationDate)
                     }
                 }
+            }.map { item in
+                var item = item
+                item.spec = item.spec.named(
+                    besides: workingFeedState.readerChoices.loved, in: alreadyQueued
+                )
+                return item
             }
         } catch {
             prepared = []
@@ -1364,6 +1370,10 @@ public enum ReplayPipeline {
         // what it trims away can be the part that was new.
         rankingResult.posts.removeAll {
             hiddenStories.mostlyRepeatsAHiddenStory($0.orderedAssetIDs)
+        }
+        let standingIDs = Set(workingFeedState.queue.map(\.id))
+        rankingResult.posts = rankingResult.posts.map {
+            $0.named(besides: workingFeedState.readerChoices.loved, in: standingIDs)
         }
         if !feedIsFinished {
             rankingResult.posts = withoutOtherTakes(

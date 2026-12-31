@@ -240,6 +240,19 @@ extension PostSpec {
         return !shown.isEmpty && other.orderedAssetIDs.allSatisfy { shown.contains($0) || isDeleted($0) }
     }
 
+    /// This new post, unless it has the id of one they loved and none of its photographs. A feed
+    /// that is made anew can name another part of that day so. It would wear the heart, and with
+    /// one of its own there would be two of one id in Loved.
+    func named(besides loved: [LovedPost], in standing: Set<String>) -> PostSpec {
+        var post = self
+        while loved.contains(where: {
+            $0.id == post.id && Set($0.post.orderedAssetIDs).isDisjoint(with: orderedAssetIDs)
+        }) || post.id != id && standing.contains(post.id) {
+            post.id += "#anew"
+        }
+        return post
+    }
+
     /// The post without the photographs that fail the test, or nil when none
     /// are left.
     public func keepingOnly(_ isShowable: (String) -> Bool) -> PostSpec? {

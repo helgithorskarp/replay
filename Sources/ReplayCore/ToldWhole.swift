@@ -3,7 +3,7 @@ import Foundation
 /// Whoever reads while their library is looked at for the first time meets posts that know a part
 /// of their day. When the next visit begins the finished feed is arranged once as if nobody had
 /// been to them, so each takes in what is left of its day. A post changes only into one that shows
-/// all of it, and more.
+/// all of it, and more, or into the parts of a very full day.
 public struct ToldWhole: Sendable {
     /// Those that were met half told, and what else the feed tells of their days.
     public private(set) var posts: Set<String> = []
@@ -66,18 +66,33 @@ public struct ToldWhole: Sendable {
         let shown = current.flatMap { post in post.orderedAssetIDs.map { ($0, post) } }
         let owner = Dictionary(shown, uniquingKeysWith: { one, _ in one })
         let free = posts.intersection(now.posts), ownDays = days.intersection(now.days)
-        var waits: Set<String> = []
-        let new = result.filter { post in
+        var waits: Set<String> = [], comes: Set<String> = []
+        var parts: [Set<Int>: [(post: PostSpec, theirs: [PostSpec])]] = [:]
+        for post in result {
             let ids = post.orderedAssetIDs, all = Set(ids), theirs = ids.compactMap { owner[$0] }
             let its = Self.days(ids, assets: assets, deviceTimeZone: deviceTimeZone)
             guard its.isDisjoint(with: now.waiting) else {
                 waits.formUnion(theirs.map(\.id))
-                return false
+                continue
             }
-            return hidden.isDisjoint(with: all) && (theirs.isEmpty ? its.isSubset(of: ownDays) : theirs.allSatisfy {
-                free.contains($0.id) && all.isStrictSuperset(of: $0.orderedAssetIDs)
-            })
+            guard hidden.isDisjoint(with: all), !theirs.isEmpty || its.isSubset(of: ownDays),
+                  theirs.allSatisfy({ free.contains($0.id) }) else { continue }
+            if theirs.allSatisfy({ all.isStrictSuperset(of: $0.orderedAssetIDs) }) {
+                comes.insert(post.id)
+            } else if its.count == 1 {
+                parts[its, default: []].append((post, theirs))
+            }
         }
+        // A very full day is told in its parts, and was met cut in others. Together they take the
+        // place of all of those, unless a picture of one is missing.
+        for day in parts.values {
+            let tells = Set(day.flatMap(\.post.orderedAssetIDs)), before = day.flatMap(\.theirs)
+            let told = Set(before.flatMap(\.orderedAssetIDs))
+            guard tells.count >= FeedRanker.tooFull, tells.isSuperset(of: told),
+                  tells.count > told.count || day.count > Set(before.map(\.id)).count else { continue }
+            comes.formUnion(day.map(\.post.id))
+        }
+        let new = result.filter { comes.contains($0.id) }
         return (new, Set(new.flatMap(\.orderedAssetIDs).compactMap { owner[$0]?.id }), waits)
     }
 
