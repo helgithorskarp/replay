@@ -99,17 +99,29 @@ struct DocumentationWallTests {
     /// Vision is as sure of the one as of the other, and the alphabet puts one of them first.
     @Test("A train is no appliance", arguments: [
         ["machine", "train", "vehicle"], ["machine", "motorcycle"], ["machine", "tractor"],
-        ["cord", "leash"],
+        ["machine", "truck"], ["machine", "sailboat", "watercraft"],
     ])
-    func aTieConvictsNobody(names: [String]) {
+    func aTieConvictsNoTrain(names: [String]) {
         let tied = judged(names.map { ($0, 0.8) } + [("outdoor", 0.3)])
         #expect(tied.availableAssetIDs == ["it"])
-        // It joins the others of its day. A fan and a bottle are among these too.
         #expect(tied.unsureAssetIDs == ["it"])
         // Where the thing is what Vision is surest of, it is one.
         for sure in [
             [(names[0], 0.81)] + names.dropFirst().map { ($0, 0.8) },
             [("appliance", 0.8), ("machine", 0.8), ("washbasin", 0.7)],
         ] { #expect(judged(sure).availableAssetIDs.isEmpty) }
+    }
+
+    /// Vision is as sure of what a thing is as of the kind of thing, so nearly every bottle
+    /// and every fan has such a tie, and nobody took it as a photograph for that.
+    @Test("A thing beside its own kind stays one", arguments: [
+        ["bottle", "container"], ["machine", "wheel"], ["appliance", "electric_fan", "machine"],
+        ["machine", "stroller", "vehicle"], ["machine", "treadmill"], ["tool", "wheelchair"],
+        ["machine", "train_toy"],
+    ])
+    func aTieAcquitsNoBottle(names: [String]) {
+        let tied = judged(names.map { ($0, 0.8) } + [("outdoor", 0.3)])
+        #expect(tied.availableAssetIDs.isEmpty)
+        #expect(tied.unsureAssetIDs.isEmpty)
     }
 }

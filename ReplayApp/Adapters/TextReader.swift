@@ -26,8 +26,8 @@ enum TextReader: Sendable {
     case apart
     /// The careful one once more, and this time it finds out the language by itself: the
     /// others read a card in Chinese, Japanese, Korean, Thai or Arabic as a few stray
-    /// marks. It reads only what may be somebody's card, because it takes as long as the
-    /// careful one, and no rule but that for papers was made with it.
+    /// marks. It is asked only about what may be somebody's card (`mayBeACard`), because it
+    /// takes as long as the careful one, and no rule but that for papers was made with it.
     case anyScript
 
     /// What the quick one is unsure of is among it: a strip of chevrons never reads
@@ -42,7 +42,6 @@ enum TextReader: Sendable {
         switch self {
         case .careful, .anyScript:
             return try await Self.read(on: Self.carefully) {
-                guard try self == .careful || Self.mayBeACard(image) else { return [] }
                 let request = VNRecognizeTextRequest()
                 request.recognitionLevel = .accurate
                 request.usesLanguageCorrection = true
@@ -78,19 +77,31 @@ enum TextReader: Sendable {
         }
     }
 
-    /// Finding a face takes a few thousandths of a second, and most pictures have none.
-    private static func mayBeACard(_ image: CGImage) throws -> Bool {
-        let handler = VNImageRequestHandler(cgImage: image)
-        let faces = VNDetectFaceRectanglesRequest(), labels = VNClassifyImageRequest()
-        try handler.perform([faces])
-        guard let found = faces.results?.map(\.boundingBox), !found.isEmpty else { return false }
-        try handler.perform([labels])
-        return PersonalDocument.mayBeACard(
-            faces: found.map { .init(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) },
-            labels: (labels.results ?? []).map {
-                SceneLabel($0.identifier, confidence: Double($0.confidence))
-            }
-        )
+    /// Finding a face takes a few thousandths of a second, and most pictures have none. Seen
+    /// through the newer form, as in the scan: a careful reader that is stuck keeps the
+    /// older one to itself.
+    static func mayBeACard(_ image: CGImage) async throws -> Bool {
+        do {
+            let handler = ImageRequestHandler(image)
+            let faces = try await handler.perform(DetectFaceRectanglesRequest())
+                .map(\.boundingBox)
+            guard !faces.isEmpty else { return false }
+            return PersonalDocument.mayBeACard(
+                faces: faces.map {
+                    .init(x: $0.origin.x, y: $0.origin.y, width: $0.width, height: $0.height)
+                },
+                labels: try await handler.perform(ClassifyImageRequest()).map {
+                    SceneLabel($0.identifier, confidence: Double($0.confidence))
+                }
+            )
+        } catch {
+            #if targetEnvironment(simulator)
+            // Some of them find neither faces nor labels, and could then read nothing.
+            return false
+            #else
+            throw error
+            #endif
+        }
     }
 
     private static func read(

@@ -14,12 +14,15 @@ import ReplayCore
 /// nobody has looked at the picture, so it waits until one of them does.
 actor WordReader {
     typealias Ask = @Sendable (CGImage, TextReader) async throws -> [RecognizedTextLine]
+    typealias Look = @Sendable (CGImage) async throws -> Bool
 
     struct Patience {
         /// The first answer includes loading the model, which takes seconds.
         var first = Duration.seconds(20)
         /// Twenty times what a photograph takes on an iPhone (0.4 seconds).
         var afterwards = Duration.seconds(8)
+        /// How long it may take to see whether this may be a card.
+        var look = Duration.seconds(20)
         /// How long a silent reader is left alone.
         var again = Duration.seconds(60)
         /// How long a picture waits for one of them when neither answers. A pass that is
@@ -56,6 +59,7 @@ actor WordReader {
     }
 
     private let ask: Ask
+    private let mayBeACard: Look
     private let patience: Patience
     private var memories: [TextReader: Memory] = [
         .careful: Memory(), .quick: Memory(), .apart: Memory(), .anyScript: Memory(),
@@ -70,13 +74,16 @@ actor WordReader {
 
     init(
         patience: Patience = Patience(),
-        ask: @escaping Ask = { try await $1.words(in: $0) }
+        ask: @escaping Ask = { try await $1.words(in: $0) },
+        mayBeACard: @escaping Look = { try await TextReader.mayBeACard($0) }
     ) {
         self.patience = patience
         self.ask = ask
+        self.mayBeACard = mayBeACard
     }
 
-    /// nil when neither would read it. Throws when neither has looked at it.
+    /// nil when neither would read it. Throws when neither has looked at it. What may be a
+    /// card is as unread while nobody could read it in its script.
     func words(in image: CGImage) async throws -> [RecognizedTextLine]? {
         waiting += 1
         defer {
@@ -96,15 +103,44 @@ actor WordReader {
         if let quick, PersonalDocument.isWritten(in: quick) {
             return (careful ?? []) + quick
         }
-        // Behind a careful reader that is stuck this one would be stuck too.
-        if let careful, !PersonalDocument.isOnACard(careful) {
-            let words = await answer(from: .anyScript, about: image).lines ?? []
-            guard !Task.isCancelled else { return nil }
-            if PersonalDocument.isOnACard(words) { return careful + words }
-        }
-        return careful ?? quick?.filter {
+        let read = careful ?? quick?.filter {
             $0.confidence >= RecognizedTextReadings.minimumConfidence
         }
+        guard let read, !PersonalDocument.isOnACard(read) else { return read }
+        do {
+            guard try await seesWhatMayBeACard(in: image) else { return read }
+        } catch let nobody as NobodyLooked {
+            throw nobody
+        } catch { return nil }
+        // Behind a careful reader that is stuck this one would be stuck too.
+        let third = first.isSilence ? .silence : await answer(from: .anyScript, about: image)
+        guard !Task.isCancelled else { return nil }
+        switch third {
+        case .words(let words): return PersonalDocument.isOnACard(words) ? read + words : read
+        case .refusal: return nil
+        case .silence: throw NobodyLooked()
+        }
+    }
+
+    /// Asked before the third reader and not by it: most pictures are no card, and what says
+    /// so has loaded nothing and says nothing about how long that reader takes.
+    private func seesWhatMayBeACard(in image: CGImage) async throws -> Bool {
+        let (answers, first) = AsyncStream.makeStream(of: Result<Bool, any Error>.self)
+        let looking = Task {
+            do { first.yield(.success(try await mayBeACard(image))) } catch {
+                first.yield(.failure(error))
+            }
+        }
+        let clock = Task {
+            guard (try? await RunningTime.pass(patience.look)) != nil else { return }
+            first.yield(.failure(NobodyLooked()))
+        }
+        defer {
+            looking.cancel()
+            clock.cancel()
+        }
+        for await answer in answers { return try answer.get() }
+        throw CancellationError()
     }
 
     private var bothAreSilent: Bool {

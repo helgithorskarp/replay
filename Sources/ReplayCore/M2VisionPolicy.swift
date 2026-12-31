@@ -1098,7 +1098,7 @@ public enum CoreDedupePolicy {
                 && signal.hasBigFace
                 && !Self.hasDefinitiveUtilityLabel(signal)
                 && textCoverage < Self.bigFaceGuardTextCoverageCeiling
-            if !bigFaceSpared, isOneOfTwoSubjects(signal), !EventWorthiness.countsPeople(signal) {
+            if !bigFaceSpared, isAMachineToRide(signal), !EventWorthiness.countsPeople(signal) {
                 unsureAssetIDs.insert(asset.stableID)
             }
             if recordsAScreen(signal) {
@@ -1637,14 +1637,23 @@ public enum CoreDedupePolicy {
         return value
     }()
 
+    /// What somebody photographs for its own sake and Vision calls a machine too. What the
+    /// alphabet puts before *machine*, such as an aircraft and a boat, comes first anyway.
+    /// A car's wheel, a pram and an exercise machine are none of these.
+    private static let ridesThatAreMachines: Set<String> = [
+        "monorail", "motorcycle", "rowboat", "sailboat", "semi_truck", "speedboat", "streetcar",
+        "tractor", "train", "train_real", "tramway", "truck", "warship", "watercraft", "yacht",
+    ]
+
     /// Whether Vision is as sure of a train as of the machine it calls it too. Then the
-    /// alphabet put the machine first, and that is a suspicion and no verdict.
-    static func isOneOfTwoSubjects(_ signal: VisionSignals) -> Bool {
+    /// alphabet put the machine first, and that is a suspicion and no verdict. Of other
+    /// things such a tie says nothing: every bottle is as surely a container.
+    static func isAMachineToRide(_ signal: VisionSignals) -> Bool {
         guard let top = signal.sceneLabels.first, top.confidence >= definiteUtilityTopConfidence,
-              EventWorthiness.utilitySubjects.contains(top.label),
-              !RuleSwitches.isDisabled("wall.aTieConvictsNobody") else { return false }
+              top.label == "machine",
+              !RuleSwitches.isDisabled("wall.aTieConvictsNoTrain") else { return false }
         return signal.sceneLabels.prefix { $0.confidence == top.confidence }.contains {
-            !EventWorthiness.utilitySubjects.contains($0.label)
+            ridesThatAreMachines.contains($0.label)
         }
     }
 
@@ -1655,7 +1664,7 @@ public enum CoreDedupePolicy {
         if let top = signal.sceneLabels.first,
            top.confidence >= definiteUtilityTopConfidence,
            EventWorthiness.utilitySubjects.contains(top.label),
-           !EventWorthiness.countsPeople(signal), !isOneOfTwoSubjects(signal) {
+           !EventWorthiness.countsPeople(signal), !isAMachineToRide(signal) {
             return true
         }
         // The documentation arm does not convict at intake: it caught too many real

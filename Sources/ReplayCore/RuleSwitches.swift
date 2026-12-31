@@ -205,7 +205,7 @@ public enum RuleSwitches {
         // wall (28)
         "wall.aestheticFloor", "wall.bigFaceGuard",
         "wall.clipJunkNeedsEvidence", "wall.contentFaces",
-        "wall.aLineIsNoPicture", "wall.aTieConvictsNobody", "wall.corroboration", "wall.definiteUtilitySubject",
+        "wall.aLineIsNoPicture", "wall.aTieConvictsNoTrain", "wall.corroboration", "wall.definiteUtilitySubject",
         "wall.documentCorroborates", "wall.documentationDefersToVerdict",
         "wall.evidenceArmsTheNorm", "wall.lettered", "wall.metadataSuspects",
         "wall.misreadPapers",

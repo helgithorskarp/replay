@@ -12,7 +12,7 @@ final class WordReaderTests: XCTestCase {
         var careful: [String]?
         var quick: [String]?
         /// What it says that finds out the language by itself.
-        var anyScript: [String]? = []
+        let anyScript: [String]?
         private(set) var asked = 0
         /// Asked in the way that a stuck careful reader holds up.
         private(set) var askedBehindIt = 0
@@ -43,11 +43,11 @@ final class WordReaderTests: XCTestCase {
     }
 
     private func reader(
-        _ readers: Readers, again: Duration = .seconds(600)
+        _ readers: Readers, again: Duration = .seconds(600), mayBeACard: Bool = false
     ) -> WordReader {
         WordReader(patience: .init(
             first: .milliseconds(300), afterwards: .milliseconds(200), again: again
-        )) { _, reader in await readers.answer(reader) }
+        ), ask: { _, reader in await readers.answer(reader) }, mayBeACard: { _ in mayBeACard })
     }
 
     func testAReaderThatNeverAnswersHoldsUpOnePicture() async throws {
@@ -263,7 +263,9 @@ final class WordReaderTests: XCTestCase {
     /// A drawing of a card of nobody, as Vision reads it with the language given and without.
     func testACardIsKnownInAScriptTheOthersDoNotRead() async throws {
         let id = ["居民身份证", "姓名 李海", "出生1990年3月7日", "住址 幸福路十八号"]
-        let card = reader(Readers(careful: ["1990 €8"], quick: ["1990"], anyScript: id))
+        let card = reader(
+            Readers(careful: ["1990 €8"], quick: ["1990"], anyScript: id), mayBeACard: true
+        )
         let words = try await card.words(in: picture)
         XCTAssertEqual(words?.map(\.text), ["1990 €8"] + id)
         let signals = VisionSignals(
@@ -274,12 +276,60 @@ final class WordReaderTests: XCTestCase {
         // Of everything else the words stay those that every other rule was made with.
         let street = reader(Readers(
             careful: ["2024"], quick: ["2024"], anyScript: ["幸福路", "2024年3月7日", "茶", "米"]
-        ))
+        ), mayBeACard: true)
         let streetWords = try await street.words(in: picture)
         XCTAssertEqual(streetWords?.map(\.text), ["2024"])
-        let silent = reader(Readers(careful: ["2024"], quick: [], anyScript: nil))
-        let ordinaryWords = try await silent.words(in: picture)
+        let noCard = reader(Readers(careful: ["2024"], quick: [], anyScript: nil))
+        let ordinaryWords = try await noCard.words(in: picture)
         XCTAssertEqual(ordinaryWords?.map(\.text), ["2024"])
+    }
+
+    /// What the others read on it are a few stray marks, and they say nothing of a card.
+    func testWhatMayBeACardStaysUnreadWhileNobodyCanReadIt() async throws {
+        struct NotNow: Error {}
+        let refusing = WordReader(ask: { _, reader in
+            if reader == .anyScript { throw NotNow() }
+            return [RecognizedTextLine(text: "1990 €8", confidence: 1)]
+        }, mayBeACard: { _ in true })
+        let words = try await refusing.words(in: picture)
+        XCTAssertNil(words)
+
+        // Asked as the app asks: twice, and the second time the first question still stands.
+        for readers in [
+            Readers(careful: ["1990 €8"], quick: ["1990"], anyScript: nil),
+            Readers(careful: nil, quick: ["1990"], anyScript: nil),
+        ] {
+            let app = VisionAdapter(reader: reader(readers, mayBeACard: true))
+            do {
+                let words = try await app.readWords(in: picture)
+                XCTFail("shown with \(words?.map(\.text) ?? [])")
+            } catch {}
+        }
+    }
+
+    /// Pictures that are no card come first, for longer than a reader may take to load. They
+    /// load nothing, and the first card has the whole of that time.
+    func testTheFirstCardMayWaitUntilItsReaderIsLoaded() async throws {
+        let id = ["居民身份证", "出生1990年3月7日"].map {
+            RecognizedTextLine(text: $0, confidence: 1)
+        }
+        let small = picture.width / 2
+        let noCard = try XCTUnwrap(
+            picture.cropping(to: CGRect(x: 0, y: 0, width: small, height: small))
+        )
+        let reader = WordReader(patience: .init(
+            first: .seconds(4), afterwards: .milliseconds(400), again: .seconds(600)
+        ), ask: { image, reader in
+            guard reader == .anyScript else { return [] }
+            if image.width == small { return [] }
+            await Task.detached { try? await Task.sleep(for: .milliseconds(1_500)) }.value
+            return id
+        }, mayBeACard: { $0.width != small })
+        _ = try await reader.words(in: noCard)
+        try await Task.sleep(for: .seconds(4))
+        _ = try await reader.words(in: noCard)
+        let words = try await reader.words(in: picture)
+        XCTAssertEqual(words, id)
     }
 
     /// Black on black loads nothing.
