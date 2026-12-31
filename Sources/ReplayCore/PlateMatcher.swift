@@ -365,7 +365,7 @@ enum PlateMatcher {
 
     /// The picture with its light taken out: what is left is where things are,
     /// so the same view an exposure apart still matches itself.
-    private static func detail(_ source: GreyPixels, edge: Float) -> Plane {
+    static func detail(_ source: GreyPixels, edge: Float) -> Plane {
         var (width, height, pixels) = resized(source, edge: edge)
         let light = blurred(pixels, width, height, sigma: 1.6)
         for i in pixels.indices { pixels[i] -= light[i] }

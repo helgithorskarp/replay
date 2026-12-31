@@ -47,8 +47,8 @@ struct MadeFromTests {
         for header in [true, false] {
             let roll = roll(made, photograph: photograph, header: header)
             #expect(!SameShot.isSame("made", "photograph", in: roll.context))
-            let mine = PlateMatcher.Ladder(try #require(made.pixels()))
-            let its = PlateMatcher.Ladder(try #require(photograph.pixels()))
+            let mine = PlateParts.Side(try #require(made.pixels()))
+            let its = PlateParts.Side(try #require(photograph.pixels()))
             #expect(PlateParts.shares(mine, its) == PlateParts.shares(its, mine))
             #expect(try posts(roll, [["made", "photograph", "other"]]) == [["photograph", "other"]])
             #expect(try posts(roll, [["made", "other"], ["photograph"]]) == [["other"], ["photograph"]])

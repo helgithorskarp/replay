@@ -452,7 +452,10 @@ public enum ReplayPipeline {
         _ rawInput: ReplayPipelineInput,
         onStage: (@Sendable (String) -> Void)? = nil
     ) -> ReplayPipelineOutput {
-        defer { PlateDesk.shared.clearBench() }
+        defer {
+            PlateDesk.shared.clearBench()
+            PlateParts.clearBench()
+        }
         guard let (own, guests) = Guests.apart(from: rawInput) else {
             return arrange(rawInput, onStage: onStage)
         }

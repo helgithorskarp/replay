@@ -88,7 +88,7 @@ public enum SameShot {
         private(set) var plates: [String: GreyPlate]
         /// Files with a plate, and which of them a camera is known to have
         /// written. Two of those with two dates are two presses, not copies.
-        private var files: [File]
+        private(set) var files: [File]
         private(set) var fromCamera: Set<String>
         /// Pictures that came in for a copy somebody marked, and have its heart.
         var inherited: Set<String> = []

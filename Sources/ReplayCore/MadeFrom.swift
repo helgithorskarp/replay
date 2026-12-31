@@ -13,8 +13,8 @@ extension SameShot {
         guard !RuleSwitches.isDisabled("shot.madeOutOf") else { return [] }
         let shown = photographs.sorted().compactMap { context.assets[$0] }
         return Set(context.files.filter { file in
-            file.provenance.headerProvenAbsent && shown.contains { isMadeOut(file, of: $0, in: context) }
-        }.map(\.stableID))
+            file.hasNoHeader && shown.contains { isMadeOut(file.asset, of: $0, in: context) }
+        }.map(\.asset.stableID))
     }
 
     /// Never of one that a camera signed or that somebody marked.
@@ -39,49 +39,150 @@ extension SameShot {
 enum PlateParts {
     /// Of the tiles with something in them. Cards of one maker share the frame, and no middle.
     typealias Shares = (alike: Float, same: Float, middle: Float)
+    typealias Place = (score: Float, zoom: Float, x: Int, y: Int)
     typealias Plane = PlateMatcher.Plane
     typealias Numbers = PlateMatcher.Numbers
     private static let lock = NSLock()
     /// A feed is arranged dozens of times over the same pictures.
     nonisolated(unsafe) private static var known: [[UInt64]: Bool] = [:]
+    /// Somebody whose friends send pictures has hundreds of them beside their own of one day, and
+    /// each is held against each.
+    nonisolated(unsafe) private static var bench: [UInt64: Side] = [:]
+    /// Whatever was made out of the other lies better on it than this at a third of the size
+    /// already, and other pairs hardly ever do.
+    private static let hopeless: Float = 0.45
 
     static func isLeftAlone(_ first: GreyPlate, _ second: GreyPlate) -> Bool {
         // Not whether the two are alike as a whole: one dark band of words is enough that they
         // are not, and the matcher then never looks at the detail.
         let pair = [first, second].sorted { $0.key < $1.key }, key = pair.map(\.key)
         if let answer = lock.withLock({ known[key] }) { return answer }
-        let ladders = pair.compactMap { $0.pixels() }.map(PlateMatcher.Ladder.init)
-        guard ladders.count == 2 else { return false }
-        let found = shares(ladders[0], ladders[1])
+        guard let one = side(pair[0]), let two = side(pair[1]) else { return false }
+        let found = shares(one, two)
         // Between what was made out of a photograph and what only shares its background, like
         // two groups before one sign, or a frame, like two cards.
         let answer = found.alike >= 0.35 && found.same >= 0.20 && found.middle >= 0.35
-        lock.withLock { known[key] = answer }
+        lock.withLock {
+            if known.count > 100_000 { known.removeAll() }
+            known[key] = answer
+        }
         return answer
     }
 
-    static func shares(_ one: PlateMatcher.Ladder, _ two: PlateMatcher.Ladder) -> Shares {
+    private static func side(_ plate: GreyPlate) -> Side? {
+        if let known = lock.withLock({ bench[plate.key] }) { return known }
+        guard let made = plate.pixels().map(Side.init) else { return nil }
+        lock.withLock {
+            if bench.count >= 64 { bench.removeAll() } // Seven kilobytes a zoom, on a phone.
+            bench[plate.key] = made
+        }
+        return made
+    }
+
+    static func clearBench() { lock.withLock { bench.removeAll() } }
+
+    /// One of the two, and its detail at a third of the size at every zoom.
+    final class Side: Sendable {
+        let source: GreyPixels
+        let small: [Small]
+
+        init(_ source: GreyPixels) {
+            self.source = source
+            small = PlateMatcher.zooms.map { Small(PlateMatcher.detail(source, edge: 24 * $0)) }
+        }
+    }
+
+    /// Sixteen places beside each other are added up at once, so there is nothing for a good way
+    /// before and behind every row.
+    struct Small: Sendable {
+        static let gap = 48
+        let width: Int
+        let height: Int
+        private let pixels: [Float]
+        private let squares: [Float]
+
+        init(_ plane: Plane) {
+            (width, height, squares) = (plane.width, plane.height, plane.squares.map { Float($0) })
+            var all = [Float](repeating: 0, count: Self.gap + (plane.width + Self.gap) * plane.height)
+            for (at, pixel) in plane.pixels.enumerated() {
+                all[Self.gap + at + at / plane.width * Self.gap] = pixel
+            }
+            pixels = all
+        }
+
+        /// What is in these columns and rows.
+        @inline(__always)
+        func energy(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int) -> Float {
+            let top = y0 * (width + 1), under = y1 * (width + 1)
+            return squares[under + x1] - squares[top + x1] - squares[under + x0] + squares[top + x0]
+        }
+
+        /// This times `other` moved down by `dy` and to the right by `right`, by one less, and so on.
+        func add(_ other: Small, _ rows: Range<Int>, _ dy: Int, from right: Int, _ sums: inout [Float]) {
+            typealias Wide = SIMD16<Float>
+            let size = MemoryLayout<Float>.stride
+            pixels.withUnsafeBufferPointer { mine in other.pixels.withUnsafeBytes { its in
+                for at in stride(from: 0, to: sums.count, by: Wide.scalarCount) {
+                    var even = Wide.zero, odd = Wide.zero
+                    for y in rows {
+                        let row = mine.baseAddress! + Self.gap + y * (width + Self.gap)
+                        let under = its.baseAddress! + size
+                            * (Self.gap + (y - dy) * (other.width + Self.gap) - right + at)
+                        for x in stride(from: 0, to: width, by: 2) {
+                            let here = under + x * size
+                            even.addProduct(Wide(repeating: row[x]), here.loadUnaligned(as: Wide.self))
+                            odd.addProduct(
+                                Wide(repeating: row[x + 1]), (here + size).loadUnaligned(as: Wide.self)
+                            )
+                        }
+                    }
+                    let both = even + odd
+                    for lane in both.indices { sums[at + lane] = both[lane] }
+                }
+            } }
+        }
+    }
+
+    /// Where the second lies best on the first, asked everywhere at a third of the size.
+    static func landing(_ still: Side, _ moved: Side) -> Place {
+        let a = still.small[0]
+        var best: Place = (0, 1, 0, 0)
+        for (zoom, b) in zip(PlateMatcher.zooms, moved.small) {
+            for dy in 1 - b.height..<a.height {
+                let y0 = max(0, dy), y1 = min(a.height, dy + b.height)
+                // Half of the smaller one has to lie on the other: so many columns at least.
+                let half = min(a.width * a.height, b.width * b.height), rows = 2 * (y1 - y0)
+                let least = (half + rows - 1) / rows
+                guard least <= min(a.width, b.width) else { continue }
+                let right = a.width - least, places = right + b.width - least + 1
+                var sums = [Float](repeating: 0, count: (places + 15) / 16 * 16)
+                a.add(b, y0..<y1, dy, from: right, &sums)
+                for place in 0..<places where sums[place] > 0 {
+                    let dx = right - place, x0 = max(0, dx), x1 = min(a.width, dx + b.width)
+                    let both = a.energy(x0, y0, x1, y1) * b.energy(x0 - dx, y0 - dy, x1 - dx, y1 - dy)
+                    guard sums[place] * sums[place] > best.score * best.score * both else { continue }
+                    best = (sums[place] / max(1e-3, both.squareRoot()), zoom, dx, dy)
+                }
+            }
+        }
+        return best
+    }
+
+    static func shares(_ one: Side, _ two: Side) -> Shares {
         var found: Shares = (0, 0, 0)
         for (still, moved) in [(one, two), (two, one)] {
-            var best: (score: Float, zoom: Float, x: Int, y: Int) = (0, 1, 0, 0)
-            func slide(_ size: Float, _ zoom: Float, _ across: ClosedRange<Int>, _ down: ClosedRange<Int>) {
-                still.detail(zoom: size).read { a in moved.detail(zoom: zoom * size).read { b in for dy in down {
-                    for dx in across {
-                        let x = max(0, dx)..<max(0, dx, min(a.width, dx + b.width))
-                        let y = max(0, dy)..<max(0, dy, min(a.height, dy + b.height))
-                        guard 2 * x.count * y.count >= min(a.pixels.count, b.pixels.count) else { continue }
-                        let score = agreement(a, b, dx, dy, x, y).value
-                        if score > best.score { best = (score, zoom, dx, dy) }
-                    }
-                } } }
+            let rough = landing(still, moved)
+            guard rough.score >= hopeless else { continue }
+            // Then around that place at the full size, with a pixel more or less on the long edge.
+            let a = PlateMatcher.detail(still.source, edge: 72), x = rough.x * 3, y = rough.y * 3
+            var b = a, best: Place = (0, 1, 0, 0)
+            for step in -3...3 {
+                let zoom = rough.zoom + Float(step) / 72, before = best.score
+                let plane = PlateMatcher.detail(moved.source, edge: 72 * zoom)
+                slide(a, plane, zoom, x - 5...x + 5, y - 5...y + 5, &best)
+                if best.score > before { b = plane }
             }
-            // Everywhere at a third of the size, then around that place at the full one, with a
-            // pixel more or less on the long edge.
-            for zoom in PlateMatcher.zooms { slide(1 / 3, zoom, -48...24, -48...24) }
-            let zoom = best.zoom, x = best.x * 3, y = best.y * 3
-            best.score = 0
-            for step in -3...3 { slide(1, zoom + Float(step) / 72, x - 5...x + 5, y - 5...y + 5) }
-            let a = still.detail(zoom: 1), b = moved.detail(zoom: best.zoom), last = b.pixels.count - 1
+            let last = b.pixels.count - 1
             // A picture that was cut by a hair lies between the pixels, so by halves too.
             for (right, below) in [(0, 0), (1, 0), (0, b.width), (1, b.width)] {
                 let half = Plane(width: b.width, height: b.height, pixels: (0...last).map { at in
@@ -94,6 +195,22 @@ enum PlateParts {
             }
         }
         return found
+    }
+
+    /// Moves `b` everywhere in there and takes the place where the detail agrees best.
+    private static func slide(
+        _ a: Plane, _ b: Plane, _ zoom: Float, _ across: ClosedRange<Int>, _ down: ClosedRange<Int>,
+        _ best: inout Place
+    ) {
+        a.read { a in b.read { b in for dy in down {
+            for dx in across {
+                let x = max(0, dx)..<max(0, dx, min(a.width, dx + b.width))
+                let y = max(0, dy)..<max(0, dy, min(a.height, dy + b.height))
+                guard 2 * x.count * y.count >= min(a.pixels.count, b.pixels.count) else { continue }
+                let score = agreement(a, b, dx, dy, x, y).value
+                if score > best.score { best = (score, zoom, dx, dy) }
+            }
+        } } }
     }
 
     private static func tiles(_ a: Numbers, _ b: Numbers, _ dx: Int, _ dy: Int) -> Shares {
