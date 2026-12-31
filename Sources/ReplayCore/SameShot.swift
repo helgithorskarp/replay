@@ -88,7 +88,7 @@ public enum SameShot {
         private(set) var plates: [String: GreyPlate]
         /// Files with a plate, and which of them a camera is known to have
         /// written. Two of those with two dates are two presses, not copies.
-        private(set) var files: [AssetRecord]
+        private var files: [File]
         private(set) var fromCamera: Set<String>
         /// Pictures that came in for a copy somebody marked, and have its heart.
         var inherited: Set<String> = []
@@ -114,10 +114,10 @@ public enum SameShot {
             self.signals = signals
             self.configuration = configuration
             self.plates = RuleSwitches.isDisabled("shot.plates") ? [:] : plates
-            files = self.plates.keys.sorted().compactMap { assets[$0] }
-            fromCamera = Set(
-                files.filter(\.provenance.attestsCapture).map(\.stableID)
-            )
+            files = self.plates.keys.sorted().compactMap { id in
+                assets[id].map { File($0, signals[id]?.look, $0.provenance.attestsCapture) }
+            }
+            fromCamera = Set(files.filter(\.isFromCamera).map(\.asset.stableID))
         }
 
         /// From here on these are known by their pixels too, and with those comes whether a
@@ -126,17 +126,19 @@ public enum SameShot {
             let new = more.filter { plates[$0.key] == nil }
             guard !new.isEmpty, !RuleSwitches.isDisabled("shot.plates") else { return }
             plates.merge(new) { own, _ in own }
-            let found = new.keys.compactMap { assets[$0] }
+            let found = new.keys.compactMap { id in
+                assets[id].map { File($0, signals[id]?.look, $0.provenance.attestsCapture) }
+            }
             files.append(contentsOf: found)
-            files.sort { $0.stableID < $1.stableID }
-            fromCamera.formUnion(found.filter(\.provenance.attestsCapture).map(\.stableID))
+            files.sort { $0.asset.stableID < $1.asset.stableID }
+            fromCamera.formUnion(found.filter(\.isFromCamera).map(\.asset.stableID))
         }
 
         /// The same with the plate of what a marked copy was made of, where that is one of
         /// `lost`, the pictures that lost to another take of their moment. What somebody
         /// marked is that picture, and the take that won is another.
         func admitting(_ lost: [String: GreyPlate]) -> Context {
-            let marked = files.filter { $0.isFavorite && $0.provenance.headerProvenAbsent }
+            let marked = files.filter { $0.asset.isFavorite && $0.hasNoHeader }.map(\.asset)
             guard !marked.isEmpty, !lost.isEmpty else { return self }
             func with(_ more: [String: GreyPlate]) -> Context {
                 var all = self
@@ -161,10 +163,31 @@ public enum SameShot {
         /// Every other file of this picture on the roll.
         func copies(of id: String) -> [AssetRecord] {
             guard plates[id] != nil, let asset = assets[id] else { return [] }
+            let own = file(asset)
             return files.filter {
-                $0.stableID != id && !hidden.contains($0.stableID)
-                    && isCopy(asset, $0, in: self)
-            }
+                isCopy(own, $0, in: self) && $0.asset.stableID != id
+                    && !hidden.contains($0.asset.stableID)
+            }.map(\.asset)
+        }
+
+        func file(_ asset: AssetRecord) -> File {
+            File(asset, signals[asset.stableID]?.look, fromCamera.contains(asset.stableID))
+        }
+    }
+
+    /// A picture and what is asked of it when it is held against a whole roll, read once.
+    struct File {
+        let asset: AssetRecord
+        let look: Look?
+        /// Whether a camera is known to have written it, and whether it was read and names none.
+        let isFromCamera: Bool
+        let hasNoHeader: Bool
+
+        init(_ asset: AssetRecord, _ look: Look?, _ isFromCamera: Bool) {
+            self.asset = asset
+            self.look = look
+            self.isFromCamera = isFromCamera
+            hasNoHeader = asset.provenance.headerProvenAbsent
         }
     }
 
@@ -185,9 +208,8 @@ public enum SameShot {
         let a = left.stableID, b = right.stableID
         let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
         guard gap <= PostCandidateGenerator.sittingChainGap else {
-            return isStillThere(a, b, after: gap, in: context)
-                || isCopy(left, right, in: context)
-                || hasSamePrint(left, right, in: context)
+            if isStillThere(a, b, after: gap, in: context) { return true }
+            return isOnFile(context.file(left), as: context.file(right), in: context)
         }
         guard a != b else { return true }
         let one = context.signals[a], two = context.signals[b]
@@ -253,8 +275,7 @@ public enum SameShot {
             let known = context.fromCamera.contains(asset.stableID) ? strangers : Array(roll.indices)
             let files = known.lazy.filter { at in
                 looks[at]?.isWithin(copyPrintDistance * copyPrintDistance, of: signals.look) == true
-                    && (isCopy(asset, roll[at], in: context)
-                        || hasSamePrint(asset, roll[at], in: context))
+                    && isOnFile(context.file(asset), as: context.file(roll[at]), in: context)
             }
             return Set(hour.map(\.stableID)).union(files.map { roll[$0].stableID })
         }
@@ -297,15 +318,15 @@ public enum SameShot {
             && first.outline.likeness(to: second.outline) >= sameOutline
     }
 
-    private static func hasSamePrint(
-        _ a: AssetRecord, _ b: AssetRecord, in context: Context
-    ) -> Bool {
-        guard a.provenance.headerProvenAbsent || b.provenance.headerProvenAbsent,
-              let one = context.signals[a.stableID],
-              let two = context.signals[b.stableID],
-              one.look.isWithin(samePrint * samePrint, of: two.look)
-        else { return false }
-        return !isNewCast(one, two)
+    /// Whether the one is the other saved again.
+    private static func isOnFile(_ a: File, as b: File, in context: Context) -> Bool {
+        isCopy(a, b, in: context) || hasSamePrint(a, b, in: context)
+    }
+
+    private static func hasSamePrint(_ a: File, _ b: File, in context: Context) -> Bool {
+        guard a.hasNoHeader || b.hasNoHeader, let one = a.look, let two = b.look,
+              one.isWithin(samePrint * samePrint, of: two) else { return false }
+        return !isNewCast(context.signals[a.asset.stableID], context.signals[b.asset.stableID])
     }
 
     private static func isStillThere(
@@ -352,17 +373,19 @@ public enum SameShot {
     static func isCopy(
         _ a: AssetRecord, _ b: AssetRecord, in context: Context
     ) -> Bool {
-        let gap = abs(a.creationDate.timeIntervalSince(b.creationDate))
+        isCopy(context.file(a), context.file(b), in: context)
+    }
+
+    private static func isCopy(_ a: File, _ b: File, in context: Context) -> Bool {
+        let gap = abs(a.asset.creationDate.timeIntervalSince(b.asset.creationDate))
         guard gap == 0 || gap > PostCandidateGenerator.sittingChainGap
-                && !(context.fromCamera.contains(a.stableID)
-                    && context.fromCamera.contains(b.stableID)),
-              let first = context.plates[a.stableID],
-              let second = context.plates[b.stableID],
-              let one = context.signals[a.stableID]?.look,
-              let two = context.signals[b.stableID]?.look,
+                && !(a.isFromCamera && b.isFromCamera),
+              let one = a.look, let two = b.look,
               // Nearly all are far apart, and that is seen without opening them up.
               one.isWithin(copyPrintDistance * copyPrintDistance * 1.000_001, of: two),
-              isWithin(copyPrintDistance, one.values, two.values)
+              isWithin(copyPrintDistance, one.values, two.values),
+              let first = context.plates[a.asset.stableID],
+              let second = context.plates[b.asset.stableID]
         else { return false }
         return isCopy(PlateDesk.shared.match(first, second))
     }
@@ -876,11 +899,11 @@ public enum SameShot {
         let context: Context
         private var ids: Set<String> = []
         private var sittings: [Int: [AssetRecord]] = [:]
-        private var frames: [AssetRecord] = []
+        private var frames: [File] = []
         /// What a camera is not known to have written: the only frames that
         /// can be copies of one it did.
-        private var loose: [AssetRecord] = []
-        private var all: [AssetRecord] = []
+        private var loose: [File] = []
+        private var all: [File] = []
 
         init(_ frames: some Sequence<String> = [], in context: Context) {
             self.context = context
@@ -891,10 +914,11 @@ public enum SameShot {
             guard let asset = context.assets[id], ids.insert(id).inserted
             else { return }
             sittings[Self.sitting(asset), default: []].append(asset)
-            frames.append(asset)
+            let file = context.file(asset)
+            frames.append(file)
             guard context.plates[id] != nil else { return }
-            all.append(asset)
-            if !context.fromCamera.contains(id) { loose.append(asset) }
+            all.append(file)
+            if !file.isFromCamera { loose.append(file) }
         }
 
         func contains(_ id: String) -> Bool { ids.contains(id) }
@@ -902,13 +926,14 @@ public enum SameShot {
         /// Every other frame up there that is the same shot as this one.
         func twins(of id: String) -> [String] {
             guard let asset = context.assets[id] else { return [] }
-            var found = Set(frames.filter {
-                $0.stableID != id && hasSamePrint(asset, $0, in: context)
-            }.map(\.stableID))
-            for other in files(against: id)
-            where other.stableID != id && isCopy(asset, other, in: context) {
-                found.insert(other.stableID)
+            let own = context.file(asset)
+            var found = Set(frames.lazy.filter {
+                hasSamePrint(own, $0, in: context)
+            }.map(\.asset.stableID))
+            for other in files(against: own) where isCopy(own, other, in: context) {
+                found.insert(other.asset.stableID)
             }
+            found.remove(id)
             for other in besides(asset)
             where !found.contains(other.stableID) && isSame(asset, other, in: context) {
                 found.insert(other.stableID)
@@ -921,19 +946,15 @@ public enum SameShot {
         func shows(_ id: String) -> Bool {
             guard !ids.contains(id) else { return true }
             guard let asset = context.assets[id] else { return false }
-            return besides(asset).contains { isSame(asset, $0, in: context) }
-                || frames.contains {
-                    $0.stableID != id && hasSamePrint(asset, $0, in: context)
-                }
-                || files(against: id).contains {
-                    $0.stableID != id && isCopy(asset, $0, in: context)
-                }
+            if besides(asset).contains(where: { isSame(asset, $0, in: context) }) { return true }
+            // It is not up itself, so whatever is like it here is another one.
+            let own = context.file(asset)
+            return frames.contains { hasSamePrint(own, $0, in: context) }
+                || files(against: own).contains { isCopy(own, $0, in: context) }
         }
 
         /// Those that can be a copy of it, or it of them.
-        private func files(against id: String) -> [AssetRecord] {
-            context.fromCamera.contains(id) ? loose : all
-        }
+        private func files(against file: File) -> [File] { file.isFromCamera ? loose : all }
 
         /// Those of its sitting and the ones around that.
         private func besides(_ asset: AssetRecord) -> [AssetRecord] {
