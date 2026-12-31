@@ -29,7 +29,7 @@ public struct ToldWhole: Sendable {
         let near = Set(queue.lazy.flatMap(\.orderedAssetIDs).compactMap(date).flatMap { $0 - 2...$0 + 2 })
         let far = days(away.filter { date($0).map(near.contains) == true })
         waiting = far
-        let free = queue.filter { $0.archetype != .thenAndNow && !stays.contains($0.id) }
+        let free = queue.filter { $0.archetype != .thenAndNow && !$0.isGathered && !stays.contains($0.id) }
             .map { (id: $0.id, size: $0.orderedAssetIDs.count, days: days($0.orderedAssetIDs)) }
             .filter { far.isDisjoint(with: $0.days) }
         let told = free.filter { met.contains($0.id) }.reduce(into: Set<Int>()) { $0.formUnion($1.days) }
@@ -80,6 +80,29 @@ public struct ToldWhole: Sendable {
         }
         return (new, Set(new.flatMap(\.orderedAssetIDs).compactMap { owner[$0]?.id }), waits)
     }
+
+    /// The pictures in `new` that are another take of one in a piece that stays. The arrangement
+    /// was made without the pieces (`tellWhole`) and cannot know. What it shows itself is its choice.
+    public func repeats(
+        in new: [PostSpec], of result: [PostSpec], gone: Set<String>, beside current: [PostSpec],
+        assets: [String: AssetRecord], signals: [String: VisionSignals], plates: [String: GreyPlate],
+        configuration: TuningConfiguration
+    ) -> Set<String> {
+        let came = Set(new.flatMap(\.orderedAssetIDs)).subtracting(current.flatMap(\.orderedAssetIDs))
+        let stay = Set(current.filter { pieces.contains($0.id) && !gone.contains($0.id) }.flatMap(\.orderedAssetIDs))
+            .subtracting(result.flatMap(\.orderedAssetIDs))
+        guard !came.isEmpty, !stay.isEmpty else { return [] }
+        let shot = SameShot.Context(
+            assets: assets, signals: signals, configuration: configuration,
+            plates: came.union(stay).reduce(into: [:]) { $0[$1] = plates[$1] }
+        )
+        return came.filter { id in stay.contains { SameShot.isSame(id, $0, in: shot) } }
+    }
+}
+
+extension PostSpec {
+    /// Lone pictures of several days (`FeedRanker.gather`). It tells none of those days.
+    public var isGathered: Bool { provenance.clusterID.hasPrefix(FeedRanker.gathered) }
 }
 
 extension ReplayPipelineInput {

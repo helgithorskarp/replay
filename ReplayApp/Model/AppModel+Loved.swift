@@ -27,15 +27,18 @@ extension AppModel {
         // A heart belongs to the reader's small file, not to the index.
         let indexNeededSaving = indexNeedsSaving
         if isLiked(post) {
-            let hearts = persisted.feedState.readerChoices.loved
-            let ids = persisted.feedState.readerChoices.unlove(post)
+            // A copy: `wasDeleted` reads `persisted`, and that stops the app inside a change to it.
+            var choices = persisted.feedState.readerChoices
+            let hearts = choices.loved, ids = choices.unlove(post, without: wasDeleted)
+            persisted.feedState.readerChoices = choices
             heartsTakenAway += hearts.filter { ids.contains($0.id) }
                 .map { HeartTakenAway(loved: $0, from: post) }
             persisted.feedState.likedPostIDs.subtract(ids.union([post.id]))
         } else {
             // One that was taken away a moment ago was a slip, and it is where it was.
             heartsTakenAway.removeAll { !$0.mayBeASlip }
-            let slips = heartsTakenAway.map(\.loved).filter { post.tellsAll(of: $0.post) }
+            let slips = heartsTakenAway.map(\.loved)
+                .filter { post.tellsAll(of: $0.post, without: wasDeleted) }
             heartsTakenAway.removeAll { slips.contains($0.loved) }
             persisted.feedState.readerChoices.giveBack(slips)
             if slips.isEmpty { persisted.feedState.readerChoices.love(post, at: .now) }

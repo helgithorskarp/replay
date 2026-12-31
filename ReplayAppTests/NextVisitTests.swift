@@ -680,6 +680,87 @@ final class NextVisitTests: XCTestCase {
         }
     }
 
+    /// 2-6 is the better take of 2-2, four seconds later, and was looked at when 2-2 was up.
+    private func addABetterTake(to model: AppModel) throws {
+        let first = try XCTUnwrap(model.assetsByStableID["2-2"]), look = try XCTUnwrap(model.persisted.signals["2-2"])
+        add("2-6", at: first.creationDate.addingTimeInterval(4), looks: (2, 0), to: &model.persisted)
+        model.persisted.assets.sort { $0.creationDate < $1.creationDate }
+        var near = (look.featureVector ?? []).map { $0 * 0.98 }
+        near[best[300]] = 0.199
+        model.persisted.signals["2-6"]?.featureVector = near
+        model.persisted.signals["2-6"]?.aestheticScore = 0.98
+        model.rebuildAssetIndex()
+    }
+
+    /// A post that stays keeps its picture, and the day beside it is told without the other take.
+    func testOneShotDoesNotStandInTwoPosts() async throws {
+        for (early, more) in [(["2-1", "2-0"], ["2-2"]), (["2-2"], []), (["2-2"], ["2-3"])] {
+            let model = try await makeModel(met: 4)
+            try addABetterTake(to: model)
+            let at = try XCTUnwrap(model.persisted.feedState.queue.firstIndex { $0.id == "early-2" })
+            model.persisted.feedState.queue[at].orderedAssetIDs = early
+            if !more.isEmpty { model.persisted.feedState.queue.append(post("more-2", more)) }
+            for _ in 0..<2 {
+                comeBack(to: model)
+                model.didShowPost(id: "early-9")
+                await catchUp(model)
+                let day = told(model, 2)
+                XCTAssertEqual(day.joined().sorted(), all(of: 2), "\(early) \(more) \(day)")
+                XCTAssertNil(model.owedWhole)
+            }
+        }
+    }
+
+    /// Three lone pictures of three days in one post, as `FeedRanker.gather` makes them.
+    private func gather(_ ids: [String], in model: AppModel) {
+        var collection = post("gathered", ids)
+        collection.provenance.clusterID = "gathered:\(ids[0])"
+        model.persisted.feedState.queue.insert(collection, at: 0)
+    }
+
+    /// It tells no day, so it stays, and each day it has a picture of is told whole beside it.
+    func testACollectionStaysBesideTheDaysThatAreToldWhole() async throws {
+        for isMet in [false, true] {
+            let model = try await makeModel(met: 0)
+            for day in 2..<5 { model.persisted.feedState.queue[day].orderedAssetIDs = (1..<5).map { "\(day)-\($0)" } }
+            gather(["2-0", "3-0", "4-0"], in: model)
+            let met = ["early-2", "early-3", "early-4"] + (isMet ? ["gathered"] : [])
+            for id in met { model.didShowPost(id: id) }
+            model.persisted.checkpoint.metInPart = MetInPart(postIDs: Set(met))
+            comeBack(to: model)
+            model.didShowPost(id: "early-9")
+            await catchUp(model)
+            for day in 2..<5 {
+                XCTAssertEqual(Set(told(model, day)), [["\(day)-0"], all(of: day, but: [0])], "\(isMet)")
+            }
+            XCTAssertTrue(model.persisted.feedState.queue.contains { $0.id == "gathered" })
+            assertNothingTwice(model)
+            XCTAssertNil(model.owedWhole)
+        }
+    }
+
+    /// Whoever met only that was not told any of its days in part.
+    func testACollectionOpensNoDay() async throws {
+        let model = try await makeModel(met: 0)
+        for day in 6..<9 { model.persisted.feedState.queue[day].orderedAssetIDs = ["\(day)-1"] }
+        gather(["6-0", "7-0", "8-0"], in: model)
+        model.didShowPost(id: "gathered")
+        var reveal = StreamingRevealState()
+        (reveal.isOpen, reveal.seenDepth) = (true, 1)
+        reveal.revealedPostIDs = model.persisted.feedState.queue.map(\.id)
+        model.persisted.feedState.streamingReveal = reveal
+        model.noteWhatWasMetInPart()
+        model.persisted.feedState.streamingReveal = nil
+        XCTAssertEqual(model.persisted.checkpoint.metInPart?.postIDs, [])
+        model.persisted.checkpoint.metInPart = MetInPart(postIDs: ["gathered"])
+        comeBack(to: model)
+        model.didShowPost(id: "early-3")
+        let held = model.persisted.feedState.queue
+        await catchUp(model)
+        XCTAssertEqual(model.persisted.feedState.queue, held)
+        XCTAssertFalse(model.isBehind)
+    }
+
     /// Taken a moment ago, all of one thing.
     private func addNew(_ id: String, to state: inout PersistedReplayState) {
         let index = Double(id.dropFirst(4)) ?? 0

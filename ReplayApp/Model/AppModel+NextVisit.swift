@@ -5,8 +5,10 @@ import ReplayCore
 /// only written down. Until the new posts are ready the feed is not touched, and they are owed.
 extension AppModel {
     func noteWhatWasMetInPart() {
-        let reveal = persisted.feedState.streamingReveal
-        persisted.checkpoint.metInPart = reveal.map { MetInPart(postIDs: $0.reachedPostIDs) }
+        let state = persisted.feedState, gathered = state.queue.filter(\.isGathered).map(\.id)
+        persisted.checkpoint.metInPart = state.streamingReveal.map {
+            MetInPart(postIDs: $0.reachedPostIDs.subtracting(gathered))
+        }
     }
 
     /// Those that can be told whole now.
@@ -47,13 +49,24 @@ extension AppModel {
         var waits: Set<String> = []
         func place(_ result: [PostSpec], _ current: [PostSpec]) -> [PostSpec] {
             guard let now = toldWhole(in: current) else { return current }
-            let putAway = hidden()
-            let (new, gone, others) = whole.told(
-                by: result.compactMap {
-                    putAway.isDisjoint(with: $0.orderedAssetIDs) ? $0 : without($0, putAway.contains)
-                },
-                in: current, now: now, assets: assetsByStableID, hidden: putAway
-            )
+            var leftOut = hidden()
+            func tell() -> (new: [PostSpec], gone: Set<String>, waits: Set<String>) {
+                whole.told(
+                    by: result.compactMap {
+                        leftOut.isDisjoint(with: $0.orderedAssetIDs) ? $0 : without($0, leftOut.contains)
+                    },
+                    in: current, now: now, assets: assetsByStableID, hidden: leftOut
+                )
+            }
+            var (new, gone, others) = tell()
+            // A piece that stays keeps its picture, and no other take of it comes.
+            while case let again = whole.repeats(
+                in: new, of: result, gone: gone, beside: current, assets: assetsByStableID,
+                signals: persisted.signals, plates: plates, configuration: Self.pipelineConfiguration
+            ), !again.isEmpty {
+                leftOut.formUnion(again)
+                (new, gone, others) = tell()
+            }
             waits.formUnion(others)
             let state = persisted.feedState, rest = current.filter { !gone.contains($0.id) }
             let told = state.tellingHistory

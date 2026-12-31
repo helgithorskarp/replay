@@ -54,6 +54,21 @@ struct ReaderChoicesTests {
         #expect(choices.loved.isEmpty)
     }
 
+    /// One of the pictures they loved was deleted in Photos, and an update tells the others in a
+    /// post of another name. The heart asks for what there still is, and for one at least.
+    @Test func theHeartDoesNotAskForWhatWasDeleted() {
+        var choices = ReaderChoices()
+        choices.love(.sample(id: "one", assetIDs: ["a", "b", "x"]), at: day)
+        let left = PostSpec.sample(id: "left", assetIDs: ["a", "b", "c"])
+        #expect(!choices.hasAHeart(left))
+        #expect(choices.hasAHeart(left) { $0 == "x" } && !choices.isLoved(left))
+        #expect(!choices.hasAHeart(.sample(id: "half", assetIDs: ["a", "c"])) { $0 == "x" })
+        #expect(!choices.hasAHeart(.sample(id: "other", assetIDs: ["c"])) { _ in true })
+        #expect(choices.unlove(left).isEmpty)
+        #expect(choices.unlove(left) { $0 == "x" } == ["one"])
+        #expect(choices.loved.isEmpty)
+    }
+
     /// They loved the whole day once and one picture of it another time. A tap that left the
     /// heart as red as it was would look like no tap at all.
     @Test func oneTapPutsTheHeartOut() {

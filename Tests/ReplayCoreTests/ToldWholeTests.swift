@@ -141,6 +141,50 @@ struct ToldWholeTests {
         #expect(Set(placed(whole(["a"], in: queue), result, into: queue).map(\.id)) == ["day", "b"])
     }
 
+    /// Lone pictures of three days in one post. Whoever met it was told none of those days.
+    @Test
+    func `A collection stays and opens no day`() {
+        var collection = post("gathered", ["0-0", "1-0", "2-0"])
+        collection.provenance.clusterID = "gathered:0-0"
+        let queue = [collection, post("a", ["0-1", "0-2"]), post("b", ["1-1"])]
+        #expect(whole(["gathered"], in: queue).posts.isEmpty)
+        let whole = whole(["gathered", "a"], in: queue)
+        #expect(whole.posts == ["a"])
+        #expect(whole.pieces.isEmpty)
+        let feed = placed(whole, [collection, post("day", ["0-1", "0-2", "0-3"]), post("new", ["2-3"])], into: queue)
+        #expect(feed.map(\.id) == ["gathered", "b", "day"])
+    }
+
+    /// The pipeline was not told of "piece", so it chose another take of the same shot.
+    @Test
+    func `Another take of what stays is found`() {
+        let queue = [post("a", ["0-0", "0-1"]), post("piece", ["0-2"]), post("b", ["1-0"])]
+        let whole = whole(["a"], in: queue), day = post("day", ["0-0", "0-1", "0-3", "0-4", "0-5"])
+        var assets = assets(), signals: [String: VisionSignals] = [:]
+        // Taken right after "0-2" and "1-0", and after "0-0", which goes into the day itself.
+        for (take, of) in [("0-3", "0-2"), ("0-4", "1-0"), ("0-5", "0-0")] {
+            let pressed = assets[of]!.creationDate
+            assets[take]?.creationDate = pressed.addingTimeInterval(4)
+        }
+        for (at, ids) in [["0-0", "0-5"], ["0-1"], ["0-2", "0-3"], ["1-0", "0-4"]].enumerated() {
+            for id in ids {
+                signals[id] = VisionSignals(
+                    assetID: id, aestheticScore: 0.8, featureVector: (0..<32).map { $0 == at ? 1 : 0 }
+                )
+            }
+        }
+        func repeats(gone: Set<String>, and others: [PostSpec] = []) -> Set<String> {
+            whole.repeats(
+                in: [day], of: [day] + others, gone: gone, beside: queue, assets: assets, signals: signals, plates: [:],
+                configuration: TuningConfiguration()
+            )
+        }
+        #expect(repeats(gone: ["a"]) == ["0-3"])
+        #expect(repeats(gone: []) == ["0-3"], "the pipeline knows of the others")
+        #expect(repeats(gone: ["a", "piece"]).isEmpty)
+        #expect(repeats(gone: ["a"], and: [post("evening", ["0-2", "2-0"])]).isEmpty, "it knew both")
+    }
+
     @Test
     func `For this run nobody has been to them`() {
         let queue = [post("a", ["0-0", "0-1"]), post("b", ["1-0"]), post("c", ["0-2"])]

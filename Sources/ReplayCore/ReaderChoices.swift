@@ -61,8 +61,10 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
     /// whole in it. One tap puts it out. Returns the ids they were kept under, which may not be
     /// `post.id`.
     @discardableResult
-    public mutating func unlove(_ post: PostSpec) -> Set<String> {
-        let gone = loved.filter { post.tellsAll(of: $0.post) }
+    public mutating func unlove(
+        _ post: PostSpec, without isDeleted: (String) -> Bool = { _ in false }
+    ) -> Set<String> {
+        let gone = loved.filter { post.tellsAll(of: $0.post, without: isDeleted) }
         loved.removeAll(where: gone.contains)
         return Set(gone.map(\.id))
     }
