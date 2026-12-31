@@ -373,7 +373,7 @@ struct FeedView: View {
     private func goToTheTop() {
         if let visiblePostID, model.isFarFromTheOpening(visiblePostID) {
             leftForTheTop = visiblePostID
-            look.messages.say(.wentUp)
+            look.messages.sayWithUndo(.wentUp)
         }
         model.requestBackToTop()
     }

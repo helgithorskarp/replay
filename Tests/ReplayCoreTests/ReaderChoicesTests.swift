@@ -54,17 +54,19 @@ struct ReaderChoicesTests {
         #expect(choices.loved.isEmpty)
     }
 
-    /// They loved the whole day once and one picture of it another time. A tap takes back the
-    /// heart of what is on the screen, and the next one the heart that still shows.
-    @Test func oneTapTakesBackOneHeart() {
+    /// They loved the whole day once and one picture of it another time. A tap that left the
+    /// heart as red as it was would look like no tap at all.
+    @Test func oneTapPutsTheHeartOut() {
         var choices = ReaderChoices()
         let whole = PostSpec.sample(id: "day", assetIDs: ["a", "b", "c"])
         choices.love(whole, at: day)
         choices.love(.sample(id: "one", assetIDs: ["a"]), at: day + 1)
-        #expect(choices.unlove(whole) == ["day"])
-        #expect(choices.loved.map(\.id) == ["one"] && choices.hasAHeart(whole))
-        #expect(choices.unlove(whole) == ["one"])
-        #expect(!choices.hasAHeart(whole))
+        choices.love(.sample(id: "other", assetIDs: ["d"]), at: day + 2)
+        #expect(choices.unlove(.sample(id: "alone", assetIDs: ["a"])) == ["one"])
+        #expect(choices.hasAHeart(whole), "the day keeps its own")
+        choices.love(.sample(id: "one", assetIDs: ["a"]), at: day + 1)
+        #expect(choices.unlove(whole) == ["day", "one"])
+        #expect(!choices.hasAHeart(whole) && choices.loved.map(\.id) == ["other"])
     }
 
     @Test func deletedPhotographsDropOutWhenItIsRead() {

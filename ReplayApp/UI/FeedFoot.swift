@@ -62,7 +62,7 @@ struct FeedFoot: View {
                 look.messages.withdraw(.kept)
                 // Of these posts the feed may hold none any more, and one tap by somebody who
                 // likes it too takes it away for good. In the feed the post stays.
-                if pager.kind == .loved { look.messages.say(.unloved) }
+                if pager.kind == .loved { look.messages.sayWithUndo(.unloved) }
             }
         }
     }

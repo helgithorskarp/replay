@@ -91,6 +91,12 @@ final class FeedMessages {
         next()
     }
 
+    /// What a tap has done, also aloud: whoever listens would never look for its Undo.
+    func sayWithUndo(_ message: FeedMessage) {
+        say(message)
+        Listener.say("\(message.words). Undo is on the screen.", first: true)
+    }
+
     /// Also aloud: it would be gone before somebody who listens had come to it.
     func sayAlmostFull() {
         say(.almostFull)

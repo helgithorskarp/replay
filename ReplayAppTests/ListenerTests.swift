@@ -261,6 +261,40 @@ final class ListenerTests: XCTestCase {
         XCTAssertEqual(heard, [], "it is back already")
     }
 
+    /// Nobody looks for a button they were not told of.
+    func testWhatATapHasDoneIsSaidWithItsUndo() async throws {
+        let store = UserDefaults.standard
+        let keys = ["replay.resumePostID", AppModel.lastPostAboveDefaultsKey]
+        let before = keys.map(store.object)
+        keys.forEach(store.removeObject)
+        defer { for (key, value) in zip(keys, before) { store.set(value, forKey: key) } }
+        let posts = (0..<6).map { post("p\($0)", ["\($0)"]) }
+        let model = model(posts)
+        posts.prefix(2).forEach(model.toggleLike)
+        let window = try open(FeedView(), of: model)
+        let isThere = try await until { model.onScreenPostID == "p0" }
+        XCTAssertTrue(isThere)
+        model.requestVisiblePost("p5")
+        let isDown = try await until { model.onScreenPostID == "p5" }
+        XCTAssertTrue(isDown)
+        heard = []
+        let name = element("\(Wordmark.name), back to the top", in: window)
+        XCTAssertEqual(name?.accessibilityActivate(), true, "\(labels(in: window))")
+        let isUp = try await until { model.onScreenPostID == "p0" && !heard.isEmpty }
+        XCTAssertTrue(isUp)
+        XCTAssertEqual(heard, ["Back at the top. Undo is on the screen."])
+
+        model.lovedShelf = model.lovedPosts
+        let isOpen = try await until { element("Loved, back to the top", in: window) != nil }
+        XCTAssertTrue(isOpen, "\(labels(in: window))")
+        heard = []
+        let heart = element("Remove from Loved", in: window)
+        XCTAssertEqual(heart?.accessibilityActivate(), true, "\(labels(in: window))")
+        let isSaid = try await until { !heard.isEmpty }
+        XCTAssertTrue(isSaid)
+        XCTAssertEqual(heard, ["Heart removed. Undo is on the screen."])
+    }
+
     func testPhotographsThatAreNeverShownAgainAreSaid() async throws {
         let first = post("a", ["1", "2"]), second = post("b", ["3"])
         let model = model([first, second, post("c", ["4"])])

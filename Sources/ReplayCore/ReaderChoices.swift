@@ -57,13 +57,12 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
         }
     }
 
-    /// Takes back the heart that was given to this post. One that has none of its own shows
-    /// those of the posts that lie whole in it, and they go together. Returns the ids they
-    /// were kept under, which may not be `post.id`.
+    /// Takes back every heart that shows on this post: its own, and those of the posts that lie
+    /// whole in it. One tap puts it out. Returns the ids they were kept under, which may not be
+    /// `post.id`.
     @discardableResult
     public mutating func unlove(_ post: PostSpec) -> Set<String> {
-        let gone = isLoved(post) ? loved.filter { $0.post.tellsTheSameStory(as: post) }
-            : loved.filter { post.tellsAll(of: $0.post) }
+        let gone = loved.filter { post.tellsAll(of: $0.post) }
         loved.removeAll(where: gone.contains)
         return Set(gone.map(\.id))
     }

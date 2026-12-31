@@ -256,6 +256,30 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertEqual(model.lovedPosts.map(\.id), ["c", "b", "a"])
     }
 
+    /// They loved a day once and a smaller post of it another time. One tap puts the heart
+    /// out, and Undo gives back both, whichever was given first.
+    func testUndoGivesBackEveryHeartThatTheTapTookAway() {
+        let day = post("day", ["1", "2", "3"]), half = post("half", ["1", "2"]), other = post("b", ["4"])
+        for order in [[day, other, half], [half, other, day]] {
+            let model = model([day, half, other])
+            for (hours, post) in zip([3.0, 2, 1], order) {
+                model.persisted.feedState.readerChoices
+                    .love(post, at: .now.addingTimeInterval(-hours * 3_600))
+            }
+            let all = order.reversed().map(\.id)
+            XCTAssertEqual(model.lovedPosts.map(\.id), all)
+            model.toggleLike(day)
+            XCTAssertFalse(model.isLiked(day))
+            XCTAssertEqual(model.lovedPosts.map(\.id), ["b"])
+            model.giveTheHeartBack()
+            XCTAssertEqual(model.lovedPosts.map(\.id), all)
+            model.toggleLike(half)
+            XCTAssertEqual(model.lovedPosts.map(\.id), all.filter { $0 != "half" })
+            model.giveTheHeartBack()
+            XCTAssertEqual(model.lovedPosts.map(\.id), all)
+        }
+    }
+
     /// Days later it is no slip. They love what they see, with every photograph in it.
     func testAHeartGivenLaterIsANewHeart() {
         let posts = ["a", "b"].map { post($0, [$0 + "1", $0 + "2"]) }
