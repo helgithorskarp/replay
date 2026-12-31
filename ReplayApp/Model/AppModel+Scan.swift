@@ -228,20 +228,24 @@ extension AppModel {
             }
             persisted.ioFailureReasons.removeValue(forKey: assetID)
             noteLooked(at: assetID, isCopy: result.isCopy)
+            // All of it is in memory, and known to be, before a file is waited for: the
+            // tables may be exchanged at every wait, with only what is known.
+            printsInMemory.ids.insert(assetID)
+            if let plate = result.plate { plates[assetID] = plate }
+            if !result.fullFeatureVector.isEmpty {
+                fullEmbeddings[assetID] = FeaturePrint(result.fullFeatureVector)
+            }
             // Nobody has read it yet, so it is read before it is shown like any other.
             if needsWords(assetID) { persisted.checkpoint.changedAssetIDs?.remove(assetID) }
             if hadToWait { await writeDownWhatIsOwed() }
             if !result.fullFeatureVector.isEmpty {
-                fullEmbeddings[assetID] = FeaturePrint(result.fullFeatureVector)
                 try? await persistence.appendEmbedding(
                     assetID: assetID, vector: result.fullFeatureVector
                 )
             }
             if let plate = result.plate {
-                plates[assetID] = plate
                 try? await persistence.appendPlate(assetID: assetID, plate: plate)
             }
-            printsInMemory.ids.insert(assetID)
         } else if persisted.signals[assetID] != nil {
             // Asked again only for its vector, and it is in iCloud today. What
             // was seen in it is still true, and so is the post it is in.

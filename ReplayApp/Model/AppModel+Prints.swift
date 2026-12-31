@@ -15,6 +15,9 @@ extension AppModel {
     /// Which of them are in the app's own memory.
     struct PrintsInMemory {
         var ids: Set<String> = []
+        /// How many of them the last exchange could not let go of. Every try reads both
+        /// files, so on a full iPhone the next one waits for another portion.
+        var stayed = 0
         /// They are being exchanged, and once at a time is enough.
         var areLeaving = false
         /// Sixteen megabytes. The first posts are chosen long before that.
@@ -24,24 +27,30 @@ extension AppModel {
     /// Whatever a scan has put in memory is a window into its file afterwards. Nothing
     /// else changes: one that is not in the file as it is here, because the iPhone is
     /// full, stays where it is.
-    func exchangePrints(of atLeast: Int = PrintsInMemory.portion) async {
-        guard printsInMemory.ids.count >= atLeast, !printsInMemory.ids.isEmpty,
+    /// - Parameter atLeast: nil for another portion.
+    func exchangePrints(of atLeast: Int? = nil) async {
+        let enough = atLeast ?? printsInMemory.stayed + PrintsInMemory.portion
+        guard printsInMemory.ids.count >= enough, !printsInMemory.ids.isEmpty,
               !printsInMemory.areLeaving else { return }
         let leaving = printsInMemory.ids, wipes = timesWiped, load = embeddingLoad
         printsInMemory = PrintsInMemory(areLeaving: true)
         defer { printsInMemory.areLeaving = false }
+        // The whole of a clip may be read ahead of the reader from here on, and its print
+        // is in memory before its plate is. So they are noted before anything else.
+        let glances = await Task.detached(priority: .utility) { [signals = persisted.signals] in
+            signals.values.filter { $0.isGlance == true }.map(\.assetID)
+        }.value
         let filed = await persistence.loadEmbeddings().vectors
         let filedPlates = await persistence.loadPlates()
-        var (prints, grey, staying, glances) = await Task.detached(priority: .utility) { [
-            fullEmbeddings, plates, signals = persisted.signals
+        var (prints, grey, staying) = await Task.detached(priority: .utility) { [
+            fullEmbeddings, plates
         ] in
             // The older windows too: each reading of the file is a map of all of it.
             let prints = Self.exchanged(fullEmbeddings, for: filed)
             let grey = Self.exchanged(plates, for: filedPlates)
             return (
                 prints.values, grey.values,
-                leaving.intersection(prints.staying.union(grey.staying)),
-                signals.values.filter { $0.isGlance == true }.map(\.assetID)
+                leaving.intersection(prints.staying.union(grey.staying))
             )
         }.value
         // Start over must not be handed back what it has just cleared, nor a phone that has
@@ -55,6 +64,7 @@ extension AppModel {
         let before = (fullEmbeddings, plates)
         (fullEmbeddings, plates) = (prints, grey)
         printsInMemory.ids.formUnion(staying)
+        printsInMemory.stayed = staying.count
         // Letting go of thousands takes as long as reading them.
         Task.detached { withExtendedLifetime(before) {} }
     }
@@ -119,7 +129,7 @@ extension AppModel {
         let clips = clipsThePagesCompare
         fullEmbeddings = fullEmbeddings.filter { clips.contains($0.key) }
         plates = [:]
-        printsInMemory.ids = []
+        (printsInMemory.ids, printsInMemory.stayed) = ([], 0)
         embeddingLoad = nil
     }
 }

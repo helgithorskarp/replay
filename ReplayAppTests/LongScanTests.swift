@@ -62,6 +62,25 @@ final class LongScanTests: XCTestCase {
         }
     }
 
+    /// The whole of a clip was read, ahead of the reader.
+    private func read(_ id: String, print: [Float], plate: GreyPlate?, in model: AppModel) async {
+        var headers: [String: Bool] = [:]
+        _ = await model.keep(AppModel.ReadPhotograph(
+            assetID: id,
+            asked: .init(
+                words: true, rest: true, framing: false, still: nil, labels: [],
+                header: false, smile: false
+            ),
+            words: ([], 1_024),
+            whole: VisionAnalysis(
+                signals: VisionSignals(assetID: id, aestheticScore: 0.5, featureVector: [1]),
+                cropHint: CropHint(frame: .card4x5), fullFeatureVector: print, plate: plate
+            ),
+            framing: nil, expression: nil, hasCameraMake: nil, origin: nil, clock: nil,
+            wasRefused: false
+        ), headers: &headers)
+    }
+
     /// A window into a file begins where its record stands there, and numbers of the app's
     /// own begin at nothing.
     private func isWindow(_ plate: GreyPlate?) -> Bool { (plate?.encoded.startIndex ?? 0) > 0 }
@@ -157,8 +176,7 @@ final class LongScanTests: XCTestCase {
         )
         let exchange = Task { await model.exchangePrints(of: 1) }
         await until { model.printsInMemory.areLeaving }
-        // The whole of a clip was read, ahead of the reader.
-        model.fullEmbeddings["clip"] = FeaturePrint(Self.print(of: 501))
+        await read("clip", print: Self.print(of: 501), plate: nil, in: model)
         await model.keep(
             Self.looked(at: "photo-2", print: Self.print(of: 502)), cameraMetadataUpdates: [:]
         )
@@ -167,6 +185,84 @@ final class LongScanTests: XCTestCase {
         XCTAssertEqual(model.fullEmbeddings["photo-2"], FeaturePrint(Self.print(of: 502)))
         XCTAssertEqual(model.fullEmbeddings["photo-3"], FeaturePrint(Self.print(of: 3)))
         XCTAssertEqual(model.fullEmbeddings.count, 25)
+    }
+
+    /// iOS asks for memory again and again, and each time the tables are exchanged while
+    /// one of these is half written down.
+    private func keepThroughWarnings(
+        in model: AppModel, _ keep: (_ number: Int) async -> Void
+    ) async {
+        var next = 0
+        for round in 0..<60 {
+            await look(at: 5_000 + round..<5_001 + round, in: model)
+            model.giveMemoryBack()
+            await until { model.printsInMemory.areLeaving }
+            // So that not always the same of its waits falls together with the same file.
+            for _ in 0..<round % 3 {
+                try? await model.persistence.appendPlate(assetID: "none", plate: Self.plate(of: 0))
+            }
+            while model.printsInMemory.areLeaving, next < 2_000 {
+                await keep(next)
+                next += 1
+            }
+        }
+        await until { !model.printsInMemory.areLeaving }
+        XCTAssertGreaterThan(next, 60)
+        XCTAssertEqual((0..<next).filter {
+            model.fullEmbeddings["photo-\($0)"] != FeaturePrint(Self.print(of: $0))
+        }, [], "prints")
+        XCTAssertEqual((0..<next).filter {
+            model.plates["photo-\($0)"] != Self.plate(of: $0)
+        }, [], "plates")
+    }
+
+    func testAPhotographHalfWrittenDownIsNotLost() async {
+        let model = scanning()
+        await look(at: 3_000..<3_200, in: model)
+        await keepThroughWarnings(in: model) { await look(at: $0..<$0 + 1, in: model) }
+    }
+
+    func testAClipHalfWrittenDownIsNotLost() async {
+        let model = scanning()
+        for number in 0..<2_000 {
+            await model.keep(
+                Self.looked(at: "photo-\(number)", print: [1], clip: true),
+                cameraMetadataUpdates: [:]
+            )
+        }
+        await keepThroughWarnings(in: model) {
+            await read(
+                "photo-\($0)", print: Self.print(of: $0), plate: Self.plate(of: $0), in: model
+            )
+        }
+    }
+
+    /// What it could not write it is asked to write again with the next thousands, and not
+    /// with every photograph.
+    func testAFullPhoneDoesNotReadItsFilesForEveryPhotograph() async {
+        let model = scanning()
+        PhoneState.tell(["REPLAY_DISK_FULL": "1"])
+        await look(at: 0..<4_000, in: model)
+        XCTAssertEqual(model.printsInMemory.ids.count, 4_000)
+        let watch = Task {
+            var hasExchanged = false
+            while !Task.isCancelled {
+                if model.printsInMemory.areLeaving { hasExchanged = true }
+                await Task.yield()
+            }
+            return hasExchanged
+        }
+        await look(at: 4_000..<4_050, in: model)
+        watch.cancel()
+        let hasExchanged = await watch.value
+        XCTAssertFalse(hasExchanged)
+        XCTAssertEqual(model.printsInMemory.ids.count, 4_050)
+        // There is room again.
+        PhoneState.tell()
+        await look(at: 4_050..<8_000, in: model)
+        XCTAssertEqual(model.fullEmbeddings.count, 8_000)
+        XCTAssertTrue(model.fullEmbeddings.values.allSatisfy { isWindow($0) })
+        XCTAssertTrue(model.plates.values.allSatisfy { isWindow($0) })
     }
 
     /// A feed is finished while the files are read, and an app that is away holds nothing.
