@@ -909,9 +909,14 @@ final class ComingBackTests: XCTestCase {
             // Seen before, so nothing of it is missing.
             "asset-0-0": AppModel.failedFetchReason,
         ]
+        state.checkpoint.didNotComeAt = ["away": .now]
         model.replacePersistedStateForTesting(state)
-        XCTAssertEqual(model.deferredAssetCount, 0)
+        XCTAssertEqual(model.deferredAssetCount, 1, "Settings says that it is missing")
+        XCTAssertFalse(model.hasDeferredFetchWork, "it was asked for today")
+        model.waitAgainForWhatDidNotCome(atOnce: false)
+        XCTAssertFalse(model.hasDeferredFetchWork)
         model.waitAgainForWhatDidNotCome()
+        XCTAssertTrue(model.hasDeferredFetchWork)
         XCTAssertEqual(model.deferredAssetCount, 1)
         XCTAssertEqual(model.persisted.ioFailureReasons["an-hour"], AppModel.failedFetchReason)
     }

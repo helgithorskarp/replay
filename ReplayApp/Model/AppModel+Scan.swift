@@ -209,17 +209,25 @@ extension AppModel {
         _ result: ScoredAsset, cameraMetadataUpdates: [String: Bool]
     ) async {
         let assetID = result.assetID
-        clearedAssetIDs.remove(assetID)
+        // Of one that was cropped in Photos the page stays up (`readAgainWhatWasChanged`).
+        if persisted.checkpoint.changedAssetIDs?.contains(assetID) != true {
+            clearedAssetIDs.remove(assetID)
+        }
+        if result.failureReason == Self.failedFetchReason { noteInVain(assetID) }
         if let signals = result.signals {
+            let hadToWait = persisted.ioFailureReasons[assetID] != nil
+            let known = persisted.signals[assetID]
             // A clip the feed was arranged by one moment of. Where the rest of it
             // says otherwise, it waits for an arrangement that knows.
-            picturesInDoubt.learn(signals, after: persisted.signals[assetID])
-            persisted.signals[assetID] = ReadBeforeShow.keepingWords(
-                of: persisted.signals[assetID], in: signals
-            )
-            persisted.cropHints[assetID] = result.cropHint
+            picturesInDoubt.learn(signals, after: known)
+            // One moment of a clip that is known as a whole says nothing new.
+            if known == nil || known?.isGlance == true || signals.isGlance != true {
+                persisted.signals[assetID] = ReadBeforeShow.keepingWords(of: known, in: signals)
+                persisted.cropHints[assetID] = result.cropHint
+            }
             persisted.ioFailureReasons.removeValue(forKey: assetID)
             noteLooked(at: assetID, isCopy: result.isCopy)
+            if hadToWait { await writeDownWhatIsOwed() }
             if !result.fullFeatureVector.isEmpty {
                 fullEmbeddings[assetID] = FeaturePrint(result.fullFeatureVector)
                 try? await persistence.appendEmbedding(

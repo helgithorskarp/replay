@@ -22,8 +22,12 @@ extension AppModel {
             guard !Task.isCancelled else { return }
             libraryCheck = nil
             libraryHasNews = differs
+            // The running pass goes on with the list it began with, for minutes.
+            if differs, isIndexing { await takeOutWhatWentWhileReading() }
             var isOwed = differs || isBehind
-            if !isOwed, hasDeferredFetchWork {
+            // Over the network there is, iCloud was asked already.
+            if !isOwed, hasDeferredFetchWork,
+               askedICloudAtChange != DeferredFetchGate.shared.changes {
                 isOwed = someMayBeFetched(await DeferredFetchGate.shared.reading())
             }
             guard isOwed else { return }
@@ -42,14 +46,23 @@ extension AppModel {
             || lostToTheirPosts.contains { !isCopy($0) }
     }
 
-    /// Whether photographs, or hearts in Photos, have come or gone since the index was written.
+    /// Whether photographs, or hearts in Photos, have come or gone since the index was written,
+    /// or somebody has cropped one there or put its date or its place right.
     func libraryDiffers() async -> Bool {
-        let known = persisted.assets
+        let known = persisted.assets, byID = assetsByStableID
+        // What was changed on another device can take its time to get here.
+        let since = (persisted.checkpoint.lastCompletedAt ?? .now).addingTimeInterval(-30 * 86_400)
         let library = photoLibrary
         // Off the main actor: a hundred thousand of them is a dropped frame.
         return await Task.detached(priority: .utility) {
             guard await library.assetIdentifiers() == Set(known.map(\.stableID)) else { return true }
-            return await library.hearts() != Set(known.lazy.filter(\.isFavorite).map(\.stableID))
+            guard await library.hearts() == Set(known.lazy.filter(\.isFavorite).map(\.stableID))
+            else { return true }
+            var news = NewsFromPhotos()
+            for record in await library.fetchMetadata(changedSince: since) {
+                if let before = byID[record.stableID] { news.compare(record, with: before) }
+            }
+            return !news.cropped.union(news.newDay).union(news.newPlace).isEmpty
         }.value
     }
 
@@ -185,6 +198,85 @@ extension AppModel {
         }).union(goneWhileReading)
     }
 
+    /// Somebody has put the day or the place of these right in Photos. Their posts say so from
+    /// now on, and stay what they were: with their heart, their song and their place.
+    func tellAgain(newDay: Set<String>, newPlace: Set<String>) async {
+        let moved = newDay.union(newPlace)
+        let told = (persisted.feedState.queue + persisted.feedState.readerChoices.loved.map(\.post))
+            .filter { !moved.isDisjoint(with: $0.orderedAssetIDs) }
+        guard !told.isEmpty else { return }
+        let (assets, signals, known) = (persisted.assets, persisted.signals, assetsByStableID)
+        let own = Set(persisted.preferences.namedPlaces.values)
+        let again = await Task.detached(priority: .utility) {
+            let namer = newPlace.isEmpty ? nil : Self.placeNames.map {
+                PlaceNamer(
+                    resolver: $0, assets: assets, signals: signals,
+                    placeIdentity: .build(assets: assets, deviceTimeZone: .current),
+                    pinnedNames: own, deviceTimeZone: .current
+                )
+            }
+            return told.map { post in
+                // The words are written as after a deletion, here of a picture that never was.
+                var whole = post
+                whole.orderedAssetIDs.append("")
+                whole.madeOf = nil
+                if post.archetype != .thenAndNow { whole.archetype = .heroShot }
+                if let namer, let facts = post.captionInputs, !facts.placeWasRead,
+                   !newPlace.isDisjoint(with: post.orderedAssetIDs),
+                   !own.contains(facts.placeName ?? "") {
+                    let name = namer.name(for: post.orderedAssetIDs.compactMap { known[$0] })
+                    whole.captionInputs?.placeName = name.town
+                    whole.captionInputs?.venueName = name.venue
+                }
+                guard let now = whole.removing(
+                    [""], assets: known, deviceTimeZone: .current,
+                    configuration: Self.pipelineConfiguration
+                ) else { return post }
+                return now
+            }
+        }.value
+        func now(_ post: PostSpec) -> PostSpec {
+            var post = post
+            guard let new = again.first(where: { $0.id == post.id }) else { return post }
+            (post.headline, post.subhead) = (new.headline, new.subhead)
+            (post.captionInputs, post.captionFamily) = (new.captionInputs, new.captionFamily)
+            post.captionNamesNothing = new.captionNamesNothing
+            return post
+        }
+        persisted.feedState.queue = persisted.feedState.queue.map(now)
+        var loved = persisted.feedState.readerChoices.loved
+        for at in loved.indices { loved[at].post = now(loved[at].post) }
+        persisted.feedState.readerChoices.loved = loved
+    }
+
+    /// Their posts stay up, and one that nobody can read now keeps what was known of it.
+    private func readAgainWhatWasChanged(passGen: Int) async {
+        guard let all = persisted.checkpoint.changedAssetIDs else { return }
+        let changed = all.filter { persisted.signals[$0] != nil }.sorted()
+        let shown = changed.filter { isCleared($0, isNew: false) }
+        let known = persisted.signals.filter { all.contains($0.key) }
+        persisted.checkpoint.scoredAssetIDs.subtract(changed)
+        unmeasurableAssetIDs.subtract(changed)
+        for id in changed {
+            persisted.signals[id]?.recognizedText = nil
+            persisted.signals[id]?.textReadLongestSide = nil
+            persisted.signals[id]?.framing = nil
+        }
+        _ = await look(at: LookLine(changed), readsHeaders: false, passGen: passGen) { _ in nil }
+        _ = await read(shown, width: { scoringWidth }, passGen: passGen)
+        guard passGen == passGeneration else { return }
+        let looked = persisted.checkpoint.scoredAssetIDs
+        let left = Set(changed.filter { !looked.contains($0) } + shown.filter(needsWords))
+        for id in left {
+            persisted.signals[id] = known[id]
+            persisted.ioFailureReasons[id] = nil
+        }
+        persisted.checkpoint.scoredAssetIDs.formUnion(changed)
+        persisted.checkpoint.changedAssetIDs = left.isEmpty ? nil : left
+        clearedAssetIDs.subtract(changed)
+        enforceHardExclusions()
+    }
+
     // MARK: Reading them
 
     /// How many new photographs to read before the first of their posts is
@@ -203,6 +295,7 @@ extension AppModel {
     func catchUp(reason: IndexReason, passGen: Int, isOwed: Bool) async {
         persisted.checkpoint.hasDeferredLibraryChange = true
         heldBack = []
+        isOwedOnDisk = false
         startPassWatchdogIfNeeded()
         defer {
             indexingProgress = nil
@@ -215,8 +308,10 @@ extension AppModel {
             guard await remakeFeed(passGen: passGen) else { return }
             owesTheWalls = false
         }
+        await readAgainWhatWasChanged(passGen: passGen)
         await readTheRestOfTheFeed(passGen: passGen)
         await putBackWhatWasCut(passGen: passGen)
+        await takeWhatHasComeByItself(passGen: passGen)
         let pending = await photographsToRead()
         if await passShouldLeave(passGen: passGen, at: "catchUp.feed") { return }
         let startingIDs = Set(persisted.feedState.queue.map(\.id))
@@ -240,6 +335,7 @@ extension AppModel {
             }
             guard await read(
                 pending, onThePhone: here, startingIDs: startingIDs, inFull: inFull,
+                isOwed: isOwed || owed > 0 || asked || owesTheWhole || owesTheWalls,
                 passGen: passGen
             ) else { return }
             if deferredAssetCount < waitingInCloud, deferredDraftIsLive {
@@ -250,6 +346,10 @@ extension AppModel {
         await lookAtWhatWasPutAway(passGen: passGen)
         if await passShouldLeave(passGen: passGen, at: "catchUp") { return }
         persisted.checkpoint.hasDeferredLibraryChange = false
+        // Of some it was heard after the last arrangement that no camera took them.
+        heldBack.formUnion((persisted.checkpoint.unrankedAssetIDs ?? [])
+            .filter { picturesInDoubt.holdsBack($0) })
+        if !hasDeferredFetchWork { persisted.checkpoint.isAskedToFetch = nil }
         persisted.checkpoint.unrankedAssetIDs = heldBack.isEmpty ? nil : heldBack
         completePass()
         let values: [String: Double] = [
@@ -292,7 +392,7 @@ extension AppModel {
         let looked = persisted.checkpoint.scoredAssetIDs
         let exclusions = MetadataExclusions(feedState: persisted.feedState)
         let configuration = Self.pipelineConfiguration
-        let waiting = inICloud
+        let waiting = inICloud, inVain = askedForBefore
         let told = persisted.feedState.queue.map { post in
             post.orderedAssetIDs.compactMap { assetsByStableID[$0]?.creationDate }
         }
@@ -301,7 +401,7 @@ extension AppModel {
                 MetadataPrefilter.run(
                     assets: assets, exclusions: exclusions, configuration: configuration
                 ).includedAssets.filter { !looked.contains($0.stableID) },
-                waiting: waiting, told: told
+                waiting: waiting, inVain: inVain, told: told
             )
         }.value
     }
@@ -317,8 +417,13 @@ extension AppModel {
     /// - Parameter here: so many at the front do not have to come out of iCloud first.
     private func read(
         _ pending: [AssetRecord], onThePhone here: Int, startingIDs: Set<String>,
-        inFull: Bool, passGen: Int
+        inFull: Bool, isOwed: Bool, passGen: Int
     ) async -> Bool {
+        func isWorthArranging() -> Bool {
+            isOwed || pending.map(\.stableID).contains {
+                persisted.signals[$0] != nil && persisted.ioFailureReasons[$0] == nil
+            }
+        }
         var nextRound = Self.firstRound
         let newAssetIDs = Set(pending.map(\.stableID))
             .union(persisted.checkpoint.unrankedAssetIDs ?? [])
@@ -338,6 +443,7 @@ extension AppModel {
             else { return nil }
             if count == nextRound { nextRound *= 4 }
             applyCameraMetadataUpdates(&stagedCameraHeaders)
+            guard isWorthArranging() else { return nil }
             return await putIn(
                 newAssetIDs, startingIDs: startingIDs,
                 libraryIsRead: false, inFull: inFull, passGen: passGen
@@ -353,6 +459,7 @@ extension AppModel {
             await savePersisted()
             return false
         }
+        guard isWorthArranging() else { return true }
         waitIsFinishing = true
         updateWaitLine()
         return await putIn(
@@ -564,5 +671,23 @@ extension AppModel {
         return result.filter { before.contains($0.id) }
             + result.filter { !keptIDs.contains($0.id) }
             + result.filter { keptIDs.contains($0.id) && !before.contains($0.id) }
+    }
+}
+
+/// What somebody has done in Photos to pictures the app knows. An album is none of it.
+struct NewsFromPhotos: Sendable {
+    /// Those with a heart now, and those that were cropped or turned.
+    var marked: Set<String> = [], cropped: Set<String> = []
+    var newDay: Set<String> = [], newPlace: Set<String> = []
+
+    mutating func compare(_ now: AssetRecord, with known: AssetRecord) {
+        let id = now.stableID
+        if now.isFavorite, !known.isFavorite { marked.insert(id) }
+        if (now.pixelWidth, now.pixelHeight) != (known.pixelWidth, known.pixelHeight) {
+            cropped.insert(id)
+        }
+        // The index keeps no more than a thousandth of a second.
+        if abs(now.creationDate.timeIntervalSince(known.creationDate)) > 1 { newDay.insert(id) }
+        if now.coordinate != known.coordinate { newPlace.insert(id) }
     }
 }

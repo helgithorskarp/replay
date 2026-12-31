@@ -58,6 +58,15 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     var walls: Int?
     /// Posts that have lost pictures nobody has read yet (`AppModel+Shortened`). Nil is none.
     var shortened: [ShortenedPost]?
+    /// How many of the library no pass will ever look at, as the last one that finished
+    /// left them: recordings of the screen, what has no date.
+    var neverLookedAt: Int?
+    /// Photographs that were cropped or turned in Photos, until they have been read again.
+    var changedAssetIDs: Set<String>?
+    /// When iCloud was asked for a photograph in vain. It is asked again a day later.
+    var didNotComeAt: [String: Date]?
+    /// Somebody has tapped "Fetch over Wi-Fi", and it is not done yet.
+    var isAskedToFetch: Bool?
 
     init() {}
 
@@ -110,6 +119,10 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         walls = try container.decodeIfPresent(Int.self, forKey: .walls)
         shortened = (try? container.decodeIfPresent([ShortenedPost].self, forKey: .shortened))
             ?? nil
+        neverLookedAt = try container.decodeIfPresent(Int.self, forKey: .neverLookedAt)
+        changedAssetIDs = try container.decodeIfPresent(Set<String>.self, forKey: .changedAssetIDs)
+        didNotComeAt = try container.decodeIfPresent([String: Date].self, forKey: .didNotComeAt)
+        isAskedToFetch = try container.decodeIfPresent(Bool.self, forKey: .isAskedToFetch)
     }
 }
 

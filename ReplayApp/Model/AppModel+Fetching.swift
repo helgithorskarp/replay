@@ -37,6 +37,14 @@ extension AppModel {
             || !isFull && (reading.hasExternalPower || (isOpen && reading.canSpareIt))
     }
 
+    /// Whom the running pass works for, or the next one would. A tap on "Fetch over Wi-Fi"
+    /// holds until it is done, whatever began the pass.
+    var whoAsks: IndexReason? {
+        let isByItself = [nil, .initial, .libraryChange].contains(passRunningReason)
+        return isByItself && persisted.checkpoint.isAskedToFetch == true
+            ? .fetchWaiting : passRunningReason
+    }
+
     /// Whether the running pass may go on downloading. Any of it can end in the middle
     /// of one: Wi-Fi, the charger or the battery. What was left then waits for the next
     /// pass: a permission that came back halfway would count the photos skipped meanwhile
@@ -48,7 +56,7 @@ extension AppModel {
     ) -> Bool {
         func may(isOpen: Bool) -> Bool {
             Self.mayFetch(
-                reason: passRunningReason, isOpen: isOpen, isFull: storageIsFull,
+                reason: whoAsks, isOpen: isOpen, isFull: storageIsFull,
                 reading: reading
             )
         }
@@ -84,7 +92,8 @@ extension AppModel {
     /// not given out, and asking again at once would go on for as long as the app is
     /// open.
     func fetchWhatWaits() {
-        guard isOpen, !storageIsFull, persisted.checkpoint.lastCompletedAt != nil,
+        guard isOpen, !storageIsFull || whoAsks == .fetchWaiting,
+              persisted.checkpoint.lastCompletedAt != nil,
               photoAuthorization == .authorized || photoAuthorization == .limited,
               !isIndexing, passLaunchInFlight == nil, hasDeferredFetchWork,
               askedICloudAtChange != DeferredFetchGate.shared.changes,
@@ -115,7 +124,7 @@ extension AppModel {
     /// Whether a pass that nobody asked for would bring some of what waits.
     func someMayBeFetched(_ reading: DeferredFetchGate.Reading) -> Bool {
         someCanBeRead(over: reading) || Self.passMayFetch(
-            reason: .libraryChange,
+            reason: whoAsks ?? .libraryChange,
             waiting: awaitedAssetCount,
             hasFinishedAPass: persisted.checkpoint.lastCompletedAt != nil,
             isOpen: isOpen, isFull: storageIsFull, reading: reading
@@ -158,14 +167,51 @@ extension AppModel {
         isLeftAlone || wokeUpAt.map { ContinuousClock.now - $0 < .seconds(60) } ?? false
     }
 
-    /// What was asked for once and did not come waits like the rest when somebody
-    /// asks again. Without it their tap found nothing waiting, asked for nothing,
-    /// and only the second one did.
-    func waitAgainForWhatDidNotCome() {
-        for (id, reason) in persisted.ioFailureReasons
-        where reason == Self.failedFetchReason && needsWords(id)
-            && assetsByStableID[id].map(Self.isTooLongToFetch) != true {
+    /// What was asked for in vain waits like the rest a day later, and when somebody asks
+    /// again. Without it only their second tap asked for anything.
+    func waitAgainForWhatDidNotCome(atOnce: Bool = true) {
+        for id in persisted.ioFailureReasons.keys
+        where didNotCome(id) && (atOnce || isAwaited(id)) {
             persisted.ioFailureReasons[id] = Self.deferredFetchReason
+        }
+    }
+
+    /// iCloud was asked for it in vain, and somebody still wants to look at it or read it.
+    func didNotCome(_ id: String) -> Bool {
+        persisted.ioFailureReasons[id] == Self.failedFetchReason && needsWords(id)
+            && assetsByStableID[id].map(Self.isTooLongToFetch) != true
+    }
+
+    /// Whether the next pass that may would ask iCloud for it.
+    func isAwaited(_ id: String) -> Bool {
+        if persisted.ioFailureReasons[id] == Self.deferredFetchReason { return true }
+        let asked = persisted.checkpoint.didNotComeAt?[id] ?? .distantPast
+        return didNotCome(id) && Date.now.timeIntervalSince(asked) > 86_400
+    }
+
+    func noteInVain(_ id: String) {
+        persisted.checkpoint.didNotComeAt = (persisted.checkpoint.didNotComeAt ?? [:])
+            .merging([id: .now]) { $1 }
+    }
+
+    /// What lay in iCloud only may have come to the phone since, because somebody opened it in
+    /// Photos. To find out takes no network, so some are asked about in every pass.
+    func takeWhatHasComeByItself(passGen: Int) async {
+        let away = persisted.ioFailureReasons.filter {
+            $0.value == Self.deferredFetchReason || $0.value == Self.failedFetchReason
+        }.keys.sorted().shuffled().prefix(200)
+        let start = ContinuousClock.now
+        for id in away where ContinuousClock.now - start < .seconds(5) {
+            let isHere = assetsByStableID[id]?.mediaType == .video
+                ? await picturesToRead.film(id, false) != nil
+                : await picturesToRead.photograph(id, false) != nil
+            guard !Task.isCancelled, passGen == passGeneration else { return }
+            guard isHere else { continue }
+            persisted.ioFailureReasons[id] = nil
+            persisted.checkpoint.copies?.remove(id)
+            if persisted.signals[id] == nil {
+                persisted.checkpoint.scoredAssetIDs.remove(id)
+            } else if needsWords(id) { owe([id]) }
         }
     }
 }
@@ -178,16 +224,17 @@ enum FetchOrder {
     static let daysOfOneOccasion = 3
 
     /// Those that are on the phone, then what was taken on the days the feed already
-    /// tells of, then everything else. The newest first each time.
+    /// tells of, then all else, then what was asked for in vain. The newest first each time.
     ///
     /// - Parameter told: for every post, when its photographs were taken.
     static func sorted(
-        _ pending: [AssetRecord], waiting: Set<String>, told: [[Date]],
+        _ pending: [AssetRecord], waiting: Set<String>, inVain: Set<String> = [], told: [[Date]],
         calendar: Calendar = .current
     ) -> [AssetRecord] {
         let days = waiting.isEmpty ? [] : days(of: told, calendar: calendar)
         func turn(_ record: AssetRecord) -> Int {
             guard waiting.contains(record.stableID) else { return 0 }
+            if inVain.contains(record.stableID) { return 3 }
             return days.contains(calendar.startOfDay(for: record.creationDate)) ? 1 : 2
         }
         return pending.map { (turn($0), $0) }.sorted {

@@ -480,6 +480,7 @@ extension AppModel {
         var sent: [String: OnItsWay] = [:]
         var films: [String: Task<ReadPhotograph, Never>] = [:]
         var isCalledOff = false
+        let hadWiFi = DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork
         await withTaskGroup(of: ReadPhotograph?.self) { group in
             @MainActor func dispatch() {
                 let wanted = width()
@@ -554,6 +555,13 @@ extension AppModel {
                     sent.values.forEach { $0.cancel() }
                     if waitIsFinishing { group.cancelAll() } else { films.values.forEach { $0.cancel() } }
                 }
+                // Nothing that was begun on Wi-Fi goes on without it. It is asked for again.
+                let isCutOff = hadWiFi
+                    && !DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork
+                if isCutOff {
+                    (Array(coming.values) + sent.values).forEach { $0.cancel() }
+                    films.values.forEach { $0.cancel() }
+                }
                 if answer == nil, !isCalledOff { tick() }
                 guard var result = answer else { continue }
                 sent[result.assetID] = nil
@@ -574,7 +582,7 @@ extension AppModel {
                 if isCalledOff, result.asked.words
                     ? result.words == nil || isUnheard
                     : result.asked.framing && result.framing == nil { continue }
-                if isCalledOff, result.hasCameraMake == nil { result.fileWasFetched = false }
+                if isCalledOff || isCutOff, result.hasCameraMake == nil { result.fileWasFetched = false }
                 count += 1
                 if result.fileWasFetched {
                     files += 1
@@ -681,6 +689,7 @@ extension AppModel {
             persisted.ioFailureReasons[id] = Self.failedReadingReason
             lesson = .refused
         }
+        if result.fetch == .came { await writeDownWhatIsOwed() }
         notePassHeartbeat()
         try? await persistence.appendVisionCheckpoint(
             assetID: id,
@@ -822,7 +831,7 @@ extension AppModel {
                     )
                 } catch is WordReader.NobodyLooked {
                     wasUnheard = true
-                } catch { wasRefused = true }
+                } catch { wasRefused = !Task.isCancelled }
                 // It comes while it is read, and can break off.
                 if fetch == .came, words == nil, !wasRefused, !wasUnheard {
                     fetch = .failed

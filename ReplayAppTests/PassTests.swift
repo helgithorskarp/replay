@@ -642,7 +642,7 @@ final class PassTests: XCTestCase {
         XCTAssertEqual(next.deferredAssetCount, 0)
     }
 
-    /// Only one of the two comes. The other is asked for again another time, and once a pass.
+    /// Only one of the two comes. The other is asked for again a day later.
     func testWhatDidNotComeIsAskedForInTheNextPass() async throws {
         let (model, ids) = await shortenedPost()
         DeferredFetchGate.shared.pretended = Self.home
@@ -650,13 +650,17 @@ final class PassTests: XCTestCase {
         let pictures = Self.pictures(away: ["away-1", "away-2"])
         model.picturesToRead.photograph = { id, mayFetch in
             guard id == "away-2" else { return await pictures.photograph(id, mayFetch) }
-            asked.withLock { $0 += 1 }
+            if mayFetch { asked.withLock { $0 += 1 } }
             return nil
         }
         await catchUp(model)
         XCTAssertEqual(queue(model).last, ["a", "away-1", "b", "c", "d"])
         XCTAssertEqual(asked.withLock { $0 }, 1)
-        let next = try await reopened(model, away: ["away-1", "away-2"])
+        await catchUp(model)
+        XCTAssertEqual(asked.withLock { $0 }, 1, "not twice on one day")
+        let next = try await reopened(model, away: ["away-1", "away-2"]) {
+            $0.checkpoint.didNotComeAt?["away-2"] = .now.addingTimeInterval(-90_000)
+        }
         await catchUp(next)
         XCTAssertEqual(queue(next).last, ids)
     }
@@ -963,7 +967,6 @@ final class PassTests: XCTestCase {
             DeferredFetchGate.shared.pretended = Self.home
             for _ in 0..<3 {
                 model.fetchesToRead = FetchesToRead()
-                model.didNotComeInARow = []
                 await catchUp(model)
             }
             XCTAssertEqual(
@@ -971,6 +974,364 @@ final class PassTests: XCTestCase {
                 "\(last) came"
             )
         }
+    }
+
+    // MARK: Nothing learned
+
+    /// A finished feed over the first photographs of the simulator's library.
+    private func libraryModel(
+        _ count: Int, read: Bool = true, known: (inout [AssetRecord]) -> Void = { _ in }
+    ) async throws -> (AppModel, PretendPhone, [String]) {
+        let phone = try PretendPhone()
+        PretendPhone.removeLibraryFile()
+        var records = await PhotoLibraryAdapter().fetchMetadata().filter { $0.mediaType == .photo }
+        try XCTSkipIf(records.count < count, "there is no library here")
+        records = records.suffix(count)
+        let ids = records.map(\.stableID)
+        phone.inLibrary = Set(ids)
+        phone.writeLibrary()
+        for at in records.indices { records[at].hasCameraMetadata = true }
+        known(&records)
+        let model = makeModel(records, posts: ids.map { [$0] }, read: read ? Set(ids) : [])
+        model.persistence = AppPersistence(root: phone.folder)
+        model.photoAuthorization = .authorized
+        // Looked at, and without a print. Else each of them would be looked at again for it.
+        for id in ids { model.persisted.signals[id]?.featureVector = [] }
+        return (model, phone, ids)
+    }
+
+    private static let film = AssetRecord(
+        stableID: "film", creationDate: .now.addingTimeInterval(-90_000), mediaType: .video,
+        duration: 3_600
+    )
+
+    /// A film of an hour that is only in iCloud says nothing new, and neither does the same
+    /// one the next night.
+    func testWhereNothingWasLearnedNothingIsArranged() async throws {
+        let (model, _, ids) = try await libraryModel(4)
+        model.musicLibrary = try MusicLibrary.load()
+        model.persisted.assets.append(Self.film)
+        model.rebuildAssetIndex()
+        // Every arrangement writes down how long it took.
+        model.rebuildSeconds = -1
+        await catchUp(model)
+        XCTAssertEqual(model.persisted.ioFailureReasons["film"], AppModel.failedFetchReason)
+        XCTAssertEqual(model.rebuildSeconds, -1)
+
+        // With a photograph beside it there is something to arrange.
+        model.persisted.signals[ids[0]] = nil
+        model.persisted.checkpoint.scoredAssetIDs.subtract([ids[0], "film"])
+        await catchUp(model)
+        XCTAssertNotNil(model.persisted.signals[ids[0]])
+        XCTAssertNotEqual(model.rebuildSeconds, -1)
+
+        // And so there is where an earlier pass still owes somebody a post.
+        model.rebuildSeconds = -1
+        model.owe([ids[1]])
+        await catchUp(model)
+        XCTAssertNotEqual(model.rebuildSeconds, -1)
+    }
+
+    /// Nobody will ever look at a recording of the screen, and the night has no work for it.
+    func testWhatIsNeverLookedAtIsNoUnfinishedWork() async {
+        var recording = Self.film
+        recording.stableID = "recording"
+        recording.sourceHints = [.screenRecording]
+        let model = makeModel([Self.photograph("a"), recording], posts: [["a"]], read: ["a"])
+        await catchUp(model)
+        XCTAssertEqual(
+            BackgroundPassPolicy.request(for: model.backgroundWorkState).reason, .settled
+        )
+        // One that has come since is another matter.
+        model.persisted.assets.append(Self.photograph("new"))
+        XCTAssertEqual(
+            BackgroundPassPolicy.request(for: model.backgroundWorkState).reason, .scoringIncomplete
+        )
+    }
+
+    /// iCloud was asked over this Wi-Fi and gave nothing out. Photos says that something has
+    /// changed, and none of it is a photograph.
+    func testANoticeFromPhotosAsksICloudForNothingTwice() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, _, ids) = try await libraryModel(4)
+        model.persisted.signals[ids[3]] = nil
+        model.persisted.ioFailureReasons[ids[3]] = AppModel.deferredFetchReason
+        model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+        model.persisted.feedState.queue.removeLast()
+        model.askedICloudAtChange = DeferredFetchGate.shared.changes
+        model.checkLibrary()
+        await model.libraryCheck?.value
+        XCTAssertNil(model.indexTask)
+        // Another network is asked.
+        model.askedICloudAtChange = DeferredFetchGate.shared.changes - 1
+        model.checkLibrary()
+        await model.libraryCheck?.value
+        XCTAssertNotNil(model.indexTask)
+        await model.indexTask?.value
+    }
+
+    // MARK: Changed in Photos
+
+    private static let street = RecognizedTextLine(text: "Harbour Street", confidence: 1)
+
+    /// It was cropped, so what was read on it and where its people stand is another matter
+    /// now. Its post stays where it is.
+    func testAPictureCroppedInPhotosIsReadAgain() async throws {
+        let (model, _, ids) = try await libraryModel(4) { $0[1].pixelWidth += 300 }
+        for id in ids { model.persisted.signals[id]?.recognizedText = [Self.street] }
+        let differs = await model.libraryDiffers()
+        XCTAssertTrue(differs)
+        await model.indexLibrary(reason: .libraryChange)
+        XCTAssertNil(model.persisted.signals[ids[1]]?.recognizedText)
+        XCTAssertNotNil(model.persisted.signals[ids[1]]?.textReadLongestSide)
+        XCTAssertNotNil(model.persisted.signals[ids[0]]?.recognizedText, "nobody touched it")
+        XCTAssertEqual(model.posts.map(\.id), ids.map { "post-\($0)" })
+        let stillDiffers = await model.libraryDiffers()
+        XCTAssertFalse(stillDiffers)
+    }
+
+    /// Whoever puts a date or a place right in Photos finds the post saying it, with its heart
+    /// and where it was.
+    func testAPostSaysTheDayAndThePlaceItWasGivenInPhotos() async throws {
+        let far = Coordinate(latitude: -48.9, longitude: -123.4)
+        let (model, _, ids) = try await libraryModel(4) {
+            $0[1].creationDate -= 9 * 86_400
+            $0[1].coordinate = far
+        }
+        let wrong = try XCTUnwrap(model.assetsByStableID[ids[1]]?.creationDate)
+        for at in model.persisted.feedState.queue.indices {
+            model.persisted.feedState.queue[at].captionInputs = CaptionInputs(
+                startDate: wrong, endDate: wrong, season: .spring,
+                deviceTimeZoneIdentifier: TimeZone.current.identifier, placeName: "Far Harbour",
+                assetCount: 1
+            )
+        }
+        model.toggleLike(model.posts[1])
+        let differs = await model.libraryDiffers()
+        XCTAssertTrue(differs)
+        await model.indexLibrary(reason: .libraryChange)
+        XCTAssertEqual(model.posts.map(\.id), ids.map { "post-\($0)" })
+        let post = model.posts[1], right = try XCTUnwrap(model.assetsByStableID[ids[1]])
+        let told = try XCTUnwrap(post.captionInputs)
+        XCTAssertEqual(told.startDate, right.creationDate)
+        XCTAssertNotEqual(told.placeName, "Far Harbour")
+        XCTAssertNotEqual(post.headline, "Kitchen")
+        XCTAssertEqual(post.trackID, "track")
+        XCTAssertTrue(model.isLiked(post))
+        XCTAssertEqual(
+            model.persisted.feedState.readerChoices.loved.first?.post.captionInputs, told
+        )
+        XCTAssertEqual(model.posts[0].headline, "Kitchen", "nobody touched that one")
+        let stillDiffers = await model.libraryDiffers()
+        XCTAssertFalse(stillDiffers)
+    }
+
+    /// A pass takes minutes, and the photograph is deleted meanwhile.
+    func testAPhotographDeletedDuringACatchUpLeavesAtOnce() async throws {
+        let (model, standing, ids) = try await standingPass()
+        let phone = try PretendPhone()
+        phone.inLibrary = Set(ids.dropFirst())
+        phone.writeLibrary()
+        model.checkLibrary()
+        await model.libraryCheck?.value
+        for _ in 0..<100 where model.persisted.feedState.queue.count == ids.count {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(queue(model), ids.dropFirst().map { [$0] })
+        XCTAssertTrue(model.isIndexing, "nobody waited for the pass")
+        model.passGeneration &+= 1
+        standing.cancel()
+    }
+
+    // MARK: Owed
+
+    /// They were looked at, and the app was ended before they had a post.
+    func testWhatWasLookedAtBeforeTheAppWasEndedIsOwedItsPost() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        let disk = AppPersistence(root: root)
+        try await disk.save(
+            makeModel([Self.photograph("a")], posts: [["a"]], read: ["a"]).persisted
+        )
+        let new = Set((0..<8).map { "new-\($0)" })
+        for id in new.sorted() {
+            try await disk.appendVisionCheckpoint(
+                assetID: id,
+                signal: VisionSignals(assetID: id, aestheticScore: 0.5, featureVector: [1]),
+                cropHint: nil, failureReason: nil, hasCameraMake: nil, origin: nil, clock: nil
+            )
+        }
+        let next = AppModel(photoLibrary: PhotoLibraryAdapter())
+        next.persistence = AppPersistence(root: root)
+        try await next.loadPersistedStateIfNeeded()
+        XCTAssertEqual(next.persisted.checkpoint.unrankedAssetIDs, new)
+        XCTAssertTrue(next.isBehind)
+    }
+
+    /// The same for those that had waited in iCloud and came.
+    func testWhatCameBeforeTheAppWasEndedIsOwedItsPost() async throws {
+        let (model, all) = try days(40, of: 4)
+        let away = Set(all.map { $0[3].stableID })
+        for id in away {
+            model.persisted.signals[id]?.textReadLongestSide = nil
+            model.persisted.ioFailureReasons[id] = AppModel.deferredFetchReason
+        }
+        model.persisted.checkpoint.copies = away
+        DeferredFetchGate.shared.pretended = Self.underground
+        let made = await model.rebuiltFeed(readingThrough: .max, passGen: model.passGeneration)
+        model.apply(try XCTUnwrap(made))
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let killed = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        addTeardownBlock {
+            for folder in [root, killed] { try? FileManager.default.removeItem(at: folder) }
+        }
+        model.persistence = AppPersistence(root: root)
+        model.holdsTestState = false
+        model.stateLoaded = true
+        let isSaved = await model.savePersisted()
+        XCTAssertTrue(isSaved)
+        let pictures = Self.pictures(away: away)
+        let told = Set(queue(model).joined())
+        model.picturesToRead.photograph = { id, mayFetch in
+            // What the disk holds when some have come that are in no post. Four at a time are
+            // written to the journal.
+            let came = await MainActor.run {
+                away.subtracting(told).count { !model.needsWords($0) }
+            }
+            if came >= 6 { try? FileManager.default.copyItem(at: root, to: killed) }
+            return await pictures.photograph(id, mayFetch)
+        }
+        DeferredFetchGate.shared.pretended = Self.home
+        await catchUp(model)
+        let state = try await AppPersistence(root: killed).load()
+        let came = away.subtracting(told).filter {
+            state.signals[$0]?.textReadLongestSide != nil
+        }
+        XCTAssertFalse(came.isEmpty)
+        XCTAssertTrue(came.isSubset(of: state.checkpoint.unrankedAssetIDs ?? []))
+    }
+
+    // MARK: Asked in vain
+
+    /// Eight originals beside each other are broken in iCloud. Those behind them come all the
+    /// same, and the broken ones are not asked for again on the same day.
+    func testBrokenOriginalsKeepNobodyElseWaiting() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, _, ids) = try await libraryModel(16, read: false)
+        model.persisted.checkpoint.copies = Set(ids)
+        let broken = Set(ids[4..<12])
+        let asked = OSAllocatedUnfairLock(initialState: [String]())
+        let pictures = Self.pictures(away: Set(ids))
+        model.picturesToRead.photograph = { id, mayFetch in
+            if mayFetch { asked.withLock { $0.append(id) } }
+            return broken.contains(id) ? nil : await pictures.photograph(id, mayFetch)
+        }
+        func pass() async {
+            await model.indexLibrary(reason: .libraryChange)
+            await model.indexTask?.value
+        }
+        var passes = 0
+        while passes < 8, passes == 0 || model.hasDeferredFetchWork {
+            passes += 1
+            await pass()
+        }
+        XCTAssertEqual(
+            Set(model.posts.flatMap(\.orderedAssetIDs)), Set(ids).subtracting(broken)
+        )
+        let before = asked.withLock { $0 }
+        XCTAssertTrue(broken.isSubset(of: before))
+        await pass()
+        XCTAssertEqual(asked.withLock { $0 }, before)
+        XCTAssertEqual(model.deferredAssetCount, 8, "Settings says that they are missing")
+        XCTAssertFalse(model.hasDeferredFetchWork, "nobody asks for them today")
+    }
+
+    /// The tap on "Fetch over Wi-Fi" is a wish. Another pass comes first, or the app is opened
+    /// again, and it still holds on a phone that would fetch nothing by itself.
+    func testAWishToFetchHoldsUntilItIsDone() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, _, ids) = try await libraryModel(4)
+        func wait(_ id: String, in model: AppModel) {
+            model.persisted.signals[id] = nil
+            model.persisted.ioFailureReasons[id] = AppModel.deferredFetchReason
+            model.persisted.feedState.queue.removeAll { $0.orderedAssetIDs == [id] }
+        }
+        wait(ids[3], in: model)
+        model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+        model.picturesToRead = Self.pictures(away: [ids[3]])
+        var tired = Self.home
+        tired.isSavingPower = true
+        XCTAssertFalse(model.someMayBeFetched(tired))
+        await model.indexLibrary(reason: .fetchWaiting)
+        XCTAssertNil(model.persisted.signals[ids[3]], "there is no Wi-Fi yet")
+        XCTAssertTrue(model.someMayBeFetched(tired))
+        let next = try await reopened(model, away: [ids[3]])
+        XCTAssertTrue(next.someMayBeFetched(tired))
+        next.photoAuthorization = .authorized
+        DeferredFetchGate.shared.pretended = tired
+        await next.indexLibrary(reason: .libraryChange)
+        XCTAssertNil(next.persisted.ioFailureReasons[ids[3]])
+        XCTAssertNotNil(next.persisted.signals[ids[3]])
+        // It is done, and what waits from now on is another matter.
+        XCTAssertNil(next.persisted.checkpoint.isAskedToFetch)
+        wait(ids[2], in: next)
+        XCTAssertFalse(next.someMayBeFetched(tired))
+    }
+
+    /// Its original has come to the phone meanwhile, because somebody opened it in Photos.
+    func testAnOriginalThatIsHereNeedsNoWiFi() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, all) = try days(6, of: 4)
+        let waits = [all[0][3].stableID, all[1][3].stableID]
+        for id in waits {
+            model.persisted.signals[id]?.textReadLongestSide = nil
+            model.persisted.ioFailureReasons[id] = AppModel.deferredFetchReason
+        }
+        model.persisted.checkpoint.copies = Set(waits)
+        model.picturesToRead = Self.pictures(away: [waits[1]])
+        await catchUp(model)
+        XCTAssertFalse(model.needsWords(waits[0]))
+        XCTAssertFalse(model.isCopy(waits[0]))
+        XCTAssertNil(model.persisted.ioFailureReasons[waits[0]])
+        XCTAssertTrue(queue(model).joined().contains(waits[0]))
+        XCTAssertEqual(model.persisted.ioFailureReasons[waits[1]], AppModel.deferredFetchReason)
+    }
+
+    /// Whoever leaves the house pays for nothing that was begun at home, and all of it waits.
+    func testNothingComesDownAfterTheWiFiHasGone() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let clip = AssetRecord(
+            stableID: "clip", creationDate: .now, mediaType: .video, duration: 5
+        )
+        let ids = ["a", "b", "c", "clip"]
+        let model = makeModel(
+            ids.dropLast().map { Self.photograph($0) } + [clip], posts: ids.map { [$0] },
+            copies: Set(ids)
+        )
+        let stopped = OSAllocatedUnfairLock(initialState: 0)
+        @Sendable func comes() async {
+            do { try await Task.sleep(for: .seconds(30)) } catch { stopped.withLock { $0 += 1 } }
+        }
+        model.picturesToRead.photograph = { _, mayFetch in
+            if mayFetch { await comes() }
+            return nil
+        }
+        model.picturesToRead.film = { _, mayFetch in
+            if mayFetch { await comes() }
+            return nil
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            DeferredFetchGate.shared.pretended = Self.underground
+        }
+        let start = ContinuousClock.now
+        _ = await model.read(ids, width: { 2 }, passGen: model.passGeneration)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(10))
+        XCTAssertGreaterThanOrEqual(stopped.withLock { $0 }, 3)
+        for id in ids {
+            XCTAssertEqual(model.persisted.ioFailureReasons[id], AppModel.deferredFetchReason, id)
+        }
+        XCTAssertFalse(Task.isCancelled)
     }
 }
 #endif

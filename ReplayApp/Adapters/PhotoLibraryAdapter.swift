@@ -214,10 +214,15 @@ final class PhotoLibraryAdapter: NSObject {
 
     /// A single metadata pass never requests image data and remains useful for
     /// limited libraries and libraries with no location metadata.
-    nonisolated func fetchMetadata() async -> [AssetRecord] {
+    ///
+    /// - Parameter date: only those that were changed since, in whatever way.
+    nonisolated func fetchMetadata(changedSince date: Date? = nil) async -> [AssetRecord] {
         await Task.detached(priority: .userInitiated) {
             let options = PHFetchOptions()
             options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
+            options.predicate = date.map {
+                NSPredicate(format: "modificationDate > %@", $0 as NSDate)
+            }
             let result = PHAsset.fetchAssets(with: options)
             var records: [AssetRecord] = []
             records.reserveCapacity(result.count)

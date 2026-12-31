@@ -1042,7 +1042,7 @@ final class ReachTests: XCTestCase {
     }
 
     /// A finished feed is made anew, and what its third post shows does not come out of
-    /// iCloud. The next pass brings the post back to its place.
+    /// iCloud. When it comes, a day later, the post is back in its place.
     @MainActor
     func testAPostOfANewFeedWaitsForItsPlace() async throws {
         DeferredFetchGate.shared.pretended = Self.home
@@ -1069,6 +1069,8 @@ final class ReachTests: XCTestCase {
             model.persisted.feedState.queue.map(\.id), whole.filter { $0 != away }
         )
         model.picturesToRead = Cloud(cameras: ["sent": true]).pictures
+        // iCloud is asked for it again a day later.
+        model.persisted.checkpoint.didNotComeAt?["own-5"] = .now.addingTimeInterval(-90_000)
         await model.catchUp(reason: .libraryChange, passGen: model.passGeneration, isOwed: false)
         XCTAssertEqual(model.persisted.feedState.queue.map(\.id), whole)
         XCTAssertNil(model.persisted.checkpoint.shortened)
@@ -1165,10 +1167,56 @@ final class ReachTests: XCTestCase {
         )
     }
 
-    private func looked(at id: String, isCopy: Bool) -> AppModel.ScoredAsset {
+    /// It is asked again for its print, and its film is in iCloud today. The poster says less
+    /// than what is known.
+    @MainActor
+    func testAPosterTellsNothingNewOfAClipThatIsKnown() async {
+        let model = makeModel(["clip"], copies: [], cloud: Cloud(), mediaType: .video)
+        model.persisted.signals["clip"]?.recognizedText = [
+            RecognizedTextLine(text: "Harbour Street", confidence: 1)
+        ]
+        model.persisted.signals["clip"]?.textReadLongestSide = 1_024
+        let known = model.persisted.signals["clip"]
+        var poster = VisionSignals(assetID: "clip", aestheticScore: 0.1, featureVector: [1])
+        poster.isGlance = true
+        await model.keep(looked(at: "clip", isCopy: true, seen: poster), cameraMetadataUpdates: [:])
+        XCTAssertEqual(model.persisted.signals["clip"], known)
+        XCTAssertNil(model.persisted.ioFailureReasons["clip"])
+    }
+
+    /// Its file says that no camera took it, and then the Wi-Fi goes. No arrangement has heard
+    /// that, so the next one decides about it.
+    @MainActor
+    func testWhatIsDoubtedAtTheEndIsJudgedTheNextTime() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = try makeSixteenDays()
+        model.persisted.checkpoint.lastCompletedAt = .now
+        model.owe(Set(model.persisted.assets.map(\.stableID)))
+        model.picturesToRead.file = { id, mayFetch in
+            guard id == "sent", mayFetch else { return (nil, nil, nil) }
+            await MainActor.run { DeferredFetchGate.shared.pretended = Self.underground }
+            return (false, nil, nil)
+        }
+        func arrange() async {
+            await model.catchUp(
+                reason: .libraryChange, passGen: model.passGeneration, isOwed: false
+            )
+        }
+        await arrange()
+        XCTAssertTrue(model.picturesInDoubt.holdsBack("sent"))
+        XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, ["sent"])
+        XCTAssertTrue(model.isBehind)
+        await arrange()
+        XCTAssertFalse(model.picturesInDoubt.holdsBack("sent"))
+        XCTAssertFalse(model.isBehind)
+    }
+
+    private func looked(
+        at id: String, isCopy: Bool, seen: VisionSignals? = nil
+    ) -> AppModel.ScoredAsset {
         AppModel.ScoredAsset(
             sequence: 0, assetID: id,
-            signals: VisionSignals(assetID: id, aestheticScore: 0.5, featureVector: [1]),
+            signals: seen ?? VisionSignals(assetID: id, aestheticScore: 0.5, featureVector: [1]),
             cropHint: nil, fullFeatureVector: [], plate: nil, failureReason: nil,
             wasCancelled: false, hasCameraMake: nil, origin: nil,
             visionDuration: .zero, isCopy: isCopy

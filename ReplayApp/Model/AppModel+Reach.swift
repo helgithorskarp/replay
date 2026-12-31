@@ -144,6 +144,7 @@ extension AppModel {
         let back = Set(persisted.ioFailureReasons.filter { id, reason in
             ofPosts.contains(id)
                 ? assetsByStableID[id].map(Self.isTooLongToFetch) != true
+                    && (reason != Self.failedFetchReason || isAwaited(id))
                 : takesAll && reason == Self.deferredFetchReason && waitsToBeRead(id)
         }.keys)
         for id in back { persisted.ioFailureReasons.removeValue(forKey: id) }
@@ -158,6 +159,23 @@ extension AppModel {
             ids.union(persisted.checkpoint.unrankedAssetIDs ?? [])
     }
 
+    /// The journal of a pass that was ended knows them. The index does not: nobody told them.
+    func oweWhatOnlyTheJournalKnows() {
+        guard persisted.checkpoint.lastCompletedAt != nil else { return }
+        owe(persisted.checkpoint.scoredAssetIDs.filter {
+            assetsByStableID[$0] == nil && persisted.signals[$0] != nil
+        })
+    }
+
+    /// Of one that came out of iCloud the journal does not say that it is owed its post. The
+    /// index does, and is written when the first of them is here: the app can be ended any time.
+    func writeDownWhatIsOwed() async {
+        guard !isOwedOnDisk, persisted.checkpoint.lastCompletedAt != nil,
+              persisted.checkpoint.unrankedAssetIDs?.isEmpty == false else { return }
+        isOwedOnDisk = true
+        await savePersisted()
+    }
+
     /// Behind a finished feed they wait for a phone that can spare it, for the charger or
     /// for somebody who asks, as Settings says. A feed that is being made, or made anew,
     /// takes what it can get.
@@ -166,7 +184,7 @@ extension AppModel {
             && passRunningReason != .exclusionsChanged
         return isFinished
             ? Self.mayFetch(
-                reason: passRunningReason, isOpen: true, isFull: storageIsFull, reading: reading
+                reason: whoAsks, isOpen: true, isFull: storageIsFull, reading: reading
             )
             : reading.hasUnmeteredNetwork
     }
@@ -174,7 +192,7 @@ extension AppModel {
     /// Whether a pass could take some back.
     func someCanBeRead(over network: DeferredFetchGate.Reading) -> Bool {
         mayTakeBack(over: network) && persisted.ioFailureReasons.contains {
-            $0.value == Self.deferredFetchReason && waitsToBeRead($0.key)
+            isAwaited($0.key) && waitsToBeRead($0.key)
         }
     }
 
@@ -228,22 +246,14 @@ extension AppModel {
             return
         }
         persisted.ioFailureReasons[id] = Self.failedFetchReason
-        // A film is large, and that one does not come says nothing about the others.
-        guard assetsByStableID[id]?.mediaType != .video else { return }
+        noteInVain(id)
+        // A film is large, and that one does not come says nothing about the others. Nor does
+        // one that did not come before.
+        guard assetsByStableID[id]?.mediaType != .video, !askedForBefore.contains(id) else { return }
         fetchesToRead.note(came: false)
-        didNotComeInARow.append(id)
-        guard fetchesToRead.connectionIsDead else { return }
-        // It was the connection, and not these photographs.
-        for id in didNotComeInARow {
-            persisted.ioFailureReasons[id] = Self.deferredFetchReason
-        }
-        didNotComeInARow = []
     }
 
-    func noteFetchedToRead() {
-        fetchesToRead.note(came: true)
-        didNotComeInARow = []
-    }
+    func noteFetchedToRead() { fetchesToRead.note(came: true) }
 }
 
 /// What came of the pictures that were fetched to be read since a pass began.

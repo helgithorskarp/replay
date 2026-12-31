@@ -197,8 +197,6 @@ final class AppModel {
     @ObservationIgnored var libraryHasNews = false
     /// See `mayFetchToRead`.
     @ObservationIgnored var fetchesToRead = FetchesToRead()
-    /// Those asked for to be read that did not come, since the last one that did.
-    @ObservationIgnored var didNotComeInARow: [String] = []
     /// The same for the files that say whether a camera took a picture, and which this
     /// pass has asked for. See `mayFetchItsFile`.
     @ObservationIgnored var filesToRead = FetchesToRead()
@@ -280,6 +278,8 @@ final class AppModel {
     /// New pictures that this pass told in the post on screen. Nothing changes under
     /// somebody's eyes, so they wait for the next pass (`AppModel+CatchUp`).
     @ObservationIgnored var heldBack: Set<String> = []
+    /// Whether the index on disk says so already. See `writeDownWhatIsOwed`.
+    @ObservationIgnored var isOwedOnDisk = false
     /// How many refills have run. Read by the tests.
     @ObservationIgnored var refillCount = 0
     /// The running indexing pass, retained so that Start Over can cancel it and
@@ -477,11 +477,11 @@ final class AppModel {
     }
 
     /// Assets whose pixels are in iCloud, waiting for a pass that may use the
-    /// network.
+    /// network, or asked for in vain.
     var deferredAssetCount: Int {
         _ = persistedStateRevision
         return persisted.ioFailureReasons.count {
-            $0.value == Self.deferredFetchReason && !isLeftOut($0.key)
+            ($0.value == Self.deferredFetchReason || didNotCome($0.key)) && !isLeftOut($0.key)
                 && !persisted.feedState.hiddenAssetIDs.contains($0.key)
         }
     }
@@ -494,7 +494,7 @@ final class AppModel {
     /// its other takes, and is in no number anybody reads.
     var awaitedAssetCount: Int {
         persisted.ioFailureReasons.count {
-            $0.value == Self.deferredFetchReason && !isLeftOut($0.key)
+            isAwaited($0.key) && !isLeftOut($0.key)
                 && (persisted.signals[$0.key] == nil
                     || !persisted.feedState.hiddenAssetIDs.contains($0.key))
         }
@@ -624,6 +624,7 @@ final class AppModel {
         // Tens of megabytes that only grouping reads. The feed does not wait
         // for them; everything that ranks waits for this task.
         rebuildAssetIndex()
+        oweWhatOnlyTheJournalKnows()
         restampCaptionsAsTimeAndPlace()
         adoptEarlierHearts()
         adoptEarlierHiddenStories()
@@ -721,7 +722,8 @@ final class AppModel {
     /// library. Asking PhotoKit for the current one is a full fetch, which is
     /// too much to pay for a schedule.
     var unscoredAssetCount: Int {
-        max(0, persisted.assets.count - persisted.checkpoint.scoredAssetIDs.count)
+        max(0, persisted.assets.count - persisted.checkpoint.scoredAssetIDs.count
+            - (persisted.checkpoint.neverLookedAt ?? 0))
     }
 
     /// What the background schedule needs to know about unfinished work.
@@ -729,7 +731,9 @@ final class AppModel {
         BackgroundPassPolicy.WorkState(
             unscoredAssetCount: unscoredAssetCount,
             firstPassComplete: persisted.checkpoint.lastCompletedAt != nil,
-            hasDeferredLibraryChange: persisted.checkpoint.hasDeferredLibraryChange,
+            // What only waits for the reader to turn the page needs no night.
+            hasDeferredLibraryChange: persisted.checkpoint.hasDeferredLibraryChange
+                || persisted.checkpoint.unrankedAssetIDs.map { $0 != heldBack } ?? false,
             hasDeferredFetchWork: hasDeferredFetchWork
         )
     }
@@ -869,6 +873,7 @@ final class AppModel {
         // observer starts indexing as soon as access is granted, and a save holding a
         // copy of the state from before the flag was set could land last.
         persisted.preferences.onboardingComplete = true
+        if reason == .fetchWaiting { persisted.checkpoint.isAskedToFetch = true }
         guard !isIndexing else {
             retainPendingIndexReason(reason)
             return
@@ -892,13 +897,14 @@ final class AppModel {
         }
         fetchesFailedInARow = 0
         fetchesToRead = FetchesToRead()
-        didNotComeInARow = []
         filesToRead = FetchesToRead()
         askedForTheirFile = []
+        persisted.checkpoint.didNotComeAt = persisted.checkpoint.didNotComeAt?
+            .filter { persisted.ioFailureReasons[$0.key] != nil }
         askedForBefore = Set(persisted.ioFailureReasons.filter {
             $0.value == Self.failedFetchReason
-        }.keys)
-        if reason == .manual || reason == .fetchWaiting { waitAgainForWhatDidNotCome() }
+        }.keys).union(persisted.checkpoint.didNotComeAt?.keys.map(\.self) ?? [])
+        waitAgainForWhatDidNotCome(atOnce: reason == .manual || reason == .fetchWaiting)
         // Whether this pass may use the network is decided once, here, and can only be
         // taken back later (`mayStillFetch`). A `.background` window is checked too,
         // because conditions can change after the scheduler admitted it.
@@ -907,7 +913,7 @@ final class AppModel {
         // what was heard last, so every pass waits here until something was.
         let reading = await DeferredFetchGate.shared.reading()
         indexingAllowsNetworkFetch = Self.passMayFetch(
-            reason: reason,
+            reason: whoAsks ?? reason,
             waiting: awaitedAssetCount,
             hasFinishedAPass: persisted.checkpoint.lastCompletedAt != nil,
             isOpen: isOpen,
@@ -1005,10 +1011,11 @@ final class AppModel {
         }
         noteMigrationRescore(.deferredRelease, count: askAgainOnThePhone())
         // The other failures are genuine I/O failures, probably transient, and are
-        // retried below.
-        let retryableFailureIDs = persisted.ioFailureReasons
-            .filter { $0.value != Self.deferredFetchReason }
-            .keys
+        // retried below. What did not come out of iCloud waits (`isAwaited`).
+        let retryableFailureIDs = persisted.ioFailureReasons.filter {
+            $0.value != Self.deferredFetchReason
+                && ($0.value != Self.failedFetchReason || !needsWords($0.key))
+        }.keys
         if reason == .manual || reason == .fetchWaiting {
             // A user-requested check is the explicit locality retry boundary.
             // Generic PhotoKit change callbacks must not immediately repeat
@@ -1171,6 +1178,8 @@ final class AppModel {
     func completePass() {
         persisted.checkpoint.lastCompletedAt = .now
         persisted.checkpoint.walls = PipelineRules.walls
+        persisted.checkpoint.neverLookedAt =
+            persisted.assets.count - persisted.checkpoint.scoredAssetIDs.count
         noteDeferredDraftProgress()
         // The queue is the finished feed, so the streaming bookkeeping retires.
         persisted.feedState.streamingReveal = nil
@@ -2105,12 +2114,12 @@ final class AppModel {
         // finger felt it at every return to the app.
         let known = assetsByStableID, told = timesFilesWereHeard
         let wipes = timesWiped
-        var (records, index, marked, gone) = await Task.detached(priority: .userInitiated) { [
+        var (records, index, news, gone) = await Task.detached(priority: .userInitiated) { [
             signals = persisted.signals, hints = persisted.cropHints,
             failed = persisted.ioFailureReasons,
             looked = persisted.checkpoint.scoredAssetIDs
         ] in
-            let (records, index, marked) = Self.keeping(known, in: assets)
+            let (records, index, news) = Self.keeping(known, in: assets)
             var gone: Set<String> = []
             func check(_ ids: some Sequence<String>) {
                 for id in ids where !index.keys.contains(id) { gone.insert(id) }
@@ -2119,12 +2128,12 @@ final class AppModel {
             check(hints.keys)
             check(failed.keys)
             check(looked)
-            return (records, index, marked, gone)
+            return (records, index, news, gone)
         }.value
         // Start over must not be handed back what it has just cleared.
         guard wipes == timesWiped else { return }
         if told != timesFilesWereHeard {
-            (records, index, marked) = Self.keeping(assetsByStableID, in: assets)
+            (records, index, news) = Self.keeping(assetsByStableID, in: assets)
         }
         let before = (persisted.assets, assetsByStableID)
         persisted.assets = records
@@ -2141,12 +2150,12 @@ final class AppModel {
         }
         // Somebody who gives a photograph a heart in Photos wants to see it, and it comes in
         // as if it were new. A feed that is still being made asks for hearts by itself.
-        if persisted.checkpoint.lastCompletedAt != nil, !marked.isEmpty {
-            marked.subtract(persisted.feedState.queue.lazy.flatMap(\.orderedAssetIDs))
-            if !marked.isEmpty {
-                persisted.checkpoint.unrankedAssetIDs =
-                    marked.union(persisted.checkpoint.unrankedAssetIDs ?? [])
-            }
+        if persisted.checkpoint.lastCompletedAt != nil, !news.marked.isEmpty {
+            owe(news.marked.subtracting(persisted.feedState.queue.lazy.flatMap(\.orderedAssetIDs)))
+        }
+        if !news.cropped.isEmpty {
+            persisted.checkpoint.changedAssetIDs =
+                news.cropped.union(persisted.checkpoint.changedAssetIDs ?? [])
         }
         // Before anything is arranged with them, or something hidden would be shown.
         persisted.feedState.recognise(in: records, by: index, before: before.1)
@@ -2154,6 +2163,7 @@ final class AppModel {
         // later broadened, a previously hidden identifier must stay hidden.
         trimDeletedPhotographs()
         enforceHardExclusions()
+        await tellAgain(newDay: news.newDay, newPlace: news.newPlace)
         // Whoever goes from all photographs to a few picks the ones that are to be told, and
         // the app may know them already. What stands in no post is arranged once more.
         if photoAuthorization == .limited, !gone.isEmpty,
@@ -2167,18 +2177,18 @@ final class AppModel {
     /// The list as the library gives it now, with what was earned by reading a
     /// file: whether a camera made it, that it came off the web, that Replay made it.
     /// PhotoKit's metadata knows none of that, so a fresh fetch must not erase it. And
-    /// those that were given a heart in Photos since.
+    /// what somebody has done to them in Photos since.
     nonisolated private static func keeping(
         _ known: [String: AssetRecord], in assets: [AssetRecord]
-    ) -> ([AssetRecord], [String: AssetRecord], marked: Set<String>) {
+    ) -> ([AssetRecord], [String: AssetRecord], NewsFromPhotos) {
         var records = assets
         var index: [String: AssetRecord] = [:]
-        var marked: Set<String> = []
+        var news = NewsFromPhotos()
         index.reserveCapacity(records.count)
         for at in records.indices {
             let id = records[at].stableID
             if let earlier = known[id] {
-                if records[at].isFavorite, !earlier.isFavorite { marked.insert(id) }
+                news.compare(records[at], with: earlier)
                 if records[at].hasCameraMetadata == nil {
                     records[at].hasCameraMetadata = earlier.hasCameraMetadata
                 }
@@ -2190,7 +2200,7 @@ final class AppModel {
             }
             index[id] = records[at]
         }
-        return (records, index, marked)
+        return (records, index, news)
     }
 
     /// `asWholeFeed` arranges what has been looked at as if that were the whole

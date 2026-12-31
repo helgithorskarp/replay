@@ -419,7 +419,11 @@ final class PhotoLibraryAdapter: NSObject {
     func setSiblingFallbacks(_ siblings: [String: [String]]) {
         siblingFallbacks = siblings
     }
-    nonisolated func fetchMetadata() async -> [AssetRecord] { Self.records }
+    /// The folder does not know when one was changed. What was moved to this day moves on.
+    nonisolated func fetchMetadata(changedSince date: Date? = nil) async -> [AssetRecord] {
+        guard date != nil, let today = Self.script?.today else { return Self.records }
+        return Self.records.filter { !today.contains($0.stableID) }
+    }
 
     nonisolated private static func image(
         for assetID: String, longestSide: CGFloat
