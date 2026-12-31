@@ -810,14 +810,13 @@ public enum FeedRanker {
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
             return ReplayMath.dayKey(asset.creationDate, in: zone)
         }
-        var usedVectorsByDay: [String: [(vector: [Double], time: Date)]] = [:]
+        var usedLooksByDay: [String: [(look: Look, time: Date)]] = [:]
         func recordShippedVectors(_ spec: PostSpec) {
             for id in spec.orderedAssetIDs {
-                guard let vector = context.signals[id]?.featureVector,
-                      vector.count >= 16,
+                guard let look = context.signals[id]?.look, look.count >= 16,
                       let asset = assetsByID[id] else { continue }
-                usedVectorsByDay[shippedDayKey(asset), default: []]
-                    .append((vector, asset.creationDate))
+                usedLooksByDay[shippedDayKey(asset), default: []]
+                    .append((look, asset.creationDate))
             }
         }
         for post in context.feedState.queue { recordShippedVectors(post) }
@@ -868,6 +867,9 @@ public enum FeedRanker {
         var dead: Set<Int> = []
         var eventMemo: [Int: Set<String>] = [:]
         let decays = (0..<12).map { pow(0.76, Double($0)) }
+        /// How much of each post on screen each candidate would repeat, in the order of
+        /// `exposureLedger`. Nothing it is made of changes any more, so it is asked once.
+        var overlaps = [[Double]](repeating: [], count: prepared.count)
         var settled: Set<Int> = []
         let permanent: Set<String> = [
             "occasion-already-told", "cluster-archetype-use-limit",
@@ -964,11 +966,7 @@ public enum FeedRanker {
                     eventMemo[value.index] = made
                     return made
                 }()
-                let recent = exposureLedger.suffix(12)
-                var fatigue = 0.0
-                for (offset, trace) in recent.enumerated() {
-                    let age = Double(recent.count - 1 - offset)
-                    let decay = decays[Int(age)]
+                for trace in exposureLedger[overlaps[value.index].count...] {
                     // A sibling chapter on screen is this story continuing, so it pays no
                     // exposure for it. Month still counts, so one trip cannot take over an
                     // opening.
@@ -988,7 +986,12 @@ public enum FeedRanker {
                     }
                     // There is deliberately no term for a recurring subject here: it costs
                     // coverage, and `spreadRepetition` gets most of the same spread by reordering.
-                    fatigue += overlap * decay
+                    overlaps[value.index].append(overlap)
+                }
+                let recent = overlaps[value.index].suffix(12)
+                var fatigue = 0.0
+                for (offset, overlap) in recent.enumerated() {
+                    fatigue += overlap * decays[recent.count - 1 - offset]
                 }
                 // Depth rhythm: depth is rewarded at every position, so the long tellings are
                 // spent first and the feed thins. Reward contrast with what was just shown.
@@ -1160,12 +1163,11 @@ public enum FeedRanker {
             func spentByLookalike(_ id: String) -> Bool {
                 if lookalikeSpent.contains(id) { return true }
                 if lookalikeIneligible.contains(id) { return false }
-                guard let vector = context.signals[id]?.featureVector,
-                      vector.count >= 16,
+                guard let look = context.signals[id]?.look, look.count >= 16,
                       let asset = assetsByID[id] else {
                     lookalikeIneligible.insert(id); return false
                 }
-                guard let used = usedVectorsByDay[shippedDayKey(asset)] else {
+                guard let used = usedLooksByDay[shippedDayKey(asset)] else {
                     return false
                 }
                 let seen = lookalikeSeen[id, default: 0]
@@ -1180,8 +1182,7 @@ public enum FeedRanker {
                 let hit = used[seen...].contains { entry in
                     abs(entry.time.timeIntervalSince(asset.creationDate))
                         <= context.configuration.crossPostLookalikeWindow
-                        && (ReplayMath.vectorDistance(vector, entry.vector)
-                            ?? .infinity) < bar
+                        && look.isNear(entry.look, below: bar)
                 }
                 if hit { lookalikeSpent.insert(id) }
                 return hit
@@ -2954,11 +2955,15 @@ public enum FeedRanker {
                 1,
                 context.configuration.maximumClusterArchetypeTellings
             )
+        let tellings = constraintState.tellingCounts[
+            tellingKey(prepared[candidateIndex].candidate), default: 0
+        ]
         // Heroes cap at one telling per cluster, so a day holding several distinct
         // lone moments would ship only one. A second hero is admitted only if it
         // fails the same-moment test against every hero this cluster has shipped.
         if candidate.candidate.archetype == .heroShot,
            context.configuration.maximumHeroTellingsPerCluster > 1,
+           tellings >= tellingLimit,
            !sharesMoment(
                candidate: prepared[candidateIndex],
                shippedIDs: Set(
@@ -2973,10 +2978,7 @@ public enum FeedRanker {
                 1, context.configuration.maximumHeroTellingsPerCluster
             )
         }
-        if constraintState.tellingCounts[
-            tellingKey(prepared[candidateIndex].candidate),
-            default: 0
-        ] >= tellingLimit {
+        if tellings >= tellingLimit {
             reasons.append("cluster-archetype-use-limit")
         }
         // Without a total cap one cluster stacks several archetypes over the same
@@ -6298,21 +6300,18 @@ public enum FeedRanker {
     ) -> Bool {
         guard !shippedIDs.isEmpty else { return true }
         let bar = context.configuration.dedupeDistance * 1.5
-        let shipped: [(vector: [Double], time: Date)] = shippedIDs.compactMap {
-            guard let vector = context.signals[$0]?.featureVector,
-                  vector.count >= 16,
+        let shipped: [(look: Look, time: Date)] = shippedIDs.compactMap {
+            guard let look = context.signals[$0]?.look, look.count >= 16,
                   let asset = assetsByID[$0] else { return nil }
-            return (vector, asset.creationDate)
+            return (look, asset.creationDate)
         }
         guard !shipped.isEmpty else { return true }
         for id in candidate.spec.orderedAssetIDs {
-            guard let vector = context.signals[id]?.featureVector,
-                  vector.count >= 16,
+            guard let look = context.signals[id]?.look, look.count >= 16,
                   let asset = assetsByID[id] else { return true }
             let same = shipped.contains { entry in
                 abs(entry.time.timeIntervalSince(asset.creationDate)) <= 120
-                    && (ReplayMath.vectorDistance(vector, entry.vector)
-                        ?? .infinity) < bar
+                    && look.isNear(entry.look, below: bar)
             }
             if same { return true }
         }
