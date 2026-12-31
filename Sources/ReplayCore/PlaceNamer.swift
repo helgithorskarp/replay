@@ -857,6 +857,17 @@ public final class PlaceNamer: @unchecked Sendable {
         return post.saying(inputs)
     }
 
+    /// What a post of this one picture would name, and never the town somebody lives in. One
+    /// without a position goes by the picture taken nearest to it.
+    func town(ofOne picture: AssetRecord) -> PictureTown? {
+        let spot = Self.position(of: picture)
+        var placed = picture
+        placed.coordinate = spot ?? nearestFix(to: picture.creationDate, within: Self.speaksFor)
+        guard let town = name(for: [placed]).town, !isAroundHome([placed]),
+              town != home.flatMap(townName(at:)) else { return nil }
+        return PictureTown(name: town, at: spot)
+    }
+
     // MARK: - Lookups, once per spot
 
     private func town(at spot: Coordinate) -> PlaceNameResolver.TownAnswer {

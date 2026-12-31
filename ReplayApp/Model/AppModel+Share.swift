@@ -43,6 +43,12 @@ extension AppModel {
     /// Social apps take no more pictures than this in one post.
     static let mostSharedPages = 10
 
+    /// The words under each page of a post: on the glass, in a picture that is sent and for
+    /// VoiceOver.
+    func captions(of post: PostSpec) -> [DisplayCaption] {
+        post.captions(ofPages: plannedPages(for: post).map(\.assetIDs)) { assetRecord(for: $0) }
+    }
+
     /// "5 photos and videos": everything on these pages.
     func shareWords(for pages: [PlannedPage]) -> String {
         let media = mediaCounts(of: pages.flatMap(\.assetIDs))
@@ -70,7 +76,7 @@ extension AppModel {
             return sharePageKind(of: pages[index]) == .page
                 ? [.page(shared(pages[index]))] : pages[index].assetIDs.prefix(1).map(item)
         }
-        return pages.prefix(Self.mostSharedPages).map { page in
+        return zip(pages, captions(of: post)).prefix(Self.mostSharedPages).map { page, caption in
             var frames: [String: TemplateFrame] = [:]
             for case let record? in page.assetIDs.map(assetRecord) {
                 frames[record.stableID] = TemplateFrame(record: record, signals: persisted.signals[record.stableID])
@@ -80,7 +86,7 @@ extension AppModel {
                 ? shareTitle(for: page.assetIDs.prefix(1).map(item), of: post) : nil
             return .post(SharedPost(
                 page: shared(page), frames: frames,
-                place: post.caption().place, date: day ?? post.caption().date
+                place: caption.place, date: day ?? caption.date
             ).laidOut(from: phone))
         }
     }

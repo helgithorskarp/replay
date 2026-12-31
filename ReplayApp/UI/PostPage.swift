@@ -14,6 +14,8 @@ struct PostPage: View {
     let pager: PagerState
     @State private var selectedPage = 0
     @State private var clipTaps = 0
+    /// The page the words are of while a finger drags the pages back and forth.
+    @State private var heldPage: Int?
 
     /// The clip that plays on the page in front of the reader.
     private var visibleVideoAssetID: String? {
@@ -27,6 +29,10 @@ struct PostPage: View {
     var body: some View {
         ZStack {
             PostTemplate(post: post, selectedIndex: $selectedPage, isActive: isActive)
+                .onScrollPhaseChange { _, phase in
+                    heldPage = phase == .tracking || phase == .interacting
+                        ? heldPage ?? selectedPage : nil
+                }
                 .onTapGesture(count: 2, perform: love)
                 // Registered after the double tap, so that a heart never also
                 // turns the sound on.
@@ -57,10 +63,13 @@ struct PostPage: View {
                     isActive: isActive && !look.isArriving, pager: pager
                 ))
 
-            PostWords(post: post, page: selectedPage, pager: pager)
+            PostWords(post: post, page: selectedPage, heldPage: $heldPage, pager: pager)
         }
         .onChange(of: selectedPage) { if isActive { look.messages.dropHints() } }
-        .environment(\.captionPlace, post.caption().place)
+        // The shade under every page reaches as far up as the highest words of the post.
+        .environment(\.captionPlace, model.captions(of: post).compactMap(\.place).max {
+            ($0.count, $0) < ($1.count, $1)
+        } ?? post.caption().place)
         .coordinateSpace(.named(AnswersAsAButton.page))
         .background(.black)
         .clipped()
@@ -104,6 +113,7 @@ private struct PostWords: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let post: PostSpec
     let page: Int
+    @Binding var heldPage: Int?
     let pager: PagerState
 
     var body: some View {
@@ -114,7 +124,10 @@ private struct PostWords: View {
         let isAsking = pager.isActive(post.id) && look.messages.current == .place
         let button = pager.caption(of: post.id)
         ZStack {
-            PageCaption(post: post, page: page, count: isAsking ? FeedMessage.place.words : nil)
+            PageCaption(
+                post: post, page: heldPage ?? page, saysItsOwnDay: true,
+                count: isAsking ? FeedMessage.place.words : nil
+            )
                 .environment(\.captionButton, button)
                 .onChange(of: isAsking) { if isAsking, !reduceMotion { button.breathe() } }
                 .opacity(isSaying ? 0 : 1)
@@ -143,8 +156,11 @@ private struct PostWords: View {
 /// earth that takes its place.
 struct PageCaption: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let post: PostSpec
     let page: Int
+    /// Over the earth stands the heading of the whole post.
+    var saysItsOwnDay = false
     /// What the reader has from there, or how to see it, instead of the date.
     var count: String?
 
@@ -156,14 +172,18 @@ struct PageCaption: View {
             ? pages[page].pictures(on: glass).foot(on: glass) : nil
         // The stored words were written in one calendar; these are the same
         // facts in the reader's.
-        let caption = post.caption()
+        let captions = saysItsOwnDay ? model.captions(of: post) : []
+        let caption = captions.indices.contains(page) ? captions[page] : post.caption()
+        let date = dateOfThePage(pages, page) ?? caption.date
         PostCaption(
-            place: caption.place, date: dateOfThePage(pages, page) ?? caption.date,
-            count: count
+            place: caption.place, date: date, count: count,
+            places: Set(captions.map(\.place)).count > 1
+                ? Set(captions.compactMap(\.place)).sorted() : []
         )
         .environment(\.captionPlace, caption.place)
         .environment(\.picturesFoot, foot)
         .animation(ReplayStyle.appearing, value: count)
+        .animation(reduceMotion ? nil : ReplayStyle.appearing, value: [caption.place, date])
     }
 
     /// Then and now are the one post whose pages are two different days, and

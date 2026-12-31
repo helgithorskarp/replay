@@ -220,13 +220,18 @@ struct FeedPostCopy: View {
     var isOnAPicture = true
     /// At the accessibility sizes, where the words stand by themselves.
     var large: LargeCaption?
+    /// What stands over the date on the pages of this post, if that is not the same on all of
+    /// them. Every page keeps room for it, so the date never moves.
+    var places: [String] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let row = large?.isOnThePicture == false ? CaptionPlace.dateRow : nil
         VStack(alignment: .leading, spacing: row == nil ? PageMetrics.copyGap : 0) {
-            if let place, !place.isEmpty {
+            let rooms = large == nil ? places : []
+            if place?.isEmpty == false || !rooms.isEmpty {
                 // A long name gets a little smaller, and then a second line.
-                line(place, font: ReplayStyle.smallStrong, lines: 2)
+                turning(place ?? "", font: ReplayStyle.smallStrong, lines: 2, rooms: rooms)
                     .modifier(Breathes())
             }
             if let date, !date.isEmpty {
@@ -234,7 +239,7 @@ struct FeedPostCopy: View {
                 // other comes. The date keeps its room, or the place would move.
                 let goes = Animation.easeOut(duration: 0.1)
                 let comes = Animation.easeOut(duration: 0.2).delay(0.1)
-                line(date, font: ReplayStyle.small, lines: large == nil ? 1 : 2)
+                turning(date, font: ReplayStyle.small, lines: large == nil ? 1 : 2)
                     .opacity(count == nil ? 1 : 0)
                     .animation(count == nil ? comes : goes, value: count == nil)
                     .accessibilityHidden(count != nil)
@@ -269,6 +274,19 @@ struct FeedPostCopy: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Words that may be others on the next page, with room for all of these.
+    private func turning(_ words: String, font: Font, lines: Int, rooms: [String] = []) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            ForEach(rooms, id: \.self) { line($0, font: font, lines: lines).hidden() }
+            line(words, font: font, lines: lines)
+                .id(words)
+                .transition(reduceMotion ? .identity : .asymmetric(
+                    insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.1)),
+                    removal: .opacity.animation(.easeOut(duration: 0.1))
+                ))
+        }
+    }
+
     private func line(
         _ text: String, font: Font, lines: Int, smallest: CGFloat = 0.85
     ) -> some View {
@@ -286,6 +304,8 @@ struct PostCaption: View {
     let place: String?
     let date: String?
     var count: String?
+    /// See `FeedPostCopy`.
+    var places: [String] = []
     private let growth = CaptionGrowth()
 
     /// Whether any of the words stand on a picture and not on the bare ground.
@@ -323,7 +343,7 @@ struct PostCaption: View {
                 .animation(ReplayStyle.appearing, value: large?.foot)
             }
         } else {
-            FeedPostCopy(place: place, date: date, count: count, isOnAPicture: isOnAPicture)
+            FeedPostCopy(place: place, date: date, count: count, isOnAPicture: isOnAPicture, places: places)
                 .standsAsCaption()
         }
     }

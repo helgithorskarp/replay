@@ -17,6 +17,7 @@ struct PostSpeech: ViewModifier {
     func body(content: Content) -> some View {
         let planned = model.plannedPages(for: post), pages = planned.count
         let page = max(0, min(selectedPage, pages - 1))
+        let captions = model.captions(of: post)
         let scopes = planned.isEmpty
             ? [] : AppModel.shareScopes(for: model.sharePageKind(of: planned[page]), pages: pages)
         content
@@ -24,7 +25,8 @@ struct PostSpeech: ViewModifier {
             .accessibilityIdentifier(pages > 1 ? "post-carousel" : "post-photo")
             .accessibilityLabel(sentence)
             .accessibilityValue(Self.value(
-                day: dayOfThePage(planned, page), page: page, pages: pages,
+                day: dayOfThePage(planned, page) ?? Self.news(on: page, of: captions),
+                page: page, pages: pages,
                 isMissing: !planned.isEmpty && !MissingPictures.shared.ids
                     .isDisjoint(with: planned[page].assetIDs)
             ))
@@ -65,6 +67,16 @@ struct PostSpeech: ViewModifier {
     static func value(day: String? = nil, page: Int, pages: Int, isMissing: Bool) -> String {
         [day, pages > 1 ? "Page \(page + 1) of \(pages)" : nil, isMissing ? "Not downloaded" : nil]
             .compactMap(\.self).joined(separator: ", ")
+    }
+
+    /// What stands under this page and not under the one before it. The first has the words
+    /// that are in the sentence.
+    static func news(on page: Int, of captions: [DisplayCaption]) -> String? {
+        guard page > 0, captions.indices.contains(page) else { return nil }
+        let (now, before) = (captions[page], captions[page - 1])
+        let news = [now.place == before.place ? nil : now.place, now.date == before.date ? nil : now.date]
+            .compactMap(\.self)
+        return news.isEmpty ? nil : news.joined(separator: ", ")
     }
 
     static func words(for scope: AppModel.ShareScope, pages: Int) -> String {

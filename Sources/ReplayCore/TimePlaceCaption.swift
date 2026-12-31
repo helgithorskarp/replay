@@ -157,26 +157,7 @@ public enum TimePlaceCaption {
            months.isSubset(of: [
                startYear * 100 + startMonth, endYear * 100 + endMonth
            ]) {
-            let first = start.day ?? 1
-            let last = end.day ?? 1
-            let range: ((Int) -> String) -> String = {
-                dayFirst
-                    ? "\(first) \($0(startMonth)) to \(last) \($0(endMonth)) \(endYear)"
-                    : "\($0(startMonth)) \(first) to \($0(endMonth)) \(last), \(endYear)"
-            }
-            let text: String
-            if startYear != endYear {
-                // The year once, after the last day.
-                text = fitted(range)
-            } else if startMonth == endMonth {
-                let month = monthName(startMonth)
-                text = dayFirst
-                    ? "\(first) to \(last) \(month) \(endYear)"
-                    : "\(month) \(first) to \(last), \(endYear)"
-            } else {
-                text = fitted(range)
-            }
-            return Rung(text: text, family: "date-days")
+            return Rung(text: self.days(start, to: end, dayFirst: dayFirst), family: "date-days")
         }
 
         if months.count <= 1 {
@@ -234,10 +215,31 @@ public enum TimePlaceCaption {
         return Rung(text: yearSpan, family: "date-years")
     }
 
+    /// One day in full, or the first and the last. The year once, after the last day, unless
+    /// they are so far apart that nobody could tell the other.
+    static func days(_ first: DateComponents, to last: DateComponents, dayFirst: Bool) -> String {
+        let (day, month, year) = (first.day ?? 1, first.month ?? 1, first.year ?? 1970)
+        let (lastDay, lastMonth, lastYear) = (last.day ?? 1, last.month ?? 1, last.year ?? 1970)
+        if (day, month, year) == (lastDay, lastMonth, lastYear) {
+            return SpokenDate.day(day, month: month, year: year, dayFirst: dayFirst)
+        }
+        if (month, year) == (lastMonth, lastYear) {
+            let name = monthName(month)
+            return dayFirst
+                ? "\(day) to \(lastDay) \(name) \(year)" : "\(name) \(day) to \(lastDay), \(year)"
+        }
+        let saysBoth = year != lastYear && inclusiveDayCount(start: first, end: last) > dayRangeLongest
+        return fitted { name in
+            dayFirst
+                ? "\(day) \(name(month))\(saysBoth ? " \(year)" : "") to \(lastDay) \(name(lastMonth)) \(lastYear)"
+                : "\(name(month)) \(day)\(saysBoth ? ", \(year)" : "") to \(name(lastMonth)) \(lastDay), \(lastYear)"
+        }
+    }
+
     /// The first of January of 1980 or 2000, where a camera that lost the time begins
     /// again, and the day on either side, since it writes no zone. Some of these pictures
     /// were taken then, so they stay, and only the day is not claimed.
-    private static func isWhereClocksBegin(_ day: DateComponents) -> Bool {
+    static func isWhereClocksBegin(_ day: DateComponents) -> Bool {
         switch (day.month, day.day) {
         case (1, 1), (1, 2): day.year == 1980 || day.year == 2000
         case (12, 31): day.year == 1979 || day.year == 1999
@@ -279,6 +281,9 @@ public enum TimePlaceCaption {
             date: typeset(capitalizeFirst(rung.text))
         )
     }
+
+    /// A town of the place list, as a heading shows it.
+    static func shown(_ town: String) -> String { typeset(capitalizeFirst(town)) }
 
     /// The place list and the holidays are typed with a straight apostrophe.
     static func typeset(_ words: String) -> String {
@@ -727,6 +732,9 @@ public struct DayWitness: Codable, Hashable, Sendable {
     /// Whether the pictures are of one evening that went on past midnight. Nil where nobody
     /// has asked, or the post does not go past one. See `OneNight`.
     var isOneNight: Bool?
+    /// The town of each picture, where the heading names none that is true of all of them.
+    /// Nil in a post from before it was kept. See `PostSpec.captions(ofPages:)`.
+    var towns: [String: PictureTown]?
 }
 
 /// A day that goes on past midnight is told with the day on which it began, as people say it,
