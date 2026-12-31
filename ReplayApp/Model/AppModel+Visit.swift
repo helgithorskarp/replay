@@ -239,7 +239,7 @@ extension AppModel {
     /// Writes down where this visit opens: at this post, or at the beginning.
     private func keepTheOpening(_ id: String?) {
         let ids = readablePosts.map(\.id)
-        let place = id.flatMap(ids.firstIndex) ?? 0
+        let place = id.flatMap { ids.firstIndex(of: $0) ?? firstToShow(behind: $0, of: ids) } ?? 0
         // The place kept from last time belongs to the order it was kept in.
         UserDefaults.standard.set(
             ids.dropFirst(place).first, forKey: Self.resumePostIDDefaultsKey
@@ -247,6 +247,14 @@ extension AppModel {
         UserDefaults.standard.set(
             place > 0 ? [ids[place]] + ids.prefix(place) : nil, forKey: Self.openingDefaultsKey
         )
+    }
+
+    /// One with a picture that is still to be read cannot be shown, and the next that can opens
+    /// the visit in its place. What stands above it they have read yesterday.
+    private func firstToShow(behind id: String, of ids: [String]) -> Int? {
+        let hardDays = HardDays(assets: assetsByStableID, signals: persisted.signals)
+        let next = persisted.feedState.queue.drop { $0.id != id }.filter { ids.contains($0.id) }
+        return (next.first { !hardDays.isHard($0) } ?? next.first).flatMap { ids.firstIndex(of: $0.id) }
     }
 
     /// How many posts stand above the one this visit opened on. Those of yesterday can leave, or

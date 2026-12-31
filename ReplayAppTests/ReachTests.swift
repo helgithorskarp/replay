@@ -1275,6 +1275,31 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(order(here: Set(0..<12)), Array(0..<12))
     }
 
+    /// They turned back to what they read yesterday, left the app there, and photographs came out
+    /// of iCloud. The post the visit opened on still stands behind it.
+    @MainActor
+    func testWhoTurnedBackToYesterdayFindsTheTopWhereItWas() async throws {
+        let keys = [AppModel.openingDefaultsKey, AppModel.resumePostIDDefaultsKey]
+        defer { keys.forEach(UserDefaults.standard.removeObject) }
+        let model = try makeSixteenDays()
+        model.persisted.checkpoint.lastCompletedAt = .now
+        DeferredFetchGate.shared.pretended = Self.home
+        let isMade = await model.remakeFeed(passGen: model.passGeneration)
+        XCTAssertTrue(isMade)
+        model.persisted.feedState.queue.prefix(4).forEach { model.didShowPost(id: $0.id) }
+        model.beginVisit(lastVisitAt: .now.addingTimeInterval(-30 * 3_600))
+        let above = model.postsAboveTheOpening, opening = try XCTUnwrap(model.openingPostID)
+        XCTAssertGreaterThan(above, 1)
+        let stood = model.persisted.feedState.queue.prefix(above + 1).map(\.id)
+        model.didShowPost(id: opening)
+        model.didShowPost(id: stood[0], previousID: opening)
+        model.setSceneActive(false)
+        await model.redraftUnread(passGen: model.passGeneration)
+        XCTAssertEqual(model.persisted.feedState.queue.prefix(above + 1).map(\.id), stood)
+        XCTAssertEqual(model.openingPostID, opening)
+        XCTAssertEqual(model.postsAboveTheOpening, above)
+    }
+
     /// The unread posts are arranged once more while nobody looks. Somebody looked in
     /// meanwhile and is away again: the order is theirs, and not that of the time before.
     @MainActor

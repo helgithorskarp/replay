@@ -706,9 +706,14 @@ extension AppModel {
             queue: queue, tellingHistory: persisted.feedState.tellingHistory,
             since: persisted.feedState.readThroughAt
         )
-        let place = UserDefaults.standard
-            .string(forKey: Self.resumePostIDDefaultsKey)
-        let kept = queue.filter { readAt[$0.id] != nil || $0.id == place }
+        // Whoever turned back to what they read yesterday still has the post this visit opened on
+        // behind it, and what stands between the two.
+        let places = [
+            UserDefaults.standard.string(forKey: Self.resumePostIDDefaultsKey),
+            UserDefaults.standard.stringArray(forKey: Self.openingDefaultsKey)?.first,
+        ].compactMap(\.self)
+        let place = queue.last { places.contains($0.id) }?.id
+        let kept = queue.filter { readAt[$0.id] != nil || places.contains($0.id) }
         let keptIDs = Set(kept.map(\.id))
         guard let output = await rebuiltFeed(
             readingThrough: .max, around: kept, settled: keptIDs, passGen: passGen
@@ -721,7 +726,7 @@ extension AppModel {
         }
     }
 
-    /// The reader comes back to `place`. What stood before it stays there, what was
+    /// The reader comes back to `place` or before it. What stood before it stays there, what was
     /// ranked anew follows it, and what they have read comes after that.
     static func redrafted(
         _ result: [PostSpec], keeping keptIDs: Set<String>, place: String?,

@@ -184,6 +184,34 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.openingPostID, "post-4")
     }
 
+    /// The post a visit would open on waits for its words to be read, and so does the one that
+    /// is about this day in an earlier year. The next one they have not read opens it.
+    @MainActor
+    func testAVisitNeverOpensOnYesterdayBecauseAPostIsStillRead() {
+        for isAnniversary in [false, true] {
+            let model = finishedModel(posts: 8), waiting = isAnniversary ? 7 : 3
+            if isAnniversary {
+                let then = Calendar.current.date(byAdding: .year, value: -1, to: .now)!
+                for at in model.persisted.assets.indices
+                where model.persisted.assets[at].stableID.hasPrefix("asset-7-") {
+                    model.persisted.assets[at].creationDate = then
+                }
+                model.rebuildAssetIndex()
+            }
+            for index in 0..<3 { model.didShowPost(id: "post-\(index)") }
+            model.persisted.signals["asset-\(waiting)-0"]?.textReadLongestSide = nil
+            model.clearedAssetIDs = []
+            model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-24 * hour))
+            XCTAssertFalse(ids(model).contains("post-\(waiting)"))
+            let first = isAnniversary ? "post-3" : "post-4"
+            XCTAssertEqual(model.openingPostID, first)
+            XCTAssertEqual(model.postsAboveTheOpening, 3)
+            XCTAssertEqual(
+                UserDefaults.standard.string(forKey: AppModel.resumePostIDDefaultsKey), first
+            )
+        }
+    }
+
     /// What was right above the opening leaves, hidden or with its photographs.
     @MainActor
     func testTheTopStaysWhereTheVisitOpenedWhenAPostAboveItLeaves() {
