@@ -71,7 +71,17 @@ extension FeedRanker {
                     || RankingPolicy.isAggregateBag(spec.provenance.clusterID)
             )
         }
-        let leaving = SameShot.leaving(tellings, in: context.sameShot)
+        var leaving = SameShot.leaving(tellings, in: context.sameShot)
+        // What somebody made out of a photograph leaves for it, and nobody brings it in behind
+        // this. It stays where the reader has seen it or gave its post a heart.
+        let state = context.feedState
+        let kept = queue + state.readerChoices.loved.map(\.post)
+            + selected.map { prepared[$0].spec }.filter { state.likedPostIDs.contains($0.id) }
+        let up = tellings.indices.flatMap { at in tellings[at].frames.filter { !leaving[at].contains($0) } }
+        let made = SameShot.madeOut(of: Set(up), in: context.sameShot)
+            .subtracting(kept.flatMap(\.orderedAssetIDs))
+        outcome.taken = made
+        for at in tellings.indices { leaving[at].formUnion(made.intersection(tellings[at].frames)) }
         for (position, index) in selected.enumerated() {
             let gone = leaving[queue.count + position]
             guard !gone.isEmpty else { continue }

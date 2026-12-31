@@ -1540,6 +1540,11 @@ struct Roll {
         )
     }
 
+    mutating func know(_ id: String, words: Int? = nil, screenshot: Bool = false) {
+        signals[id]!.textRegionCount = words
+        assets[assets.firstIndex { $0.stableID == id }!].isScreenshot = screenshot
+    }
+
     mutating func replacePlate(of id: String, with plate: GreyPlate) {
         plates[id] = plate
     }
@@ -1624,7 +1629,9 @@ struct Roll {
     }
 
     /// These posts after the last look, and the records it hands on.
-    func lastLook(_ tellings: [[String]]) throws -> ([[String]], [String: AssetRecord]) {
+    func lastLook(
+        _ tellings: [[String]], reader: ([PostSpec]) -> FeedState = { _ in FeedState() }
+    ) throws -> ([[String]], [String: AssetRecord]) {
         var prepared = try PostMaterializer.prepare(
             candidates: tellings.map { candidate($0[0], $0) }, tracks: [Self.track]
         )
@@ -1633,7 +1640,8 @@ struct Roll {
         let repeats = FeedRanker.takeDownRepeats(
             selected: &selected, prepared: &prepared, assetsByID: byID,
             context: RankingContext(
-                assets: assets, signals: signals, clusters: [], sameShot: context
+                assets: assets, signals: signals, clusters: [],
+                feedState: reader(prepared.map(\.spec)), sameShot: context
             )
         )
         return (
