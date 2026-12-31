@@ -104,11 +104,16 @@ public enum PersonalDocument {
         }
     }
 
-    /// Whether these words are a passport's strip or a card's number, also when
-    /// some of it was misread: a blurred strip, a card on its side. Or those of an
+    /// Whether these words are a passport's strip or a card's number. Or those of an
     /// identity card, which are several short lines.
     public static func isWritten(in lines: [RecognizedTextLine]) -> Bool {
-        if lines.count(where: { $0.text.count <= 40 }) >= 4, isTitled(lines) { return true }
+        lines.count(where: { $0.text.count <= 40 }) >= 4 && isTitled(lines)
+            || holdsAStripOrANumber(lines)
+    }
+
+    /// What stands on nothing else, also when some of it was misread: a blurred strip, a card
+    /// on its side.
+    private static func holdsAStripOrANumber(_ lines: [RecognizedTextLine]) -> Bool {
         if isHalfACard(lines) || isASmallPassportPage(lines) { return true }
         if lines.contains(where: {
             isMachineReadable($0.text) || isPaymentCard($0.text)
@@ -144,9 +149,8 @@ public enum PersonalDocument {
     public static func isOnACard(
         _ lines: [RecognizedTextLine], besideOtherThings: Bool = false
     ) -> Bool {
-        let isTitled = isTitled(lines)
-        return (isWritten(in: lines) || isTitled)
-            && !(besideOtherThings && isTitled && !isFilledIn(lines))
+        holdsAStripOrANumber(lines)
+            || isTitled(lines) && (!besideOtherThings || isFilledIn(lines))
     }
 
     /// These posts without the pictures of somebody's papers. What else is in a post was

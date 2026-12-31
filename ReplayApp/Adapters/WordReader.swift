@@ -130,8 +130,11 @@ actor WordReader {
         case .words(let words):
             return PersonalDocument.isOnACard(words, besideOtherThings: isBeside)
                 ? read + words : read
-        case .refusal: return nil
-        case .silence: throw NobodyLooked()
+        // Nobody waits for good beside a shelf. What shows nothing else does.
+        case .refusal: return isBeside ? read : nil
+        case .silence:
+            guard isBeside else { throw NobodyLooked() }
+            return read
         }
     }
 

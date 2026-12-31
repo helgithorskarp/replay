@@ -309,7 +309,7 @@ final class WordReaderTests: XCTestCase {
     }
 
     /// The day somebody passed their test stands on the sign beside them. And a child beside a
-    /// shelf is shown on a phone whose careful reader never answers.
+    /// shelf is shown on a phone where one of the readers never answers.
     func testPeopleBesideASignOrAShelfAreShown() async throws {
         let sign = ["海辺自動車学校", "運転免許証", "合格おめでとう", "2024年7月4日"]
         let id = ["運転免許証", "昭和63年7月4日生", "第123456789012号", "海野 花子"]
@@ -324,9 +324,19 @@ final class WordReaderTests: XCTestCase {
         let stuck = reader(
             Readers(careful: nil, quick: ["BOOKS"], anyScript: nil), mayBeACard: .besideOtherThings
         )
-        for _ in 0..<2 {
-            let read = try await stuck.words(in: picture)
-            XCTAssertEqual(read?.map(\.text), ["BOOKS"])
+        let halfStuck = reader(
+            Readers(careful: ["BOOKS"], quick: [], anyScript: nil), mayBeACard: .besideOtherThings
+        )
+        struct NotNow: Error {}
+        let refusing = WordReader(ask: { _, reader in
+            if reader == .anyScript { throw NotNow() }
+            return [RecognizedTextLine(text: "BOOKS", confidence: 1)]
+        }, mayBeACard: { _ in .besideOtherThings })
+        for reader in [stuck, halfStuck, refusing] {
+            for _ in 0..<2 {
+                let read = try await reader.words(in: picture)
+                XCTAssertEqual(read?.map(\.text), ["BOOKS"])
+            }
         }
     }
 

@@ -15,7 +15,7 @@ extension PersonalDocument {
         let hasANumber = zip(texts, numbered).contains {
             !holdsATelephoneNumber($0) && holdsALongNumber($1)
         }
-        guard hasANumber || numbered.contains(where: holdsADate) else { return false }
+        guard hasANumber || numbered.contains(where: { dates(in: $0) > 0 }) else { return false }
         let lines = lines.map { words(of: $0.text) }
         func names(_ titles: [String]) -> Bool {
             // A sentence about a licence is not one.
@@ -29,14 +29,15 @@ extension PersonalDocument {
     }
 
     /// Two dates, a date and a number, or a number that only a person has: more than the day
-    /// or the telephone number on a sign.
+    /// or the telephone number on a sign. Both may have been read as one line.
     static func isFilledIn(_ lines: [RecognizedTextLine]) -> Bool {
         let texts = lines.map(\.text).filter(hasADigit), numbered = texts.map(words)
         return texts.contains(where: isANumberOfKorea)
             || numbered.contains { holdsANumberOfChina($0) || isALongNumberInPieces($0) }
             || hasALicencesFields(numbered)
-            || zip(texts, numbered).count {
-                holdsADate($1) || !holdsATelephoneNumber($0) && holdsALongNumber($1)
+            || zip(texts, numbered).reduce(0) { known, line in
+                let isANumber = !holdsATelephoneNumber(line.0) && holdsALongNumber(line.1)
+                return known + dates(in: line.1) + (isANumber ? 1 : 0)
             } >= 2
     }
 
@@ -61,7 +62,7 @@ extension PersonalDocument {
         guard !RuleSwitches.isDisabled("papers.titles") else { return false }
         let lines = lines.map { words(of: $0.text) }
         return lines.contains { $0.count <= 8 && $0.contains(where: passports.contains) }
-            && lines.count(where: holdsADate) >= 2
+            && lines.count(where: { dates(in: $0) > 0 }) >= 2
     }
 
     /// PIN card 4921, password: something. Only on paper does it mean anything.
@@ -117,32 +118,42 @@ extension PersonalDocument {
         word.count <= 4 && Int(word).map(range.contains) ?? false
     }
 
-    /// 04.07.1988, 1988-07-04, 4 JUL 1988, 04 JUL / JUIL 88, 1988年7月4日. In Thailand
-    /// 1988 is 2531, and 昭和63年 in Japan.
-    private static func holdsADate(_ line: [String]) -> Bool {
-        if line.indices.contains(where: { at in
-            let next = Array(line[at...].prefix(5))
-            return next.count == 5 && number(next[0], in: 1...2_100)
-                && "年년".contains(next[1].prefix(1)) && number(next[2], in: 1...12)
-                && "月월".contains(next[3].prefix(1)) && number(next[4], in: 1...31)
-        }) { return true }
-        return line.indices.contains { at in
-            let next = Array(line[at...].prefix(4))
-            guard next.count >= 3 else { return false }
-            func isAYear(_ word: String) -> Bool {
-                number(word, in: 1_900...2_100) || number(word, in: 2_443...2_643)
-            }
-            if isAYear(next[0]) {
-                return number(next[1], in: 1...12) && number(next[2], in: 1...31)
-            }
-            func isAMonth(_ word: String) -> Bool {
-                (3...10).contains(word.count) && word.allSatisfy(\.isLetter)
-            }
-            guard number(next[0], in: 1...31) else { return false }
-            if number(next[1], in: 1...31) { return isAYear(next[2]) }
-            return isAMonth(next[1]) && (isAYear(next[2]) || next.count == 4
-                && isAMonth(next[2]) && next[3].count >= 2 && number(next[3], in: 0...2_100))
+    /// How many days with their year stand in a line.
+    private static func dates(in line: [String]) -> Int {
+        var count = 0, at = 0
+        while at < line.count {
+            let length = lengthOfADate(line[at...])
+            count += min(1, length)
+            at += max(1, length)
         }
+        return count
+    }
+
+    /// 04.07.1988, 1988-07-04, 4 JUL 1988, 04 JUL / JUIL 88, 1988年7月4日. In Thailand
+    /// 1988 is 2531, in Arabia 1408, and 昭和63年 in Japan.
+    ///
+    /// - Returns: how many words it takes, and 0 when these do not begin with one.
+    private static func lengthOfADate(_ words: ArraySlice<String>) -> Int {
+        let next = Array(words.prefix(5))
+        guard next.count >= 3 else { return 0 }
+        if next.count == 5, number(next[0], in: 1...2_100), "年년".contains(next[1].prefix(1)),
+           number(next[2], in: 1...12), "月월".contains(next[3].prefix(1)),
+           number(next[4], in: 1...31) { return 5 }
+        func isAYear(_ word: String) -> Bool {
+            [1_900...2_100, 2_443...2_643, 1_330...1_480].contains { number(word, in: $0) }
+        }
+        func isAMonth(_ word: String) -> Bool {
+            (3...10).contains(word.count) && word.allSatisfy(\.isLetter)
+        }
+        if isAYear(next[0]) {
+            return number(next[1], in: 1...12) && number(next[2], in: 1...31) ? 3 : 0
+        }
+        guard number(next[0], in: 1...31) else { return 0 }
+        if number(next[1], in: 1...31) { return isAYear(next[2]) ? 3 : 0 }
+        guard isAMonth(next[1]) else { return 0 }
+        if isAYear(next[2]) { return 3 }
+        return next.count >= 4 && isAMonth(next[2]) && next[3].count >= 2
+            && number(next[3], in: 0...2_100) ? 4 : 0
     }
 
     /// L898902C3, 104882716, 1234 5678 9012, 078-05-1120. Not a telephone number, which begins
