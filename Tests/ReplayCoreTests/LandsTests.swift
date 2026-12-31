@@ -260,7 +260,8 @@ struct LandsTests {
         #expect(try said(walk, elsewhere: Self.living(at: Self.home) + visits(3)) == "Bent Park")
     }
 
-    /// Without a home a wide land is only said of a stay, and any other as ever.
+    /// A wide land is only said of a stay, whether or not a home is known, and any other as
+    /// ever.
     @Test func aStayIsNotALife() throws {
         func days(_ count: Int, _ spot: Coordinate) -> [Shot] {
             // Always somewhere else, so that none of it looks like a home.
@@ -270,6 +271,11 @@ struct LandsTests {
         #expect(try said([north], elsewhere: days(29, north)) == "North Island")
         #expect(try said([north], elsewhere: days(30, north)) == nil)
         #expect(try said([park], elsewhere: days(30, park)) == "Bent Park")
+        // A season of work there, with a house elsewhere.
+        let house = (0..<220).map { Shot(at: Self.home, day: -300 - Double($0)) }
+        #expect(try said([north], elsewhere: house + days(29, north)) == "North Island")
+        #expect(try said([north], elsewhere: house + days(30, north)) == nil)
+        #expect(try said([park], elsewhere: house + days(30, park)) == "Bent Park")
     }
 
     // MARK: - The city first

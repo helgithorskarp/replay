@@ -780,8 +780,9 @@ public final class PlaceNamer: @unchecked Sendable {
     /// The smallest land that every picture was taken in.
     ///
     /// Nobody wants the name of the island they live on over every picnic, nor that of a park
-    /// 15 km from their house. Where no home is known, somebody may live in any land more than
-    /// 25 km across, so its name is only for a stay: 30 days in the year around the post.
+    /// 15 km from their house. In any land more than 25 km across somebody may live too, for a
+    /// season or as long as nobody knows where their home is, so its name is only for a stay:
+    /// 30 days in the year around the post.
     private func land(of members: [AssetRecord], everyOne: Bool) -> String? {
         let located = members.filter { Self.position(of: $0) != nil }
         guard located.count * 2 >= members.count, let first = located.first.flatMap(Self.position),
@@ -791,7 +792,7 @@ public final class PlaceNamer: @unchecked Sendable {
               }),
               !placeIdentity.places.contains(where: { $0.isRegular && land.holds($0.centre) })
         else { return nil }
-        if let home { return land.reaches(home, within: 15) ? nil : land.name }
+        if let home, land.reaches(home, within: 15) { return nil }
         guard ["island", "region", "coast"].contains(land.kind), 2 * land.kilometres > 25
         else { return land.name }
         let isAStay = Set(members.compactMap(day(of:))).allSatisfy { day in
