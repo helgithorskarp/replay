@@ -562,9 +562,9 @@ struct FeedPagerView: UIViewRepresentable {
             frontIndex = index
             let id = pageIDs.indices.contains(index) ? pageIDs[index] : nil
             let post = id.flatMap { id in lastPosts.first { $0.id == id } }
-            // The post that was loved went without a page being turned, and for whoever
-            // listens no clock ends the words about it.
-            if parent.kind == .feed, Listener.isSlow, activeState.front?.id != id {
+            // The post that was loved went without a page being turned. The words about it
+            // go with it, whether a clock would end them or not.
+            if parent.kind == .feed, activeState.front?.id != id {
                 parent.look.messages.withdraw(.kept)
             }
             if activeState.front != post { activeState.front = post }

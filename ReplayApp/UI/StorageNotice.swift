@@ -5,6 +5,7 @@ import SwiftUI
 struct StorageNotice: View {
     @Environment(AppModel.self) private var model
     @State private var isTrying = false
+    static let stillFull = "There still isn’t enough space."
 
     var body: some View {
         if model.storageIsFull {
@@ -18,6 +19,7 @@ struct StorageNotice: View {
                     Task {
                         await model.checkpointNow()
                         isTrying = false
+                        if model.storageIsFull { Listener.say(Self.stillFull) }
                     }
                 } label: {
                     Text("Try again")

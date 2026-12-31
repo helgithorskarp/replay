@@ -138,6 +138,19 @@ final class ListenerTests: XCTestCase {
         XCTAssertEqual(element("Try again", in: window)?.accessibilityActivate(), true)
     }
 
+    func testTheWaitSaysThatThePhoneIsStillFull() async throws {
+        let model = model([post("a", ["1", "2"])])
+        model.phase = .indexing
+        model.storageIsFull = true
+        let window = try open(OpeningView(opening: Opening()), of: model)
+        let isThere = try await until { element("Try again", in: window) != nil }
+        XCTAssertTrue(isThere, "\(labels(in: window))")
+        XCTAssertEqual(element("Try again", in: window)?.accessibilityActivate(), true)
+        let isAnswered = try await until { !heard.isEmpty }
+        XCTAssertTrue(isAnswered)
+        XCTAssertEqual(heard, ["There still isn’t enough space."])
+    }
+
     /// A wait that ends without a feed puts the cursor on the words that say so, once.
     func testAWaitWithoutAFeedEndsOnItsWords() async throws {
         for (end, title) in [
@@ -323,7 +336,10 @@ final class ListenerTests: XCTestCase {
             ("its photographs are never shown again", false, { $0.neverShowMedia(in: first) }),
             ("a new visit", false, { $0.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-108_000)) }),
         ]
-        for (name, stays, change) in changes {
+        for (change, listens) in changes.flatMap({ [($0, true), ($0, false)] }) {
+            let (name, stays, change) = change
+            Listener.isPretended = listens
+            defer { Listener.isPretended = true }
             keys.forEach(store.removeObject)
             let model = model([first, post("b", ["2"]), post("c", ["3"]), last])
             let window = try open(FeedView(), of: model)
@@ -335,9 +351,10 @@ final class ListenerTests: XCTestCase {
             XCTAssertTrue(isSaid, "\(labels(in: window))")
             change(model)
             try await Task.sleep(for: .seconds(2))
-            XCTAssertEqual(look.messages.current, stays ? .kept : nil, name)
-            XCTAssertEqual(element("Show", in: window) != nil, stays, name)
-            XCTAssertEqual(element("Love", in: window) == nil, stays, "\(name): the post in front")
+            let which = "\(name), \(listens ? "heard" : "seen")"
+            XCTAssertEqual(look.messages.current, stays ? .kept : nil, which)
+            XCTAssertEqual(element("Show", in: window) != nil, stays, which)
+            XCTAssertEqual(element("Love", in: window) == nil, stays, "\(which): the post in front")
             window.isHidden = true
         }
     }
