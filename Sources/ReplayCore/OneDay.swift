@@ -234,14 +234,9 @@ extension FeedRanker {
               !inOneTown || [own, guest].compactMap(\.captionInputs?.placeName)
                   .allSatisfy({ $0 == named.spec.captionInputs?.placeName }) else { return nil }
         if asAnOuting {
-            // A heading that said where it was goes on saying where. Of two quarters it says the
-            // city, once the feed is arranged, so the words are asked that will stand there.
+            // A heading that said where it was goes on saying where.
             func ground(_ spec: PostSpec) -> String? {
-                let members = spec.orderedAssetIDs.compactMap { assetsByID[$0] }
-                let said = context.placeNamer.map {
-                    $0.withItsJourney($0.withoutHome(spec, of: members), of: members)
-                } ?? spec
-                return said.captionInputs?.venueName ?? said.captionInputs?.placeName
+                Self.ground(of: spec, assetsByID: assetsByID, context: context)
             }
             return ground(named.spec) == nil && (ground(own) ?? ground(guest)) != nil ? nil : post
         }
@@ -256,6 +251,18 @@ extension FeedRanker {
             || zip(stills, stills.dropFirst(cap)).contains {
                 $1.timeIntervalSince($0) <= Double(cap) * PostCandidateGenerator.sittingChainGap
             } ? nil : post
+    }
+
+    /// Where a heading says that it was. Of two quarters it says the city, once the feed is
+    /// arranged, so the words are asked that will stand there.
+    static func ground(
+        of spec: PostSpec, assetsByID: [String: AssetRecord], context: RankingContext
+    ) -> String? {
+        let members = spec.orderedAssetIDs.compactMap { assetsByID[$0] }
+        let said = context.placeNamer.map {
+            $0.withItsJourney($0.withoutHome(spec, of: members), of: members)
+        } ?? spec
+        return said.captionInputs?.venueName ?? said.captionInputs?.placeName
     }
 
     /// A post of one or two pictures that shows a minute another post shows too goes to that

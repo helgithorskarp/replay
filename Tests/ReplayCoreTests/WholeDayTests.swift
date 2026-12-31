@@ -90,7 +90,7 @@ struct WholeDayTests {
         _ posts: [[Shot]], leaving left: [Shot] = [], choices: ReaderChoices = ReaderChoices(),
         liked: Set<String> = [], gone: Set<String> = [], hidden: [Shot] = [], first: Bool = false,
         places: [Int: String] = [:], towns: PlaceNameResolver? = nil, holidays: [Int: String] = [:],
-        promised: [Shot] = []
+        promised: [Shot] = [], standing: [Shot] = [], now: Double = 60 * 24 * 60
     ) -> (before: [PostSpec], after: [PostSpec]) {
         // Somebody lives at one place and has been taking a picture a week there.
         var assets = (1...40).map { week in
@@ -100,7 +100,7 @@ struct WholeDayTests {
             )
         }
         var signals: [String: VisionSignals] = [:], worth: [String: Double] = [:], events: [String: String] = [:]
-        for shot in promised + posts.flatMap({ $0 }) + left + hidden {
+        for shot in promised + standing + posts.flatMap({ $0 }) + left + hidden {
             assets.append(AssetRecord(
                 stableID: shot.id, creationDate: Self.start.addingTimeInterval(shot.minute * 60),
                 coordinate: shot.isSent ? nil : Coordinate(latitude: (shot.isOut ? 12 : 10) + shot.north, longitude: 20),
@@ -133,11 +133,13 @@ struct WholeDayTests {
         state.likedPostIDs = liked
         // The library is still being read. This one stands further down than anybody has been.
         if !promised.isEmpty { state.queue = [Self.post("promised", promised, place: nil).spec] }
+        // Or the feed is finished and has this one, and nobody has come to it yet.
+        if !standing.isEmpty { state.queue = [Self.post("standing", standing, place: nil).spec] }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         let identity = PlaceIdentity.build(assets: assets, deviceTimeZone: .gmt)
-        let context = RankingContext(
+        var context = RankingContext(
             assets: assets, signals: signals, clusters: [], feedState: state,
-            referenceDate: Self.start.addingTimeInterval(86_400 * 60), deviceTimeZone: .gmt,
+            referenceDate: Self.start.addingTimeInterval(now * 60), deviceTimeZone: .gmt,
             configuration: configuration, isFirstChapter: first, isStoryByStory: !promised.isEmpty,
             placeIdentity: identity,
             placeNamer: towns.map {
@@ -149,6 +151,7 @@ struct WholeDayTests {
             sameShot: SameShot.Context(assets: byID, signals: signals, configuration: configuration),
             offered: Set(left.map(\.id)).subtracting(hidden.map(\.id)), telling: { _, _ in nil }
         )
+        context.feedIsFinished = !standing.isEmpty
         var prepared = posts.enumerated().map {
             Self.post("p\($0)", $1, place: places[$0], isRead: towns == nil, holiday: holidays[$0])
         }
@@ -278,6 +281,21 @@ struct WholeDayTests {
         #expect(feed([day, [more]], holidays: named).after.count == 1)
     }
 
+    /// Somebody away opens the app every day. A post they have not come to does not take in one
+    /// picture of each new day, and the first one of today is of a day that goes on.
+    @Test func aPostThatStandsDoesNotReachOut() {
+        let day = Self.shots(4, "a", from: 0, axis: 0), next = Shot(id: "b", minute: 24 * 60, axis: 10)
+        let blurred = Shot(id: "x", minute: 9_000, axis: 30, worth: 0.01)
+        func told(_ new: Shot) -> [[String]] {
+            pictures(feed([[new]], leaving: [blurred], standing: day).after)
+        }
+        #expect(told(next) == [["a0", "a1", "a2", "a3"], ["b"]])
+        // What is told of its own day goes to it.
+        #expect(told(Shot(id: "b", minute: 90, axis: 10)) == [["a0", "a1", "a2", "a3", "b"]])
+        #expect(feed([day, [next]], now: 26 * 60).after.count == 2)
+        #expect(feed([day, [next]], now: 49 * 60).after.count == 1)
+    }
+
     /// Three that a journey left over are a post of their own. Fewer are none, and one of them
     /// goes to the day beside it.
     @Test func whatAJourneyLeftOverIsNotTakenApart() {
@@ -317,6 +335,16 @@ struct WholeDayTests {
         }
         #expect(posts(-0.11, "Old Quay") == 1)
         #expect(posts(0.6, "North Haven") == 2)
+        // The same for what was left of the day.
+        func pictures(_ north: Double) -> Int? {
+            let one = Self.shots(3, "a", from: 0, axis: 0)
+            let left = Shot(id: "x", minute: 80, axis: 20, worth: 0.35, north: north)
+            return feed([one], leaving: [left], places: [0: "Great Haven"], towns: towns)
+                .after.first?.orderedAssetIDs.count
+        }
+        #expect(pictures(0) == 4)
+        #expect(pictures(-0.11) == 4)
+        #expect(pictures(0.6) == 3)
     }
 
     /// Somebody has looked at it and said something about it.

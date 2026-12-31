@@ -217,9 +217,15 @@ extension FeedRanker {
         func namesItsDay(_ piece: Piece) -> Bool {
             piece.spec.captionInputs?.holiday != nil && piece.days.count == 1
         }
-        /// A picture that stayed alone goes to the day of the journey beside it.
+        /// More may come of a day that is not over, and then its first picture is of that.
+        func isOver(_ piece: Piece) -> Bool {
+            piece.ids.allSatisfy { context.referenceDate.timeIntervalSince(book.date($0)) >= 24 * anHour }
+        }
+        /// A picture that stayed alone goes to the day of the journey beside it. A post that
+        /// stands in the feed is told: it would take in one of every new day.
         func mayReach(_ one: Piece, _ two: Piece) -> Bool {
-            beyondTheDay && one.isAway && two.isAway
+            beyondTheDay && one.index != nil && one.isAway && two.isAway
+                && isOver(one) && isOver(two)
                 && !one.hasReached && !two.hasReached && !one.wasSeen
                 && !namesItsDay(one) && !namesItsDay(two)
                 && min(one.ids.count, two.ids.count) == 1 && one.ids.count + two.ids.count >= 4
@@ -390,6 +396,15 @@ extension FeedRanker {
             func room(_ more: [String]) -> Double {
                 pageLaw.pages(of: spec(more)).reduce(0) { $0 + $1.composition.fill }
             }
+            /// Whether its heading says where it was. A picture from elsewhere would take that
+            /// away, and one that does not say so may wait for another that does.
+            func saysWhere(_ more: [String]) -> Bool {
+                var whole = spec(more)
+                refreshCaptionAfterTrim(&whole, assetsByID: assetsByID, context: context, founders: own)
+                return ground(of: whole, assetsByID: assetsByID, context: context) != nil
+            }
+            let hadAPlace = saysWhere([])
+            var waiting: [String] = []
             /// How much it would add to this post, or nil where it does not belong in it.
             func news(of id: String, to post: [String]) -> Double? {
                 let looks = post.map {
@@ -433,7 +448,10 @@ extension FeedRanker {
                 let more = post.filter { !own.contains($0) }
                 guard room(more + [best.id]) - room(more) >= roomOfItsOwn,
                       book.keepsItsDate(founder, with: more + [best.id]) else { continue }
+                if hadAPlace, !saysWhere(more + [best.id]) { waiting.append(best.id); continue }
                 post.append(best.id)
+                pool += waiting
+                waiting = []
                 shown.insert(best.id)
                 if let day = book.day(best.id) { shownOf[day, default: []].append(best.id) }
             }
