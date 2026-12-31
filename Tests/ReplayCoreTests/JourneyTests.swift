@@ -299,6 +299,8 @@ struct JourneyTests {
         #expect(posts[0].id == "post a41")
         #expect(posts[0].captionInputs?.placeName == nil)
         #expect(try feed(year, withJourneys: false).count == 3)
+        // Somebody goes there again. While the library is read a picture of that may still come.
+        #expect(try feed(year, whileItIsRead: true).count == 3)
         // One of them shows nobody.
         year[2][0].faces = 0
         #expect(try feed(year).count == 3)

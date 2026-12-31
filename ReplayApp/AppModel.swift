@@ -3005,6 +3005,11 @@ final class AppModel {
         publishPersistedState()
     }
 
+    /// The first pass is at work, so the feed the reader holds is not arranged under them.
+    func beginPassForTesting() {
+        (isIndexing, passRunningReason) = (true, .initial)
+    }
+
     /// The end of a pass, without the scan in front of it.
     func completePassForTesting() {
         completePass()

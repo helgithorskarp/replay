@@ -373,6 +373,36 @@ final class SmallStepsTests: XCTestCase {
         XCTAssertEqual(model.playback.activeVideoAssetID, "p1-0")
     }
 
+    // MARK: What works behind the reader
+
+    /// Four lanes look at the library while a page rests, and two while a finger is on it. When
+    /// the feed is gone nobody moves it, whatever it said last.
+    func testAFingerOnTheFeedLeavesTwoLanes() async throws {
+        PhoneState.tell(["REPLAY_HEAT": "nominal", "REPLAY_LOW_POWER": "0"])
+        defer { PhoneState.tell() }
+        let model = model(story(4), finished: false)
+        let window = try open(model)
+        weak var feed: PagerCollectionView?
+        weak var coordinator: AnyObject?
+        let isThere = try await until {
+            feed = pager(in: window)
+            coordinator = feed?.delegate
+            return (feed?.contentSize.height ?? 0) > 1
+        }
+        XCTAssertTrue(isThere)
+        XCTAssertNotNil(coordinator)
+        XCTAssertEqual(model.scoringWidth, DeviceFeedDefaults.visionScoringWidth)
+        Drag.isOn = true
+        XCTAssertEqual(model.scoringWidth, DeviceFeedDefaults.visionScoringWidthSettled)
+        Drag.isOn = false
+        XCTAssertEqual(model.scoringWidth, DeviceFeedDefaults.visionScoringWidth)
+        Drag.isOn = true
+        window.rootViewController = nil
+        let isGone = try await until { feed == nil && coordinator == nil }
+        XCTAssertTrue(isGone, "nothing holds on to it")
+        XCTAssertEqual(model.scoringWidth, DeviceFeedDefaults.visionScoringWidth)
+    }
+
     // MARK: The stage
 
     private func post(_ id: String, _ photographs: [String]? = nil) -> PostSpec {

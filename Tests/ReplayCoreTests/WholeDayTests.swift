@@ -89,7 +89,8 @@ struct WholeDayTests {
     private func feed(
         _ posts: [[Shot]], leaving left: [Shot] = [], choices: ReaderChoices = ReaderChoices(),
         liked: Set<String> = [], gone: Set<String> = [], hidden: [Shot] = [], first: Bool = false,
-        places: [Int: String] = [:], towns: PlaceNameResolver? = nil, holidays: [Int: String] = [:]
+        places: [Int: String] = [:], towns: PlaceNameResolver? = nil, holidays: [Int: String] = [:],
+        promised: [Shot] = []
     ) -> (before: [PostSpec], after: [PostSpec]) {
         // Somebody lives at one place and has been taking a picture a week there.
         var assets = (1...40).map { week in
@@ -99,7 +100,7 @@ struct WholeDayTests {
             )
         }
         var signals: [String: VisionSignals] = [:], worth: [String: Double] = [:], events: [String: String] = [:]
-        for shot in posts.flatMap({ $0 }) + left + hidden {
+        for shot in promised + posts.flatMap({ $0 }) + left + hidden {
             assets.append(AssetRecord(
                 stableID: shot.id, creationDate: Self.start.addingTimeInterval(shot.minute * 60),
                 coordinate: shot.isSent ? nil : Coordinate(latitude: (shot.isOut ? 12 : 10) + shot.north, longitude: 20),
@@ -130,12 +131,15 @@ struct WholeDayTests {
         var state = FeedState()
         state.readerChoices = choices
         state.likedPostIDs = liked
+        // The library is still being read. This one stands further down than anybody has been.
+        if !promised.isEmpty { state.queue = [Self.post("promised", promised, place: nil).spec] }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         let identity = PlaceIdentity.build(assets: assets, deviceTimeZone: .gmt)
         let context = RankingContext(
             assets: assets, signals: signals, clusters: [], feedState: state,
             referenceDate: Self.start.addingTimeInterval(86_400 * 60), deviceTimeZone: .gmt,
-            configuration: configuration, isFirstChapter: first, placeIdentity: identity,
+            configuration: configuration, isFirstChapter: first, isStoryByStory: !promised.isEmpty,
+            placeIdentity: identity,
             placeNamer: towns.map {
                 PlaceNamer(
                     resolver: $0, assets: assets, signals: signals, placeIdentity: identity, deviceTimeZone: .gmt
@@ -162,7 +166,11 @@ struct WholeDayTests {
             candidateRecipes: &recipes, assetsByID: byID, assetSubjectKeys: [:], looseBar: 0.8, gone: gone,
             repeats: [], pageLaw: law, context: context
         )
-        let before = selected.map { prepared[$0].spec }
+        func told() -> [PostSpec] {
+            state.queue.map { old in fuller.rejoined.first { $0.id == old.id } ?? old }
+                + selected.map { prepared[$0].spec }
+        }
+        let before = told()
         var went = FeedRanker.tellTheOuting(
             selected: &selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
             candidateRecipes: &recipes, fuller: &fuller, assetsByID: byID, pageLaw: law, context: context
@@ -175,13 +183,13 @@ struct WholeDayTests {
             candidateRecipes: &recipes, fuller: &fuller, beyondTheDay: true, assetsByID: byID, pageLaw: law,
             context: context
         )
-        #expect(went.count + selected.count == before.count)
+        #expect(went.count + selected.count + state.queue.count == before.count)
         let came = FeedRanker.completeTheDays(
             selected: selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
             candidateRecipes: &recipes, gone: gone, fuller: &fuller, assetsByID: byID, pageLaw: law,
             context: context
         )
-        let after = selected.map { prepared[$0].spec }
+        let after = told()
         #expect(after.flatMap(\.orderedAssetIDs).count == before.flatMap(\.orderedAssetIDs).count + came.pictures)
         #expect(Set(after.flatMap(\.orderedAssetIDs)).count == after.flatMap(\.orderedAssetIDs).count)
         return (before, after)
@@ -372,6 +380,55 @@ struct WholeDayTests {
         // By the clock, and behind the picture the post opens on.
         #expect(after[0].orderedAssetIDs[0] == "a0")
         #expect(after[0].orderedAssetIDs.filter { $0 != "x" } == own.map(\.id))
+    }
+
+    /// While the library is read a promised post takes in the rest of its day, and has as much
+    /// to ask of it as one that is new. The rest of a day is no evening that came later.
+    @Test(arguments: [(3, 0.3, true), (5, 0.3, false), (5, 0.36, true), (8, 0.36, false), (8, 0.5, true)])
+    func aFullPostThatWasPromisedAsksForMore(_ count: Int, _ worth: Double, _ comes: Bool) {
+        let own = Self.shots(count, "a", from: 0, axis: 0), x = Shot(id: "x", minute: 11, axis: 20, worth: worth)
+        let (before, after) = feed([], leaving: [x], promised: own)
+        #expect(pictures(before) == [own.map(\.id)])
+        #expect(after[0].orderedAssetIDs.contains("x") == comes)
+        #expect(after[0].orderedAssetIDs.filter { $0 != "x" } == own.map(\.id))
+    }
+
+    /// The same place twice, a year apart. Both days were read and both pictures look like what
+    /// they showed, as they must. Any other post of the two would wait for the next visit.
+    @Test func aThenAndNowOfTwoReadDaysDoesNotWait() {
+        let year = 365 * 24 * 60.0
+        let shots = [("then", 0, 0.0), ("now", year, 0), ("then again", 20, 0.3), ("now again", year + 20, 0.4)]
+            .map { Shot(id: $0.0, minute: $0.1, axis: 0, off: $0.2) }
+        func isTold(_ shape: PostArchetype) -> Bool {
+            var assets: [String: AssetRecord] = [:], signals: [String: VisionSignals] = [:]
+            for shot in shots {
+                assets[shot.id] = AssetRecord(
+                    stableID: shot.id, creationDate: Self.start.addingTimeInterval(shot.minute * 60),
+                    timeZoneIdentifier: "UTC"
+                )
+                let turned = 2 * asin(shot.off / 2)
+                signals[shot.id] = VisionSignals(
+                    assetID: shot.id, aestheticScore: 0.6, featureVector: [cos(turned), sin(turned)]
+                )
+            }
+            var state = FeedState(), reveal = StreamingRevealState()
+            state.queue = shots.prefix(2).map { Self.post($0.id, [$0], place: nil).spec }
+            (reveal.isOpen, reveal.revealedPostIDs, reveal.seenDepth) = (true, state.queue.map(\.id), 2)
+            state.streamingReveal = reveal
+            var both = Self.post("both", Array(shots.suffix(2)), place: nil), selected = [0], fuller = FeedRanker.FullerFeed()
+            both.spec.archetype = shape
+            let waiting = FeedRanker.holdBackWhatWasTold(
+                selected: &selected, prepared: [both], fuller: &fuller, assetsByID: assets,
+                context: RankingContext(
+                    assets: shots.compactMap { assets[$0.id] }, signals: signals, clusters: [], feedState: state,
+                    deviceTimeZone: .gmt, isStoryByStory: true
+                )
+            )
+            #expect(selected + waiting == [0])
+            return !selected.isEmpty
+        }
+        #expect(isTold(.thenAndNow))
+        #expect(!isTold(.montage))
     }
 
     /// What somebody put away, what is like it, and what gave its seat to a better one.

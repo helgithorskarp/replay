@@ -49,9 +49,13 @@ import Testing
     private func feed(
         of party: Party, on day: String = "2024-03-09", behind standing: Bool = false,
         openedAfter opened: Int = 0, reading isRead: Bool = false, hiding hidden: [PostSpec] = [],
-        whileItIsRead isFirstTime: Bool = false, comingMeanwhile: Bool = false
+        whileItIsRead isFirstTime: Bool = false, comingMeanwhile: Bool = false,
+        hearts: Set<Int> = [], loving loved: [PostSpec] = []
     ) throws -> [PostSpec] {
-        let (assets, signals) = try library(party, on: day)
+        var (assets, signals) = try library(party, on: day)
+        for at in assets.indices where hearts.contains(where: { assets[at].stableID == "party-\($0)" }) {
+            assets[at].isFavorite = true
+        }
         func isNew(_ id: String) -> Bool { id.hasPrefix("party-") && Int(id.dropFirst(6))! >= opened }
         func made(of assets: [AssetRecord], around state: FeedState?) -> FeedState {
             var input = InventedRoll.input(assets: assets, signals: signals)
@@ -69,6 +73,7 @@ import Testing
                 input.retainedQueueIsFinished = !isFirstTime
                 input.newAssetIDs = Set(assets.map(\.stableID).filter(isNew))
             }
+            for post in loved { input.feedState.readerChoices.love(post, at: input.referenceDate) }
             if isFirstTime, let queue = state?.queue {
                 input.isStoryByStory = true
                 // All of them are promised. Somebody has come to the one of the party, or to the
@@ -151,6 +156,23 @@ import Testing
         #expect(try posts([130, 145, 160], reading: true, alike: [7]) == [Array(0..<6)])
         #expect(try posts([130, 145], reading: true, alike: [7]) == [Array(0..<6)])
         #expect(try posts([130], reading: true) == [Array(0..<6)])
+    }
+
+    /// Two pictures of a day that was read look alike, so they wait. With a heart in Photos on
+    /// one of them, or on a post of the two, somebody said what they think of them.
+    @Test func whatIsLovedOfAReadDayDoesNotWait() throws {
+        func posts(hearts: Set<Int> = [], loving loved: [PostSpec] = []) throws -> [PostSpec] {
+            try feed(
+                of: Party(name: "six, and two more", minutes: [10, 20, 40, 60, 80, 100, 130, 145], alike: [7]),
+                openedAfter: 6, reading: true, whileItIsRead: true, hearts: hearts, loving: loved
+            ).filter { !own($0).isEmpty }
+        }
+        #expect(try posts().map(own) == [Array(0..<6)])
+        for heart in [6, 7] {
+            #expect(try posts(hearts: [heart]).map(own) == [Array(0..<6), [6, 7]], "a heart on \(heart)")
+        }
+        let both = try #require(try posts(hearts: [7]).last)
+        #expect(try posts(loving: [both]).map(own) == [Array(0..<6), [6, 7]])
     }
 
     /// Somebody comes to that post while the feed is being made in which it tells the rest too.

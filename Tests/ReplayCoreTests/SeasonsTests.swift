@@ -37,7 +37,7 @@ struct SeasonsTests {
     private func feed(
         _ posts: [PostSpec], under top: [PostSpec] = [], showing shown: [Shot], leaving left: [Shot],
         looked: Double = 1, choices: ReaderChoices = ReaderChoices(), kind: String = "dog",
-        gathered: Bool = false, finishedBut new: Set<String>? = nil
+        gathered: Bool = false, finishedBut new: Set<String>? = nil, whileItIsRead: Bool = false
     ) -> [PostSpec] {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
@@ -81,7 +81,7 @@ struct SeasonsTests {
             assets: assets.filter { !never.contains($0.stableID) }, signals: signals, clusters: [], feedState: state,
             referenceDate: start.addingTimeInterval(86_400 * 900),
             deviceTimeZone: .gmt, configuration: configuration,
-            evidenceFraction: looked, faceAreaBar: 0.003,
+            evidenceFraction: looked, isStoryByStory: whileItIsRead, faceAreaBar: 0.003,
             eventOfAsset: Dictionary(uniqueKeysWithValues: all.filter { !$0.refused }.map { ($0.id, "day-\($0.day)") }),
             worthByID: Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0.worth) }),
             sameShot: SameShot.Context(
@@ -180,12 +180,14 @@ struct SeasonsTests {
     /// The feed of so many people and these, by the pictures of each post.
     private func told(
         _ count: Int = 40, with more: [[Shot]] = [], leaving left: [Shot], looked: Double = 1,
-        choices: ReaderChoices = ReaderChoices(), kind: String = "dog", gathered: Bool = false
+        choices: ReaderChoices = ReaderChoices(), kind: String = "dog", gathered: Bool = false,
+        whileItIsRead: Bool = false
     ) -> [[String]] {
         let all = people(count) + more
         return feed(
             all.map { Self.post($0[0].id, $0.map(\.id)) }, showing: all.flatMap(\.self),
-            leaving: left, looked: looked, choices: choices, kind: kind, gathered: gathered
+            leaving: left, looked: looked, choices: choices, kind: kind, gathered: gathered,
+            whileItIsRead: whileItIsRead
         ).map(\.orderedAssetIDs)
     }
 
@@ -208,6 +210,15 @@ struct SeasonsTests {
         // Behind its best picture the others stand as they were taken.
         #expect(post.dropFirst().sorted() == Array(post.dropFirst()))
         // Everything else is there and stands as it did.
+        #expect(feed.filter { !isOfTheAnimal($0) } == people(40).map { $0.map(\.id) })
+    }
+
+    /// Nobody touches a post that was read, so a summer that is told from its first weeks would
+    /// stay without the others. It waits until the library is known.
+    @Test func whileTheLibraryIsReadASeasonWaits() {
+        let more = [dog(10, day: -30), dog(11, day: -60)]
+        let feed = told(leaving: summer + more, whileItIsRead: true)
+        #expect(seasons(feed).isEmpty)
         #expect(feed.filter { !isOfTheAnimal($0) } == people(40).map { $0.map(\.id) })
     }
 

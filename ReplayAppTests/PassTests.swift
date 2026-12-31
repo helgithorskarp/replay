@@ -181,6 +181,175 @@ final class PassTests: XCTestCase {
         XCTAssertEqual(told[6...].map { looked[$0] }, [2, 2, 2], "\(looked)")
     }
 
+    /// The feed that grows behind the reader. Days of twelve photographs, five days apart, and
+    /// one journey of three days. The feed has opened on two photographs of each of thirty days,
+    /// the second day of the journey is the tenth of them, and the reader is on the first post.
+    /// Two more days have no post: all of one was looked at, and nine photographs of the other.
+    private func growing(knowing journeys: [[String]]?) throws -> (
+        model: AppModel, told: [String], days: [String: [String]]
+    ) {
+        let each = 12, home = Coordinate(latitude: 10, longitude: 10)
+        let june = DateComponents(calendar: .current, year: 2022, month: 6, day: 1, hour: 11).date!
+        var library: [AssetRecord] = [], days: [String: [String]] = [:]
+        func day(_ name: String, _ number: Int, at place: Coordinate) {
+            days[name] = (0..<each).map { "\(name)-\($0)" }
+            library += (0..<each).map {
+                AssetRecord(
+                    stableID: "\(name)-\($0)",
+                    creationDate: june.addingTimeInterval(Double(number) * 86_400 + Double($0) * 900),
+                    coordinate: place, pixelWidth: 3_000, pixelHeight: 4_000, hasCameraMetadata: true
+                )
+            }
+        }
+        for number in 0..<60 { day("day\(number)", number * 5, at: home) }
+        for number in 0..<3 {
+            day("away\(number)", 151 + number, at: Coordinate(latitude: 14, longitude: 14))
+        }
+        var told = (0..<29).map { "day\($0 * 23 % 58)" }
+        told.insert("away1", at: 9)
+        let model = makeModel(library, posts: told.map { ["\($0)-2", "\($0)-7"] })
+        model.musicLibrary = try MusicLibrary.load()
+        // Each is of an occasion of its own, or a rebuild takes them for one that is told again.
+        for (at, name) in told.enumerated() {
+            model.persisted.feedState.queue[at].provenance = PostProvenance(
+                lens: .day, clusterID: "day:\(name)", candidateID: name, eventIDs: [name]
+            )
+        }
+        let looked = model.persisted.checkpoint.scoredAssetIDs.sorted()
+            + days["day58"]! + days["day59"]!.prefix(9)
+        for (at, id) in looked.enumerated() {
+            var signals = VisionSignals(
+                assetID: id, aestheticScore: 0.8,
+                faceRects: [NormalizedRect(x: 0.35, y: 0.3, width: 0.22, height: 0.26)],
+                sceneLabels: [SceneLabel("people", confidence: 0.8)],
+                featureVector: (0..<96).map { $0 == at ? 1 : 0 }
+            )
+            (signals.textReadLongestSide, signals.framing) = (1_024, PhotoFraming())
+            model.persisted.signals[id] = signals
+            model.persisted.checkpoint.scoredAssetIDs.insert(id)
+        }
+        model.persisted.checkpoint.lastCompletedAt = nil
+        var reveal = StreamingRevealState()
+        (reveal.isOpen, reveal.seenDepth) = (true, 1)
+        reveal.revealedPostIDs = model.persisted.feedState.queue.map(\.id)
+        model.persisted.feedState.streamingReveal = reveal
+        model.knownJourneys = journeys
+        model.beginPassForTesting()
+        return (model, told, days)
+    }
+
+    /// Looks at the rest until so many were looked at, and says after how many of them the feed
+    /// was arranged again each time.
+    private func lookBehindTheReader(_ model: AppModel, at count: Int) async throws -> [Int] {
+        let before = model.persisted.checkpoint.scoredAssetIDs.count, began = Date.now
+        defer { PhoneState.tell() }
+        let pass = Task { _ = await model.lookAtTheRest(passGen: model.passGeneration) }
+        let start = ContinuousClock.now, posts = model.persisted.feedState.queue.count
+        var isSlow: Bool?
+        while model.persisted.checkpoint.scoredAssetIDs.count < before + count,
+              ContinuousClock.now - start < .seconds(60) {
+            // However busy this Mac is, not much is looked at while the feed is arranged, nor
+            // from the end of the ninth day on until the new one is up.
+            let looked = model.persisted.checkpoint.scoredAssetIDs.count - before
+            let waits = model.rebuildsRunning > 0
+                || looked >= 90 && model.persisted.feedState.queue.count == posts
+            if isSlow != waits {
+                isSlow = waits
+                PhoneState.tell([
+                    "REPLAY_PACE": waits ? "10" : "100", "REPLAY_HEAT": "nominal", "REPLAY_LOW_POWER": "0",
+                ])
+            }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        let looked = model.persisted.checkpoint.scoredAssetIDs.count - before
+        model.passGeneration &+= 1
+        pass.cancel()
+        await pass.value
+        XCTAssertGreaterThanOrEqual(looked, count)
+        XCTAssertLessThan(looked, PassRerunSchedule.first, "by then it is arranged again in any case")
+        let trace = try Data(contentsOf: .applicationSupportDirectory.appending(path: "Replay/first-open-v1.ndjson"))
+        return trace.split(separator: UInt8(ascii: "\n")).compactMap {
+            guard let line = try? JSONSerialization.jsonObject(with: $0) as? [String: Any],
+                  line["e"] as? String == "rerun.start", let wall = line["wall"] as? Double,
+                  wall >= began.timeIntervalSince1970, let scored = line["scored"] as? Double
+            else { return nil }
+            return Int(scored) - before
+        }
+    }
+
+    /// The app was ended in the middle, so nobody knows of the journey before the feed has been
+    /// arranged again. From then on its days are looked at together. And the feed is made of
+    /// days that are known to their end.
+    func testTheFirstRebuildBehindTheReaderKnowsTheJourneysAndTellsWholeDays() async throws {
+        let (model, told, days) = try growing(knowing: nil)
+        let rebuilds = try await lookBehindTheReader(model, at: 200)
+        XCTAssertEqual(rebuilds.count, 1, "\(rebuilds)")
+        let looked = model.persisted.checkpoint.scoredAssetIDs
+        func isKnown(_ day: String) -> Bool { days[day]!.allSatisfy(looked.contains) }
+        XCTAssertEqual(["away0", "away1", "away2"].filter(isKnown), ["away0", "away1", "away2"])
+        XCTAssertFalse(told.allSatisfy(isKnown), "the journey did not wait for all the others")
+        let shown = Set(model.persisted.feedState.queue.flatMap(\.orderedAssetIDs))
+        XCTAssertFalse(shown.isDisjoint(with: days["day58"]!), "a day that is known has a post now")
+        XCTAssertTrue(shown.isDisjoint(with: days["day59"]!), "and one that is only begun has none")
+    }
+
+    /// The feed is arranged again when the next posts can be told better, and not after every
+    /// sixty photographs because they could be before.
+    func testWhatTheFeedWasArrangedWithIsNoNews() async throws {
+        let (model, told, days) = try growing(knowing: [])
+        let rebuilds = try await lookBehindTheReader(model, at: 260)
+        XCTAssertEqual(rebuilds.count, 1, "\(rebuilds)")
+        // The day of the first post and those of the next eight, ten photographs each.
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(rebuilds.first), 90)
+        let looked = model.persisted.checkpoint.scoredAssetIDs
+        XCTAssertTrue(told[..<9].flatMap { days[$0]! }.allSatisfy(looked.contains))
+    }
+
+    /// Somebody turns to the next post while the feed is arranged without it, and the new feed
+    /// tells more of that day. That does not come right behind the post they are on.
+    func testWhatARebuildTellsOfADayTheyJustSawKeepsItsDistance() async throws {
+        let window = AppModel.pipelineConfiguration.occasionSpacingPositions
+        let names = ["first", "next", "next again"] + (0...window).map { "other\($0)" }
+        let noon = Calendar.current.startOfDay(for: .now).addingTimeInterval(43_200)
+        let library = names.enumerated().map { at, name in
+            var record = Self.photograph(name)
+            record.creationDate = noon.addingTimeInterval(name == "next again" ? -23 * 3_600 : -Double(at) * 86_400)
+            return record
+        }
+        let model = makeModel(library, posts: [["first"], ["next"]], read: ["first", "next"])
+        model.musicLibrary = try MusicLibrary.load()
+        func post(_ name: String) -> PostSpec {
+            var post = Self.post(of: [name])
+            let date = library.first { $0.stableID == name }!.creationDate
+            post.captionInputs = CaptionInputs(startDate: date, endDate: date, season: .summer, assetCount: 1)
+            return post
+        }
+        for name in names {
+            var signals = VisionSignals(assetID: name, aestheticScore: 0.8, featureVector: [1])
+            (signals.textReadLongestSide, signals.framing) = (1_024, PhotoFraming())
+            model.persisted.signals[name] = signals
+            model.persisted.checkpoint.scoredAssetIDs.insert(name)
+        }
+        model.persisted.checkpoint.lastCompletedAt = nil
+        model.persisted.feedState.queue = ["first", "next"].map(post)
+        var reveal = StreamingRevealState()
+        (reveal.isOpen, reveal.seenDepth, reveal.revealedPostIDs) = (true, 1, ["post-first"])
+        model.persisted.feedState.streamingReveal = reveal
+        let made = await model.rebuiltFeed(
+            readingThrough: names.count, passGen: model.passGeneration,
+            placing: { _ in
+                (reveal.seenDepth, reveal.revealedPostIDs) = (2, ["post-first", "post-next"])
+                model.persisted.feedState.streamingReveal = reveal
+                return names.filter { $0 != "next" }.map(post)
+            }
+        )
+        let queue = try XCTUnwrap(made).state.queue.flatMap(\.orderedAssetIDs)
+        XCTAssertEqual(queue.prefix(2), ["first", "next"])
+        XCTAssertEqual(Set(queue), Set(names))
+        let again = try XCTUnwrap(queue.firstIndex(of: "next again"))
+        XCTAssertGreaterThan(again - 1, window, "\(queue)")
+    }
+
     /// The first feed is ready while the app is behind another one, and what was still on its
     /// way is called off. The pass took that for a refusal and ended before the feed opened.
     func testWhatWasCalledOffBehindAnotherAppWasRefusedByNobody() async {
