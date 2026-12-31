@@ -79,11 +79,15 @@ final class PagerState {
     }
 
     /// What is said over this pager, on glass of its own. The loved posts have
-    /// nothing to undo and nothing to teach.
+    /// nothing to teach, and nothing to undo but a heart that was taken away.
     func message(of look: FeedLook) -> FeedMessage? {
         let message = look.messages.current
-        guard message != .place else { return nil }
-        return kind == .feed || message == .sound || message == .song ? message : nil
+        return switch message {
+        case .place: nil
+        case .sound, .song: message
+        case .unloved: kind == .loved ? message : nil
+        default: kind == .feed ? message : nil
+        }
     }
 }
 
@@ -223,6 +227,8 @@ struct FeedView: View {
                                 ? .automatic
                                 : .readerTurn
                         programmaticVisiblePostID = nil
+                        // They have gone on from there.
+                        if activation == .readerTurn { look.messages.withdraw(.wentUp) }
                         activatePost(
                             newValue, previousID: oldValue, activation: activation
                         )
@@ -305,7 +311,10 @@ struct FeedView: View {
             look.messages.answered = nil
             look.messages.withdraw(message)
             switch message {
-            case .hidden: model.undoHide()
+            case .hidden:
+                // It may have waited behind this one, and they leave the top again.
+                look.messages.withdraw(.wentUp)
+                model.undoHide()
             case .almostFull: settingsPresented = true
             case .unloved: model.giveTheHeartBack()
             case .wentUp:

@@ -3,8 +3,9 @@ import SwiftUI
 /// Everything the feed ever says, in the order of its importance. It stands in
 /// the caption's place for a few seconds and gives it back, and there is never
 /// more than one. The last one is about the caption and only takes its date's.
+/// The first one is said in Loved, where the others would keep it waiting unseen.
 enum FeedMessage: Int, Comparable {
-    case hidden, unloved, wentUp, almostFull, kept, song, sound, hold, swipe, top, place
+    case unloved, hidden, wentUp, almostFull, kept, song, sound, hold, swipe, top, place
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 
@@ -85,6 +86,8 @@ final class FeedMessages {
         // It would come back when Undo has gone, and stay.
         if message == .hidden, Listener.isSlow { waiting.remove(.kept) }
         waiting.insert(message)
+        // Its button is about what was done just now, and stands its whole time again.
+        if message == current, message.action != nil { runClock(for: message) }
         next()
     }
 
@@ -154,11 +157,15 @@ final class FeedMessages {
         }
         current = first
         since = .now
+        runClock(for: first)
+    }
+
+    private func runClock(for message: FeedMessage?) {
         clock?.cancel()
-        guard let first, let life = first.life else { return }
+        guard let message, let life = message.life else { return }
         clock = Task { [weak self] in
             guard (try? await Task.sleep(for: life)) != nil else { return }
-            self?.withdraw(first)
+            self?.withdraw(message)
         }
     }
 }

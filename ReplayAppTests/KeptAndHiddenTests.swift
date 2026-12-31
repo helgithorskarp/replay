@@ -256,6 +256,20 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertEqual(model.lovedPosts.map(\.id), ["c", "b", "a"])
     }
 
+    /// Days later it is no slip. They love what they see, with every photograph in it.
+    func testAHeartGivenLaterIsANewHeart() {
+        let posts = ["a", "b"].map { post($0, [$0 + "1", $0 + "2"]) }
+        let day = post("day", ["a1", "a2", "a3"])
+        let model = model(posts + [day])
+        posts.forEach(model.toggleLike)
+        model.toggleLike(posts[0])
+        model.heartsTakenAway[0].at -= .seconds(120)
+        model.toggleLike(day)
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["day", "b"])
+        XCTAssertEqual(model.lovedPosts.first?.orderedAssetIDs, ["a1", "a2", "a3"])
+        XCTAssertTrue(model.heartsTakenAway.isEmpty)
+    }
+
     /// A remade feed may tell the day of a loved post with more of it around. The heart is
     /// on that post, and taking it back there takes it back.
     func testTheHeartIsOnThePostThatTellsAllOfIt() {

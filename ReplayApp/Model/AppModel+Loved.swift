@@ -1,6 +1,16 @@
 import Foundation
 import ReplayCore
 
+/// A heart that was taken away, for as long as that may have been a slip.
+struct HeartTakenAway {
+    let loved: LovedPost
+    var at = ContinuousClock.now
+
+    /// Longer than its Undo stands there for anybody. After that a heart is a new one, for
+    /// the post as it is told now.
+    var mayBeASlip: Bool { at.duration(to: .now) < .seconds(60) }
+}
+
 /// Hearts, and the feed of everything with a heart on it.
 extension AppModel {
     func isLiked(_ post: PostSpec) -> Bool {
@@ -17,12 +27,13 @@ extension AppModel {
         if isLiked(post) {
             let hearts = persisted.feedState.readerChoices.loved
             let ids = persisted.feedState.readerChoices.unlove(post)
-            heartsTakenAway += hearts.filter { ids.contains($0.id) }
+            heartsTakenAway += hearts.filter { ids.contains($0.id) }.map { HeartTakenAway(loved: $0) }
             persisted.feedState.likedPostIDs.subtract(ids.union([post.id]))
         } else {
             // One that was taken away a moment ago was a slip, and it is where it was.
-            let slips = heartsTakenAway.filter { post.tellsAll(of: $0.post) }
-            heartsTakenAway.removeAll(where: slips.contains)
+            heartsTakenAway.removeAll { !$0.mayBeASlip }
+            let slips = heartsTakenAway.map(\.loved).filter { post.tellsAll(of: $0.post) }
+            heartsTakenAway.removeAll { slips.contains($0.loved) }
             persisted.feedState.readerChoices.giveBack(slips)
             if slips.isEmpty { persisted.feedState.readerChoices.love(post, at: .now) }
             let loved = slips.isEmpty ? [post] : slips.map(\.post)
@@ -37,7 +48,7 @@ extension AppModel {
 
     /// Undo in Loved, wherever they have gone from there.
     func giveTheHeartBack() {
-        guard let post = heartsTakenAway.last?.post, !isLiked(post) else { return }
+        guard let post = heartsTakenAway.last?.loved.post, !isLiked(post) else { return }
         toggleLike(post)
     }
 

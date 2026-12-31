@@ -267,6 +267,8 @@ private struct LovedPosts: View {
             guard let post = posts.first(where: { $0.id == id }) else { return }
             model.playback.transitionMusic(to: model.song(for: post, in: posts)?.url)
         }
+        // Neither the wall nor the feed has a place for these words.
+        .onDisappear { look.messages.withdraw(.unloved) }
         .accessibilityAction(.escape, close)
     }
 }

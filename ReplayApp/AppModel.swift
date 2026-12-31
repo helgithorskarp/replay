@@ -144,8 +144,8 @@ final class AppModel {
     var lovedShelf: [PostSpec]?
     /// The story that can still be brought back with Undo.
     var justHidden: JustHidden?
-    /// The hearts taken away since the app was opened, the last one at the end.
-    @ObservationIgnored var heartsTakenAway: [LovedPost] = []
+    /// The hearts taken away a moment ago, the last one at the end.
+    @ObservationIgnored var heartsTakenAway: [HeartTakenAway] = []
     /// A song is heard over a photograph, and not for long (`ReplayWindow`).
     @ObservationIgnored var isListenedTo = false
 

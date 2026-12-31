@@ -1,4 +1,5 @@
 import AVFoundation
+import SwiftUI
 import XCTest
 @testable import Replay
 
@@ -603,6 +604,28 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertFalse(model.needsScreen)
         await model.listen(to: nil)
         XCTAssertFalse(model.needsScreen)
+    }
+
+    /// The song goes on behind the last post, and nobody says that it is heard when they are
+    /// back at its photograph.
+    func testTheSongKeepsTheScreenAwakeAfterThePageBehindTheLastPost() async throws {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        model.isListenedTo = true
+        let scene = try XCTUnwrap(PageSnapshot.scene), screen = UIApplication.shared
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: LoadingMorePageView().environment(model)
+        )
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            screen.isIdleTimerDisabled = false
+        }
+        await wait(1_500)
+        XCTAssertTrue(screen.isIdleTimerDisabled)
+        window.rootViewController = UIViewController()
+        await wait(500)
+        XCTAssertTrue(screen.isIdleTimerDisabled, "the song is still heard")
     }
 
     /// The system's audio process died and took every player with it.

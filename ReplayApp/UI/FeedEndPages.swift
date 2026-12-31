@@ -25,6 +25,7 @@ struct LoadingMorePageView: View {
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = model.isWaiting || model.sharing != nil
+                || model.isListenedTo && model.isSceneActive
         }
     }
 }

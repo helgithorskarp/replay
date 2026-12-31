@@ -357,6 +357,63 @@ final class SmallStepsTests: XCTestCase {
         XCTAssertTrue(isGone)
     }
 
+    /// The words stand over the post in Loved, can be pressed there, and leave with it.
+    func testAHeartTakenAwayInLovedCanBeGivenBackThere() async throws {
+        let posts = story(3)
+        let model = model(posts)
+        posts.prefix(2).forEach { model.toggleLike($0) }
+        let window = try open(model)
+        model.lovedShelf = model.lovedPosts
+        var loved: PagerState?
+        let isOpen = try await until {
+            loved = self.pagers(in: window).lazy.compactMap(self.state).first { $0.kind == .loved }
+            return loved?.front?.id == "p1"
+        }
+        XCTAssertTrue(isOpen)
+        let look = try XCTUnwrap(look(in: window))
+        try await Task.sleep(for: .milliseconds(500))
+        model.toggleLike(posts[1])
+        let isSaid = try await until(3) { loved?.messageFrame != nil }
+        XCTAssertTrue(isSaid)
+        look.messages.answered = .unloved
+        let isBack = try await until(3) { model.isLiked(posts[1]) }
+        XCTAssertTrue(isBack)
+
+        model.toggleLike(posts[1])
+        let isSaidAgain = try await until(3) { look.messages.current == .unloved }
+        XCTAssertTrue(isSaidAgain)
+        model.lovedShelf = nil
+        let isGone = try await until(2) { look.messages.current == nil }
+        XCTAssertTrue(isGone)
+    }
+
+    /// The name was tapped while "Post hidden" stood there, and that one went first.
+    func testBackAtTheTopIsNotSaidFurtherDown() async throws {
+        let model = model(story(8))
+        let window = try open(model)
+        try await turn(to: 5, in: window, of: model)
+        let look = try XCTUnwrap(look(in: window))
+        func goUp() async throws {
+            look.messages.say(.wentUp)
+            model.requestBackToTop()
+            let isUp = try await until { model.onScreenPostID == "p0" }
+            XCTAssertTrue(isUp)
+        }
+        model.hide(post: model.posts[5], undoLifetime: .seconds(60))
+        let isSaid = try await until { look.messages.current == .hidden }
+        XCTAssertTrue(isSaid)
+        try await goUp()
+        look.messages.answered = .hidden
+        let isBack = try await until { model.onScreenPostID == "p5" }
+        XCTAssertTrue(isBack)
+        XCTAssertNil(look.messages.current)
+
+        try await goUp()
+        XCTAssertEqual(look.messages.current, .wentUp, "here it is true")
+        try await turn(to: 1, in: window, of: model)
+        XCTAssertNil(look.messages.current)
+    }
+
     func testSharingTheEarthEndsWhenThePageIsLeft() {
         let model = model(story(3))
         model.shareTheEarth()
@@ -528,12 +585,16 @@ final class SmallStepsTests: XCTestCase {
         return view.subviews.lazy.compactMap { self.carousel(in: $0) }.first
     }
 
+    private func part(_ name: String, of whole: Any) -> Any? {
+        Mirror(reflecting: whole).children.first { $0.label == name }?.value
+    }
+
     private func look(in window: UIWindow) -> FeedLook? {
-        func part(_ name: String, of whole: Any) -> Any? {
-            Mirror(reflecting: whole).children.first { $0.label == name }?.value
-        }
-        return pager(in: window)?.delegate
-            .flatMap { part("parent", of: $0) as? FeedPagerView }?.look
+        pager(in: window)?.delegate.flatMap { part("parent", of: $0) as? FeedPagerView }?.look
+    }
+
+    private func state(of pager: PagerCollectionView) -> PagerState? {
+        pager.delegate.flatMap { part("activeState", of: $0) as? PagerState }
     }
 
     /// A page turned by hand: it is dragged, let go, and comes to rest.

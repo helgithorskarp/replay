@@ -132,6 +132,31 @@ final class FeedMessagesTests: XCTestCase {
         )
     }
 
+    /// The next heart that is taken away has its Undo for as long as the first one had.
+    func testWhatIsDoneAgainCanBeUndoneForAsLongAgain() async throws {
+        let twice: [(FeedMessage, FeedMessages)] = [(.unloved, .init()), (.wentUp, .init())]
+        twice.forEach { $1.say($0) }
+        try await Task.sleep(for: .seconds(3))
+        twice.forEach { $1.say($0) }
+        try await Task.sleep(for: .seconds(3))
+        for (message, messages) in twice { XCTAssertEqual(messages.current, message) }
+        try await Task.sleep(for: .milliseconds(2_500))
+        for (message, messages) in twice { XCTAssertNil(messages.current, message.words) }
+    }
+
+    /// A heart is taken away in Loved, and there it is said, whatever the feed underneath
+    /// still has to say. None of its posts lost one.
+    func testAHeartTakenAwayIsSaidInLovedOnly() {
+        let look = FeedLook(), feed = PagerState(kind: .feed), loved = PagerState(kind: .loved)
+        look.messages.say(.hidden)
+        XCTAssertNil(loved.message(of: look))
+        look.messages.say(.unloved)
+        XCTAssertEqual(loved.message(of: look), .unloved)
+        XCTAssertNil(feed.message(of: look))
+        look.messages.withdraw(.unloved)
+        XCTAssertEqual(feed.message(of: look), .hidden)
+    }
+
     /// Only what can be pressed takes a finger away from the photograph.
     func testAHintHasNoButton() {
         for message in [FeedMessage.song, .sound, .hold, .swipe, .top] { XCTAssertNil(message.action) }
