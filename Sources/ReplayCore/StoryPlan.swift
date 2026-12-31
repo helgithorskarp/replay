@@ -46,22 +46,29 @@ public struct StoryPlan: Sendable {
                 if let first = firstOfDay[day] { up[root(index)] = root(first) } else { firstOfDay[day] = index }
             }
         }
+        // A day that is too long by itself goes in parts, and no journey is joined to it.
+        let days = occasions.indices.map(root)
+        var lengths: [Int: Int] = [:]
+        for (day, occasion) in zip(days, occasions) { lengths[day, default: 0] += occasion.count }
+        func isTooLong(_ index: Int) -> Bool { lengths[days[index]]! > Self.longest }
         for trip in trips where trip.count <= Self.longest {
-            let its = trip.compactMap { occasionOf[$0] }
+            let its = trip.compactMap { occasionOf[$0] }.filter { !isTooLong($0) }
             for index in its.dropFirst() { up[root(index)] = root(its[0]) }
         }
         var members: [Int: [Int]] = [:]
         for index in occasions.indices { members[root(index), default: []].append(index) }
         var worth: [Double] = [], halfYears: [Int] = []
         for key in members.keys.sorted() {
-            let its = members[key]!.map { occasions[$0] }, whole = its.flatMap(\.self)
-            let parts = whole.count > Self.longest ? Self.parts(of: whole).map { [$0] } : [its]
+            let its = members[key]!.map { occasions[$0] }
+            let parts = isTooLong(key) ? Self.parts(of: its.flatMap(\.self)[...]).map { [Array($0)] } : [its]
+            let scores = parts.map { $0.map(roll.score).max() ?? 0 }
+            let best = scores.indices.max { scores[$0] < scores[$1] }
             for (at, story) in parts.enumerated() {
                 for asset in story.joined() { storyOf[asset.stableID] = stories.count }
                 stories.append(story.joined().map(\.stableID))
-                // Each part of a wedding is worth as much as the best days there are. The first one
+                // Each part of a wedding is worth as much as the best days there are. The best one
                 // stands for the day, and the others come when there is nothing else.
-                worth.append(at == 0 ? story.map(roll.score).max() ?? 0 : 0)
+                worth.append(at == best ? scores[at] : 0)
                 halfYears.append(OpeningScanPlan.halfYear(story[0][0]))
             }
         }
@@ -70,20 +77,20 @@ public struct StoryPlan: Sendable {
     }
 
     /// A wedding, or an album that came in with one date, can be thousands. Looked at to its end it
-    /// keeps every other story waiting for minutes. It is cut where the pause is widest, and no
-    /// part is smaller than half of the longest.
-    private static func parts(of day: [AssetRecord]) -> [[AssetRecord]] {
-        var parts: [[AssetRecord]] = [], rest = day[...]
-        while rest.count > longest {
-            let least = rest.startIndex + longest / 2
-            let cut = (least...min(least + longest / 2, rest.endIndex - longest / 2)).max {
-                day[$0].creationDate.timeIntervalSince(day[$0 - 1].creationDate)
-                    < day[$1].creationDate.timeIntervalSince(day[$1 - 1].creationDate)
-            }!
-            parts.append(Array(rest[..<cut]))
-            rest = rest[cut...]
+    /// keeps every other story waiting for minutes. It is cut where the pause is widest, however
+    /// small a part is then. Where nobody ever rested, no part is smaller than half of the longest.
+    private static func parts(of day: ArraySlice<AssetRecord>) -> [ArraySlice<AssetRecord>] {
+        guard day.count > longest else { return [day] }
+        func pause(_ at: Int) -> TimeInterval {
+            day[at].creationDate.timeIntervalSince(day[at - 1].creationDate)
         }
-        return parts + [Array(rest)]
+        func widest(_ places: ClosedRange<Int>) -> Int { places.max { pause($0) < pause($1) }! }
+        var cut = widest(day.startIndex + 1...day.endIndex - 1)
+        if pause(cut) <= OpeningScanPlan.occasionJumpPause {
+            let least = day.startIndex + longest / 2
+            cut = widest(least...min(least + longest / 2, day.endIndex - longest / 2))
+        }
+        return parts(of: day[..<cut]) + parts(of: day[cut...])
     }
 
     /// As the opening: the best first, and each already taken from the same half-year makes

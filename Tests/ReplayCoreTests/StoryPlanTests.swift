@@ -23,6 +23,14 @@ struct StoryPlanTests {
             )
         }
     }
+    /// `count` photographs, twenty seconds apart.
+    private static func crowd(_ name: String, from hour: Double, count: Int) -> [AssetRecord] {
+        shots(name, from: hour, count: count).enumerated().map { at, shot in
+            var shot = shot
+            shot.creationDate = monday.addingTimeInterval(hour * 3_600 + Double(at) * 20)
+            return shot
+        }
+    }
     private static func plan(_ roll: [AssetRecord], trips: [[String]] = []) -> StoryPlan {
         StoryPlan(assets: roll.shuffled(), trips: trips, deviceTimeZone: .gmt)
     }
@@ -57,15 +65,8 @@ struct StoryPlanTests {
     /// A wedding of a thousand photographs, and other days. Whoever reads a post of the wedding
     /// comes to another day before all of it has been looked at.
     @Test func aDayOfThousandsKeepsNobodyWaiting() {
-        func many(_ name: String, from hour: Double, count: Int) -> [AssetRecord] {
-            Self.shots(name, from: hour, count: count).enumerated().map { at, shot in
-                var shot = shot
-                shot.creationDate = Self.monday.addingTimeInterval(hour * 3_600 + Double(at) * 20)
-                return shot
-            }
-        }
         // Three hours without a pause to speak of, and dinner after twenty minutes of none.
-        let day = many("church", from: 10, count: 500) + many("dinner", from: 13.1, count: 700)
+        let day = Self.crowd("church", from: 10, count: 500) + Self.crowd("dinner", from: 13.1, count: 700)
         let roll = day + Self.shots("other", from: 10 + Self.week)
         let plan = Self.plan(roll)
         #expect(plan.stories.dropLast().allSatisfy { (300...600).contains($0.count) })
@@ -85,6 +86,48 @@ struct StoryPlanTests {
         #expect(Self.plan(album).stories.allSatisfy { (300...600).contains($0.count) })
         // One that is no longer than a journey may be is told whole.
         #expect(Self.plan(Array(day.prefix(600))).stories.count == 1)
+    }
+
+    /// Sixty photographs at home on the morning they left, and a journey of 550. No day of it is
+    /// long, so it stays one story. So do two journeys that share a day.
+    @Test func aSharedDayTakesNoJourneyApart() {
+        let trip = (0..<10).flatMap { Self.shots("trip\($0)x", from: 24 * Double($0) + ($0 == 0 ? 14 : 9), count: 55, at: Self.away) }
+        let others = (0..<40).flatMap { Self.shots("other\($0)x", from: 24 * Double(20 + $0) + 12) }
+        let whole = Self.shots("home", from: 6, count: 60) + trip
+        let plan = Self.plan(whole + others, trips: [trip.map(\.stableID)])
+        #expect(plan.stories.first == whole.map(\.stableID))
+        #expect(plan.order(looked: [], ahead: ["home0"]).prefix(610) == whole.map(\.stableID)[...])
+        let next = (9..<17).flatMap { Self.shots("next\($0)x", from: 24 * Double($0) + 16, count: 40, at: Self.away) }
+        #expect(Self.plan(trip + next, trips: [trip, next].map { $0.map(\.stableID) }).stories.map(\.count) == [870])
+    }
+
+    /// They married and left that evening. The wedding goes in parts, and the other days of the
+    /// journey are one story that is worth what it was.
+    @Test func aJourneyOutlivesTheLongDayItBeganWith() {
+        let wedding = Self.crowd("church", from: 8, count: 400) + Self.crowd("dinner", from: 14, count: 400)
+        let trip = (0..<5).flatMap { Self.shots("trip\($0)x", from: 24 * Double($0) + ($0 == 0 ? 19 : 9), count: 30, at: Self.away) }
+        let others = (0..<40).flatMap { Self.shots("other\($0)x", from: 24 * Double(20 + $0) + 12) }
+        let plan = Self.plan(wedding + trip + others, trips: [trip.map(\.stableID)])
+        #expect(plan.stories.prefix(3).map(\.count) == [400, 430, 120])
+        #expect(plan.stories[2] == trip.dropFirst(30).map(\.stableID))
+        #expect(plan.order(looked: []).firstIndex(of: "trip1x0")! < 700)
+    }
+
+    /// The morning, three hours of nothing, and an evening. Neither is cut, however small.
+    @Test func aLongDayIsCutWhereNobodyTookAnything() {
+        let morning = Self.crowd("morning", from: 9, count: 250), evening = Self.crowd("evening", from: 14, count: 380)
+        let other = Self.shots("other", from: 10 + Self.week)
+        let plan = Self.plan(morning + evening + other)
+        #expect(plan.stories == [morning, evening, other].map { $0.map(\.stableID) })
+        let looked = Set(plan.order(looked: [], ahead: ["evening0"]).prefix(380))
+        #expect(plan.ready(looked: looked, told: []) == Set(evening.map(\.stableID)))
+        // Five before breakfast do not stand for the day.
+        let early = Self.shots("early", from: 6, count: 5), long = Self.shots("day", from: 9, count: 100)
+            + Self.crowd("night", from: 19, count: 497)
+        let day = Self.plan(early + long + other)
+        #expect(day.stories.map(\.count) == [5, 597, 4])
+        #expect(day.order(looked: []).first == "day0")
+        #expect(day.order(looked: []).suffix(5) == early.map(\.stableID)[...])
     }
 
     /// What the reader comes to next, in that order, and each to its end. Nothing twice, and all.
