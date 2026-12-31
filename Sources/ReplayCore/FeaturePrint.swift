@@ -25,7 +25,14 @@ public struct FeaturePrint: Hashable, Sendable, ExpressibleByArrayLiteral {
         halves.withUnsafeBytes { bytes in
             let count = bytes.count / MemoryLayout<Float16>.size
             return [Double](unsafeUninitializedCapacity: count) { numbers, written in
-                for at in 0..<count {
+                let eights = count & ~7
+                for at in stride(from: 0, to: eights, by: 8) {
+                    UnsafeMutableRawPointer(numbers.baseAddress! + at).storeBytes(
+                        of: Self.doubles(Self.eight(bytes.baseAddress!, at)),
+                        as: SIMD8<Double>.self
+                    )
+                }
+                for at in eights..<count {
                     numbers[at] = Double(bytes.loadUnaligned(
                         fromByteOffset: at * MemoryLayout<Float16>.size, as: Float16.self
                     ))
@@ -62,6 +69,94 @@ extension FeaturePrint {
     }
 }
 
+extension FeaturePrint {
+    /// Eight of the numbers at once. Written out, because the initializer that takes any kind
+    /// of number is not turned into the one instruction that does this.
+    @inline(__always)
+    private static func eight(_ bytes: UnsafeRawPointer, _ at: Int) -> SIMD8<Float> {
+        let halves = bytes.loadUnaligned(fromByteOffset: 2 * at, as: SIMD8<Float16>.self)
+        return SIMD8(
+            Float(halves[0]), Float(halves[1]), Float(halves[2]), Float(halves[3]),
+            Float(halves[4]), Float(halves[5]), Float(halves[6]), Float(halves[7])
+        )
+    }
+
+    @inline(__always)
+    private static func doubles(_ floats: SIMD8<Float>) -> SIMD8<Double> {
+        SIMD8(
+            Double(floats[0]), Double(floats[1]), Double(floats[2]), Double(floats[3]),
+            Double(floats[4]), Double(floats[5]), Double(floats[6]), Double(floats[7])
+        )
+    }
+
+    @inline(__always)
+    private func read<T>(
+        with other: FeaturePrint, _ body: (UnsafeRawPointer, UnsafeRawPointer) -> T
+    ) -> T {
+        halves.withUnsafeBytes { one in
+            other.halves.withUnsafeBytes { two in body(one.baseAddress!, two.baseAddress!) }
+        }
+    }
+
+    /// Whether the squared distance is below the bar, by a sum in small numbers that is off
+    /// by less than one in a hundred thousand. Nil where it is too close to the bar to say,
+    /// or no number at all: then the long sum has to be done.
+    func isClearly(below bar: Double, of other: FeaturePrint, count: Int) -> Bool? {
+        guard bar > 0, bar < 1e6, count > 0 else { return nil }
+        let above = Float(bar * 1.0001), below = Float(bar * 0.9999)
+        return read(with: other) { one, two in
+            var sums = SIMD8<Float>.zero
+            var at = 0
+            while at + 8 <= count {
+                let delta = Self.eight(one, at) - Self.eight(two, at)
+                sums.addProduct(delta, delta)
+                at += 8
+                // Two pictures that have nothing to do with each other are told apart early.
+                if at & 63 == 0, sums.sum() > above { break }
+            }
+            var sum = sums.sum()
+            if sum > above { return sum.isFinite ? false : nil }
+            while at < count {
+                let delta = Float(one.loadUnaligned(fromByteOffset: 2 * at, as: Float16.self))
+                    - Float(two.loadUnaligned(fromByteOffset: 2 * at, as: Float16.self))
+                sum += delta * delta
+                at += 1
+            }
+            return sum > above && sum.isFinite ? false : sum < below ? true : nil
+        }
+    }
+
+    /// The first `count` numbers of both, added up one after the other: in what order is part
+    /// of the answer. Nil when it is not below `bar`.
+    func squaredDistance(to other: FeaturePrint, count: Int, below bar: Double) -> Double? {
+        if isClearly(below: bar, of: other, count: count) == false { return nil }
+        return read(with: other) { one, two in
+            var sum = 0.0
+            var at = 0
+            while at + 8 <= count {
+                let delta = Self.doubles(Self.eight(one, at)) - Self.doubles(Self.eight(two, at))
+                let squares = delta * delta
+                sum += squares[0]
+                sum += squares[1]
+                sum += squares[2]
+                sum += squares[3]
+                sum += squares[4]
+                sum += squares[5]
+                sum += squares[6]
+                sum += squares[7]
+                at += 8
+            }
+            while at < count {
+                let delta = Double(one.loadUnaligned(fromByteOffset: 2 * at, as: Float16.self))
+                    - Double(two.loadUnaligned(fromByteOffset: 2 * at, as: Float16.self))
+                sum += delta * delta
+                at += 1
+            }
+            return sum >= bar ? nil : sum
+        }
+    }
+}
+
 /// What a signal is compared by: the short vector the index keeps, or the whole
 /// print while a feed is made. Written down as the list of numbers it is.
 enum Look: Hashable, Sendable, Codable {
@@ -87,7 +182,12 @@ enum Look: Hashable, Sendable, Codable {
     /// innermost loop of the ranking, where the first few numbers settle almost
     /// every pair.
     func isWithin(_ barSquared: Double, of other: Look) -> Bool {
-        guard min(count, other.count) >= 16 else { return false }
+        let count = min(count, other.count)
+        guard count >= 16 else { return false }
+        if case let .whole(one) = self, case let .whole(two) = other,
+           let isBelow = one.isClearly(below: barSquared, of: two, count: count) {
+            return isBelow
+        }
         return squaredDistance(to: other, below: barSquared) != nil
     }
 
@@ -111,14 +211,24 @@ enum Look: Hashable, Sendable, Codable {
             let two = FeaturePrint.fitted(other.values, to: count)
             return compare({ one[$0] }, { two[$0] })
         }
-        return one.halves.withUnsafeBytes { one in
-            two.halves.withUnsafeBytes { two in
-                func number(_ bytes: UnsafeRawBufferPointer, _ at: Int) -> Double {
-                    Double(bytes.loadUnaligned(fromByteOffset: 2 * at, as: Float16.self))
-                }
-                return compare({ number(one, $0) }, { number(two, $0) })
-            }
+        return one.squaredDistance(to: two, count: count, below: bar)
+    }
+
+    /// As far apart as `ReplayMath.vectorDistance` says, without opening either up.
+    func distance(to other: Look) -> Double? {
+        // One of them has to be shortened first.
+        guard count == other.count else { return ReplayMath.vectorDistance(values, other.values) }
+        return squaredDistance(to: other).map(sqrt)
+    }
+
+    /// Whether that is below the bar, or on it where `orOnIt`.
+    func isNear(_ other: Look, below bar: Double, orOnIt: Bool = false) -> Bool {
+        if case let .whole(one) = self, case let .whole(two) = other, count == other.count,
+           let isBelow = one.isClearly(below: bar * bar, of: two, count: count) {
+            return isBelow
         }
+        guard let distance = distance(to: other) else { return false }
+        return distance < bar || orOnIt && distance == bar
     }
 
     init(from decoder: Decoder) throws { self = .short(try [Double](from: decoder)) }

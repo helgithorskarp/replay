@@ -6231,7 +6231,7 @@ public enum PostCandidateGenerator {
             // library-wide junk pass.
             if CoreDedupePolicy.isPhotographedScreen(signal) { return false }
             if (signal.textRegionCoverage ?? 0) >= 0.12 { return false }
-            // A strikingByThemselves label is deliberately not required of a faceless hero: the label
+            // A striking label is deliberately not required of a faceless hero: the label
             // vocabulary has no words for many real scenic moments. Scenic heroes are
             // governed by their event's worthiness instead.
             //
