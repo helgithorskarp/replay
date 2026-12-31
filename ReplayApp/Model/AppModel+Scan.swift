@@ -213,7 +213,8 @@ extension AppModel {
         if persisted.checkpoint.changedAssetIDs?.contains(assetID) != true {
             clearedAssetIDs.remove(assetID)
         }
-        if result.failureReason == Self.failedFetchReason { noteInVain(assetID) }
+        if result.failureReason == Self.failedFetchReason,
+           assetsByStableID[assetID].map(Self.isTooLongToFetch) != true { noteInVain(assetID) }
         if let signals = result.signals {
             let hadToWait = persisted.ioFailureReasons[assetID] != nil
             let known = persisted.signals[assetID]

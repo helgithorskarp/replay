@@ -223,6 +223,7 @@ extension AppModel {
     func noteFile(of id: String, came: Bool) {
         askedForTheirFile.insert(id)
         filesToRead.note(came: came)
+        if came { noteThatICloudAnswers() }
     }
 
     /// The picture its words would have been read off did not come.
@@ -242,11 +243,84 @@ extension AppModel {
         noteInVain(id)
         // A film is large, and that one does not come says nothing about the others. Nor does
         // one that did not come before.
-        guard assetsByStableID[id]?.mediaType != .video, !askedForBefore.contains(id) else { return }
+        guard assetsByStableID[id]?.mediaType != .video, saysSomething(id) else { return }
         fetchesToRead.note(came: false)
     }
 
-    func noteFetchedToRead() { fetchesToRead.note(came: true) }
+    func noteFetchedToRead() {
+        fetchesToRead.note(came: true)
+        noteThatICloudAnswers()
+    }
+
+    /// Whether it says anything about the connection that this one did not come. One that did
+    /// not come before may be damaged, unless nothing else comes either.
+    func saysSomething(_ id: String) -> Bool {
+        !askedForBefore.contains(id) || !picturesNobodyGot.isAnswered
+    }
+
+    /// What failed when nothing came is asked for again right behind this pass.
+    func noteThatICloudAnswers() {
+        let (atFault, again) = picturesNobodyGot
+            .noteAnswer(over: DeferredFetchGate.shared.changes)
+        atFault.forEach(putOffForADay)
+        if again { askedICloudAtChange = nil }
+    }
+}
+
+/// Pictures that did not come out of iCloud, and whose fault that was.
+///
+/// Wi-Fi without internet looks like any other, and iCloud can be silent for an evening. A
+/// photograph is put off for a day when others came in the same pass over the same connection,
+/// or when it did not come the second time either: over another one, or a day later.
+struct PicturesNobodyGot {
+    private struct Try {
+        var connection: Int
+        var at: Date
+        var isOfThisPass = true
+    }
+
+    /// Something came since the pass began.
+    private(set) var isAnswered = false
+    /// Those that failed while nothing came.
+    private var inDoubt: [String: Try] = [:]
+
+    var ids: Set<String> { Set(inDoubt.keys) }
+
+    mutating func beginPass() {
+        isAnswered = false
+        for id in ids { inDoubt[id]?.isOfThisPass = false }
+    }
+
+    /// Something came, so nobody is in doubt any more.
+    ///
+    /// - Returns: those that failed in the same pass and over the same connection, which is
+    ///   their own fault, and whether others are worth asking for again.
+    mutating func noteAnswer(over connection: Int) -> (atFault: [String], again: Bool) {
+        isAnswered = true
+        defer { inDoubt = [:] }
+        let atFault = inDoubt
+            .filter { $0.value.isOfThisPass && $0.value.connection == connection }.keys
+        return (Array(atFault), atFault.count < inDoubt.count)
+    }
+
+    /// - Returns: whether it is the photograph's own fault.
+    mutating func noteFailure(of id: String, over connection: Int, at now: Date = .now) -> Bool {
+        let isTheSecondTime = inDoubt[id] != nil && !isInDoubt(id, over: connection, at: now)
+        if isAnswered || isTheSecondTime {
+            inDoubt[id] = nil
+            return true
+        }
+        if inDoubt[id] == nil { inDoubt[id] = Try(connection: connection, at: now) }
+        inDoubt[id]?.isOfThisPass = true
+        return false
+    }
+
+    /// Asking for it again now would tell nobody anything.
+    func isInDoubt(_ id: String, over connection: Int, at now: Date = .now) -> Bool {
+        inDoubt[id].map {
+            $0.connection == connection && now.timeIntervalSince($0.at) < 86_400
+        } == true
+    }
 }
 
 /// What came of the pictures that were fetched to be read since a pass began.

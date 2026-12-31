@@ -279,12 +279,21 @@ extension AppModel {
     }
 
     /// Their posts stay up, and one that nobody can read now keeps what was known of it.
-    private func readAgainWhatWasChanged(passGen: Int) async {
+    ///
+    /// - Parameter mayFetch: whether iCloud is asked as well. That is behind what is new.
+    private func readAgainWhatWasChanged(mayFetch: Bool, passGen: Int) async {
         guard let all = persisted.checkpoint.changedAssetIDs else { return }
         // iCloud is asked for one once a day (`isAwaited`).
-        let changed = all.filter {
+        var changed = all.filter {
             persisted.signals[$0] != nil && persisted.ioFailureReasons[$0] != Self.failedFetchReason
         }.sorted()
+        if !mayFetch {
+            var here: [String] = []
+            for id in changed where await isOnThePhone(id) { here.append(id) }
+            guard passGen == passGeneration else { return }
+            changed = here
+        }
+        guard mayFetch || !changed.isEmpty else { return }
         // The app can be ended while they come, so nothing is forgotten before.
         let wereRead = changed.filter { !needsWords($0) }
         let known = persisted.signals.filter { all.contains($0.key) }
@@ -333,7 +342,7 @@ extension AppModel {
             guard await remakeFeed(passGen: passGen) else { return }
             owesTheWalls = false
         }
-        await readAgainWhatWasChanged(passGen: passGen)
+        await readAgainWhatWasChanged(mayFetch: false, passGen: passGen)
         await readTheRestOfTheFeed(passGen: passGen)
         await putBackWhatWasCut(passGen: passGen)
         let pending = await photographsToRead()
@@ -366,9 +375,10 @@ extension AppModel {
         }
         // Whoever has just taken a photograph has it by now.
         if !posts.isEmpty { isLookingAtPhotos = false }
+        await readAgainWhatWasChanged(mayFetch: true, passGen: passGen)
         if await takeWhatHasComeByItself(passGen: passGen) {
             hasNews = true
-            await readAgainWhatWasChanged(passGen: passGen)
+            await readAgainWhatWasChanged(mayFetch: false, passGen: passGen)
             let come = await photographsToRead()
             guard await read(
                 come, onThePhone: come.count, startingIDs: startingIDs, inFull: inFull,
@@ -429,6 +439,7 @@ extension AppModel {
         let exclusions = MetadataExclusions(feedState: persisted.feedState)
         let configuration = Self.pipelineConfiguration
         let waiting = inICloud, inVain = askedForBefore
+        let inDoubt = picturesNobodyGot.ids
         let told = persisted.feedState.queue.map { post in
             post.orderedAssetIDs.compactMap { assetsByStableID[$0]?.creationDate }
         }
@@ -437,7 +448,7 @@ extension AppModel {
                 MetadataPrefilter.run(
                     assets: assets, exclusions: exclusions, configuration: configuration
                 ).includedAssets.filter { !looked.contains($0.stableID) },
-                waiting: waiting, inVain: inVain, told: told
+                waiting: waiting, inVain: inVain, inDoubt: inDoubt, told: told
             )
         }.value
     }

@@ -197,6 +197,8 @@ final class AppModel {
     @ObservationIgnored var libraryHasNews = false
     /// See `mayFetchToRead`.
     @ObservationIgnored var fetchesToRead = FetchesToRead()
+    /// See `isAwaited`.
+    @ObservationIgnored var picturesNobodyGot = PicturesNobodyGot()
     /// The same for the files that say whether a camera took a picture, and which this
     /// pass has asked for. See `mayFetchItsFile`.
     @ObservationIgnored var filesToRead = FetchesToRead()
@@ -480,10 +482,13 @@ final class AppModel {
     /// network, or asked for in vain.
     var deferredAssetCount: Int {
         _ = persistedStateRevision
-        return persisted.ioFailureReasons.count {
-            ($0.value == Self.deferredFetchReason || didNotCome($0.key)) && !isLeftOut($0.key)
-                && !persisted.feedState.hiddenAssetIDs.contains($0.key)
-        }
+        return persisted.ioFailureReasons.keys.count(where: isOnlyInICloud)
+    }
+
+    /// Whether Settings says of it that it is only in iCloud.
+    func isOnlyInICloud(_ id: String) -> Bool {
+        (persisted.ioFailureReasons[id] == Self.deferredFetchReason || didNotCome(id))
+            && !isLeftOut(id) && !persisted.feedState.hiddenAssetIDs.contains(id)
     }
 
     /// Whether the background scheduler should be asking for network
@@ -897,6 +902,7 @@ final class AppModel {
         fetchesFailedInARow = 0
         fetchesToRead = FetchesToRead()
         filesToRead = FetchesToRead()
+        picturesNobodyGot.beginPass()
         askedForTheirFile = []
         persisted.checkpoint.didNotComeAt = persisted.checkpoint.didNotComeAt?
             .filter { persisted.ioFailureReasons[$0.key] != nil }

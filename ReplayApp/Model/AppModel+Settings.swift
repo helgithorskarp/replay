@@ -42,10 +42,7 @@ extension AppModel {
 
     /// How many are still only in iCloud, in the same words.
     var waitingInICloud: String {
-        let waiting = library.filter {
-            persisted.ioFailureReasons[$0.stableID] == Self.deferredFetchReason
-                && !persisted.feedState.hiddenAssetIDs.contains($0.stableID)
-        }
+        let waiting = library.filter { isOnlyInICloud($0.stableID) }
         let kinds = libraryKinds(of: waiting)
         return Self.counted(deferredAssetCount, photos: kinds.photos, videos: kinds.videos)
     }
