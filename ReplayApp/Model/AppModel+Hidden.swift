@@ -199,7 +199,7 @@ extension AppModel {
                 dateText: caption.date,
                 assetIDs: ids,
                 isStory: choice.isStory,
-                isFromBefore: ids.contains(where: isLeftOut)
+                isFromBefore: ids.allSatisfy(isLeftOut)
             )
         }
         // Photographs hidden by a version that wrote down only their ids.
@@ -290,7 +290,8 @@ extension AppModel {
         for post in posts {
             let queue = persisted.feedState.queue
             guard let post = post.telling(only: {
-                assetsByStableID[$0] != nil
+                // Of one that runs over the chosen year only what is from then on.
+                assetsByStableID[$0] != nil && !isLeftOut($0)
                     && !persisted.feedState.hiddenAssetIDs.contains($0)
             }, assets: assetsByStableID, deviceTimeZone: .current),
                 !queue.contains(where: { $0.tellsTheSameStory(as: post) })

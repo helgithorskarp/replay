@@ -239,6 +239,30 @@ final class FirstYearTests: XCTestCase {
         model.refillTask?.cancel()
     }
 
+    /// A post that runs over several years, and one of them is chosen. What is from then on can be
+    /// shown again, and what is from before comes with its years.
+    @MainActor
+    func testAHiddenPostThatRunsOverTheYearCanBeShownAgain() throws {
+        for (isNever, all) in [(false, false), (false, true), (true, false), (true, true)] {
+            let model = makeModel([Self.day(2019), Self.day(2021), Self.day(2021, 9), Self.day(2022)])
+            var long = model.persisted.feedState.queue[0]
+            (long.id, long.archetype) = ("long", .photoDump)
+            long.orderedAssetIDs = ["photo-0", "photo-1", "photo-2"]
+            model.persisted.feedState.queue = [long, model.persisted.feedState.queue[3]]
+            model.publishPersistedState()
+            if isNever { model.neverShowMedia(in: long) } else { model.hide(post: long) }
+            begin(model, with: Self.start(2021))
+            let item = try XCTUnwrap(model.hiddenItems.first)
+            XCTAssertFalse(item.isFromBefore, "two of the three are from then on")
+            if all { model.showAllHiddenAgain() } else { model.showAgain(item) }
+            model.refillTask?.cancel()
+            XCTAssertTrue(model.hiddenItems.isEmpty)
+            XCTAssertTrue(model.persisted.feedState.hiddenAssetIDs.isEmpty)
+            let back = model.persisted.feedState.queue.first { $0.id == "long" }
+            XCTAssertEqual(back?.orderedAssetIDs, ["photo-1", "photo-2"])
+        }
+    }
+
     /// The posts of that year are there, one tap away in Settings. One from before it is not.
     @MainActor
     func testHiddenPostsOfTheYearAreTheReason() {
