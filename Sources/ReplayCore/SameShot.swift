@@ -209,7 +209,7 @@ public enum SameShot {
         let gap = abs(left.creationDate.timeIntervalSince(right.creationDate))
         guard gap <= PostCandidateGenerator.sittingChainGap else {
             if isStillThere(a, b, after: gap, in: context) { return true }
-            return isOnFile(context.file(left), as: context.file(right), in: context)
+            return isOnFile(left, as: right, in: context)
         }
         guard a != b else { return true }
         let one = context.signals[a], two = context.signals[b]
@@ -275,7 +275,7 @@ public enum SameShot {
             let known = context.fromCamera.contains(asset.stableID) ? strangers : Array(roll.indices)
             let files = known.lazy.filter { at in
                 looks[at]?.isWithin(copyPrintDistance * copyPrintDistance, of: signals.look) == true
-                    && isOnFile(context.file(asset), as: context.file(roll[at]), in: context)
+                    && isOnFile(asset, as: roll[at], in: context)
             }
             return Set(hour.map(\.stableID)).union(files.map { roll[$0].stableID })
         }
@@ -318,9 +318,17 @@ public enum SameShot {
             && first.outline.likeness(to: second.outline) >= sameOutline
     }
 
-    /// Whether the one is the other saved again.
-    private static func isOnFile(_ a: File, as b: File, in context: Context) -> Bool {
-        isCopy(a, b, in: context) || hasSamePrint(a, b, in: context)
+    /// Whether the one is the other saved again. Nearly no two pictures are, and that is
+    /// seen before anything else is asked of either.
+    private static func isOnFile(
+        _ a: AssetRecord, as b: AssetRecord, in context: Context
+    ) -> Bool {
+        let far = max(copyPrintDistance, samePrint)
+        guard let one = context.signals[a.stableID]?.look,
+              let two = context.signals[b.stableID]?.look,
+              one.isWithin(far * far * 1.000_001, of: two) else { return false }
+        let first = context.file(a), second = context.file(b)
+        return isCopy(first, second, in: context) || hasSamePrint(first, second, in: context)
     }
 
     private static func hasSamePrint(_ a: File, _ b: File, in context: Context) -> Bool {
