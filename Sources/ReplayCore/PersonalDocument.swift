@@ -259,7 +259,7 @@ public enum PersonalDocument {
             run.count(where: belongs) * 5 >= run.count * 4
         }
         let run = text.filter { !$0.isWhitespace }
-        if run.count >= 20, run.count(where: isFiller) >= 3,
+        if run.count >= 20, text.split(whereSeparator: \.isWhitespace).map(fillers).reduce(0, +) >= 3,
            run.count(where: { $0.isNumber || $0.isUppercase }) >= 8,
            isMostlyItsOwn(run) { return true }
         return text.split(whereSeparator: \.isWhitespace).contains { word in
@@ -271,6 +271,15 @@ public enum PersonalDocument {
     /// What a chevron is read as.
     private static func isFiller(_ character: Character) -> Bool {
         "<«‹£".contains(character)
+    }
+
+    /// The chevrons of a word. A pound sign beside a number is the price of an ice cream.
+    private static func fillers(of word: Substring) -> Int {
+        let count = word.count(where: isFiller)
+        guard count == 1, let sign = word.firstIndex(of: "£") else { return count }
+        let before = word[..<sign], after = word[word.index(after: sign)...]
+        let number = after.isEmpty ? before : after
+        return !number.isEmpty && number.allSatisfy { $0.isNumber || ".,".contains($0) } ? 0 : 1
     }
 
     /// Four groups of four, or four, six and five, most of them digits. Nothing
@@ -300,7 +309,10 @@ public enum PersonalDocument {
         let alone = lines.map(\.text).filter {
             $0.allSatisfy { $0.isASCII && $0.isNumber || " -".contains($0) }
         }.flatMap { $0.split { " -".contains($0) } }
-        return (written + [alone]).contains { groups in
+        // The runners of a race wear many such pieces, and one in ten numbers passes. A card has
+        // four of them.
+        let isARace = Set(alone.filter { $0.count == 4 }).count > 4
+        return (written + (isARace ? [] : [alone])).contains { groups in
             cardShapes.contains { shape in
                 groups.indices.contains { start in
                     let piece = groups[start...].prefix(shape.count)

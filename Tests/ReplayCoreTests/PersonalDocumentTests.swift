@@ -109,6 +109,8 @@ struct PersonalDocumentTests {
         // card lies on its side.
         ["4111", "1111", "1111", "1111"],
         ["EXAMPLE BANK", "4111 1111", "1111", "12/29", "1111", "A CARDHOLDER"],
+        // Between other numbers its date says what it is.
+        ["5105", "1051", "0510", "5100", "0815", "4711", "12/29"],
         // With other words in the same line, as on the back of a new card.
         ["4111 1111 1111 1111 12/29"],
         ["CARD NO: 4111-1111-1111-1111"],
@@ -186,6 +188,9 @@ struct PersonalDocumentTests {
         ["Thai National ID Card", "Date of Birth 4 Jul. 1988"],
         ["بطاقة الهوية الوطنية", "تاريخ الميلاد ١٩٨٥/٠٤/١٢"],
         ["بطاقة تحقيق الشخصية", "سمير", "٦٢٣٤٥ ٠١٨٥٠٤١٢٢"],
+        ["البطاقة الشخصية", "تاريخ الميلاد ١٩٨٥/٠٤/١٢"],
+        ["بطاقة هوية", "سمير", "تاريخ الولادة ١٩٨٥/٠٤/١٢"],
+        ["البطاقة الوطنية", "12.04.1985"],
         ["رخصة قيادة", "رقم الرخصة 1045678923"],
         ["ПАСПОРТ", "Дата рождения 04.07.1988"],
         ["Посвідчення водія", "04.07.1988"],
@@ -211,7 +216,7 @@ struct PersonalDocumentTests {
         ["運転免許証", "受付", "窓口 3"], ["令和6年7月4日", "夏祭り", "会場 123456789012"],
         ["여권 사진", "2024.03.12.", "889904-1234567"], ["หนังสือเดินทาง", "ช่อง 4"],
         ["พ.ศ. 2531", "12 มีนาคม 2564", "วัดทะเล"], ["متحف البحر", "١٩٨٥/٠٤/١٢"],
-        ["رخصة قيادة", "مدرسة البحر"],
+        ["رخصة قيادة", "مدرسة البحر"], ["صور", "بطاقة شخصية", "استوديو البحر"],
         // The shop that takes the photographs for them can be called from abroad.
         ["Foto Meer", "Passbilder", "Personalausweis", "Führerschein", "+49 1512 3456789"],
         ["Passport photos", "Identity card", "Open", "+86 138 1234 5678"],
@@ -395,7 +400,14 @@ struct PersonalDocumentTests {
         // Not a date on which a card runs out, and years beside one.
         ["31/12/2024", "4711 0815 1234"],
         ["CHAMPIONS 05/12", "2008 2009 2012"],
-        ["2010 2011 2012 201"]
+        ["2010 2011 2012 201"],
+        // The prices on an ice cream van. A pound sign is what a chevron is misread as.
+        ["SMALL £3 MEDIUM £4 LARGE £5"],
+        ["ADULT £12.50 CHILD £8 FAMILY £35"],
+        ["ADULT£12 CHILD£8 FAMILY£35"],
+        ["EINTRITT 12£ KINDER 8£ FAMILIE 35£"],
+        // Six runners. The last four of these numbers together pass the checksum of a card.
+        ["3974", "5427", "5229", "3534", "4515", "5473"]
     ])
     func ordinaryWriting(lines: [String]) {
         #expect(!PersonalDocument.isPresent(
