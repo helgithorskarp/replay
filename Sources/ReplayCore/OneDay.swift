@@ -116,13 +116,8 @@ extension FeedRanker {
         /// What was photographed after midnight is of the evening before, as long as both
         /// together are told with its date.
         func isOneNight(_ guest: PostSpec, _ host: PostSpec) -> Bool {
-            guard !RuleSwitches.isDisabled("full.nightGoesOn") else { return false }
-            var both = host
-            both.orderedAssetIDs += guest.orderedAssetIDs
-            return OneNight.isOne(
-                both.restated(with: guest.orderedAssetIDs.compactMap { assetsByID[$0] }),
-                assetsByID: assetsByID, arrived: context.arrived
-            )
+            !RuleSwitches.isDisabled("full.nightGoesOn")
+                && FeedRanker.isOneNight(guest, host, assetsByID: assetsByID, context: context)
         }
         /// The time between a picture that is alone and the post it belongs with. A trip is as
         /// long as a heading names its days: three visits in two years are none. And a heading
@@ -260,9 +255,8 @@ extension FeedRanker {
         guard !context.isFirstChapter, !RuleSwitches.isDisabled("rank.oneMinuteOnePost")
         else { return [] }
         let state = context.feedState, choices = state.readerChoices
-        func isFree(_ index: Int) -> Bool {
-            let spec = prepared[index].spec
-            return spec.archetype != .thenAndNow && !choices.isLoved(spec)
+        func isFree(_ spec: PostSpec) -> Bool {
+            spec.archetype != .thenAndNow && !choices.isLoved(spec)
                 && !state.likedPostIDs.contains(spec.id)
                 && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
         }
@@ -293,7 +287,7 @@ extension FeedRanker {
                     && small.orderedAssetIDs.allSatisfy { id in
                         spec.orderedAssetIDs.contains { isOfOneMinute(id, $0) }
                     }
-                    && isFree(index) && context.phone(of: small) == context.phone(of: spec)
+                    && isFree(spec) && context.phone(of: small) == context.phone(of: spec)
             }) else { continue }
             let its = prepared[host].spec.orderedAssetIDs
             let news = small.orderedAssetIDs.filter { id in
@@ -327,7 +321,124 @@ extension FeedRanker {
             selected.removeAll { $0 == goes }
             gone.append(goes)
         }
+        return gone + tellANightWithItsEvening(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            assetsByID: assetsByID, pageLaw: pageLaw, context: context, isFree: isFree
+        )
+    }
+
+    /// The library is cut by the calendar. So what was photographed after midnight may stand
+    /// with the next afternoon, or by itself under the next date, while another post tells the
+    /// evening it belongs to. It goes there when the whole is told with the evening's date
+    /// (`OneNight`), and what is left of the day behind it is still a post, or there is nothing
+    /// left. No post moves. Returns the posts that went.
+    private static func tellANightWithItsEvening(
+        selected: inout [Int], prepared: inout [PreparedPost],
+        descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
+        assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext,
+        isFree: (PostSpec) -> Bool
+    ) -> [Int] {
+        guard !RuleSwitches.isDisabled("rank.aNightHasOnePost") else { return [] }
+        /// A page of a season, a series and one kind of a day are about no night.
+        func tellsADay(_ index: Int) -> Bool {
+            let spec = prepared[index].spec, cluster = spec.provenance.clusterID
+            return isFree(spec) && RankingPolicy.occasionScaleLenses.contains(spec.provenance.lens)
+                && !["subject:", CandidateProvenance.kindMarker, gathered, "residue"]
+                    .contains(where: cluster.contains)
+        }
+        func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
+        /// What a post that begins after midnight shows of that night.
+        func smallHours(_ spec: PostSpec) -> [String] {
+            let ids = spec.orderedAssetIDs.sorted { (date($0), $0) < (date($1), $1) }
+            func isInTheNight(_ id: String) -> Bool {
+                assetsByID[id].flatMap {
+                    ReplayMath.localComponents(
+                        $0.creationDate,
+                        timeZone: ReplayMath.timeZone(for: $0, fallback: context.deviceTimeZone),
+                        components: [.hour]
+                    ).hour
+                }.map { $0 < OneNight.morning } ?? false
+            }
+            guard var last = ids.first.map(date) else { return [] }
+            return Array(ids.prefix { id in
+                defer { last = date(id) }
+                return isInTheNight(id) && date(id).timeIntervalSince(last) <= OneNight.longestPause
+            })
+        }
+        let judge = PostVerdict.Context(
+            signals: context.measured, assets: context.assets,
+            faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
+        )
+        let desk = EditorDesk(context: context, assetsByID: assetsByID)
+        var gone: [Int] = []
+        for guest in selected where tellsADay(guest) {
+            let night = smallHours(prepared[guest].spec)
+            guard let first = night.first else { continue }
+            var rest = prepared[guest].spec.orderedAssetIDs.filter { !night.contains($0) }
+            var late = prepared[guest], day = prepared[guest]
+            if !rest.isEmpty {
+                show(night, in: &late, assetsByID: assetsByID, context: context)
+                if night.contains(day.spec.orderedAssetIDs[0]),
+                   let opener = openingFrame(of: rest, desk: desk) {
+                    rest = [opener] + rest.filter { $0 != opener }
+                }
+                if rest.count == 1 { day.spec.archetype = .heroShot }
+                show(rest, in: &day, assetsByID: assetsByID, context: context)
+                day.candidate.archetype = day.spec.archetype
+                guard case .publish = PostVerdict.assess(
+                    post: day, signals: context.signals, context: judge,
+                    configuration: context.configuration
+                ) else { continue }
+            }
+            /// How long before the night the last picture of this post was taken.
+            func pause(_ host: Int) -> TimeInterval? {
+                let spec = prepared[host].spec
+                guard host != guest, tellsADay(host),
+                      spec.orderedAssetIDs.count + night.count <= fullPost,
+                      context.phone(of: spec) == context.phone(of: late.spec),
+                      isOneNight(late.spec, spec, assetsByID: assetsByID, context: context)
+                else { return nil }
+                return spec.orderedAssetIDs.map { abs(date(first).timeIntervalSince(date($0))) }.min()
+            }
+            let hosts = selected.compactMap { index in pause(index).map { (index: index, pause: $0) } }
+                .filter { $0.pause <= OneNight.longestPause }.sorted { $0.pause < $1.pause }
+            var changed: [(index: Int, post: PreparedPost)] = []
+            for (host, _) in hosts where changed.isEmpty {
+                changed += together(
+                    prepared[host], late, assetsByID: assetsByID, pageLaw: pageLaw, context: context
+                ).map { [(host, $0)] } ?? []
+            }
+            guard !changed.isEmpty else { continue }
+            if rest.isEmpty {
+                selected.removeAll { $0 == guest }
+                gone.append(guest)
+            } else {
+                changed.append((guest, day))
+            }
+            for (index, post) in changed {
+                prepared[index] = post
+                reseat(
+                    post.spec.orderedAssetIDs, at: index, prepared: &prepared,
+                    descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
+                    candidateRecipes: &candidateRecipes, assetsByID: assetsByID, context: context
+                )
+            }
+        }
         return gone
+    }
+
+    /// Whether both together are told with the date of the evening one of them tells.
+    private static func isOneNight(
+        _ guest: PostSpec, _ host: PostSpec, assetsByID: [String: AssetRecord], context: RankingContext
+    ) -> Bool {
+        var both = host
+        both.orderedAssetIDs += guest.orderedAssetIDs
+        return OneNight.isOne(
+            both.restated(with: guest.orderedAssetIDs.compactMap { assetsByID[$0] }),
+            assetsByID: assetsByID, arrived: context.arrived
+        )
     }
 
     /// The posts this one is told by. One that only got pictures back is still one post.

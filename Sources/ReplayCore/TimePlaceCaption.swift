@@ -795,7 +795,9 @@ enum OneNight {
         let spot = pictures.lazy.compactMap(\.coordinate).first(where: ReplayGeography.isValid)
         return pictures.allSatisfy { picture in
             if let zones = inputs.dayWitness?.zones {
-                let zone = (zones[picture.stableID] ?? inputs.deviceTimeZoneIdentifier)
+                // One that may join is in no list yet, and abroad it is not on the clock of home.
+                let zone = (zones[picture.stableID] ?? ReplayMath.placeTimeZoneIdentifier(for: picture)
+                    ?? inputs.deviceTimeZoneIdentifier)
                     .flatMap(TimeZone.init(identifier:)) ?? .current
                 guard zone.secondsFromGMT(for: first) == clock else { return false }
             }

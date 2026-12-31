@@ -22,6 +22,8 @@ struct OneDayTests {
         var size = (3024, 4032)
         var shows: String?
         var heart = false
+        /// Where the clock is another than at home.
+        var zone: String?
     }
 
     private struct Post {
@@ -42,7 +44,7 @@ struct OneDayTests {
         AssetRecord(
             stableID: picture.id,
             creationDate: midnight.addingTimeInterval(picture.hour * 3_600),
-            coordinate: picture.spot,
+            coordinate: picture.spot, timeZoneIdentifier: picture.zone,
             mediaType: LivePhotoTests.media(clip: picture.clip, header: picture.header),
             duration: picture.clip ? 6 : 0, pixelWidth: picture.size.0,
             pixelHeight: picture.size.1, isFavorite: picture.heart,
@@ -125,6 +127,15 @@ struct OneDayTests {
         inputs.placeName = post.place
         inputs.venueName = post.venue
         inputs.holiday = post.holiday
+        inputs.deviceTimeZoneIdentifier = "GMT"
+        if let zone = post.pictures[0].zone {
+            inputs.startTimeZoneIdentifier = zone
+            inputs.endTimeZoneIdentifier = zone
+            inputs.dayWitness = DayWitness(
+                keepsChristmas: true, shown: [], clocks: [],
+                zones: Dictionary(uniqueKeysWithValues: ids.map { ($0, zone) })
+            )
+        }
         return PreparedPost(
             candidate: PostCandidate(
                 id: post.name, clusterID: cluster, lens: .day, archetype: archetype,
@@ -323,6 +334,43 @@ struct OneDayTests {
     }
 
     /// The last look finds two more pictures of that table, and an occasion they are.
+    /// The library is cut at midnight, and a party is not. Its last hour goes to the post of
+    /// the evening, and the next day keeps what is its own.
+    @Test func aNightStandsWithItsEvening() throws {
+        func picture(_ id: String, _ hour: Double, _ axis: Int) -> Picture { Picture(id: id, hour: hour, axis: axis) }
+        let evening = Post(name: "evening", pictures: [
+            picture("dinner", 20, 0), picture("toast", 22, 2), picture("song", 23.5, 4),
+        ])
+        func shown(_ others: [Post], _ choices: ReaderChoices = ReaderChoices()) throws -> [[String]] {
+            try feed([evening] + others, choices: choices, minutes: true).map(\.orderedAssetIDs)
+        }
+        let night = [picture("dance", 24.5, 6), picture("taxi", 25.5, 8)]
+        let beach = [picture("beach", 38, 10), picture("boat", 39, 12)]
+        let next = Post(name: "next", pictures: night + beach)
+        #expect(try shown([next]) == [["dinner", "toast", "song", "dance", "taxi"], ["beach", "boat"]])
+        // Also when nothing else was photographed on the next day, or one picture was.
+        #expect(try shown([Post(name: "late", pictures: night)]) == [["dinner", "toast", "song", "dance", "taxi"]])
+        #expect(try shown([Post(name: "quiet", pictures: night + [beach[0]])])
+            == [["dinner", "toast", "song", "dance", "taxi"], ["beach"]])
+        // Three hours east of home it is midnight there.
+        func abroad(_ post: Post) -> Post {
+            var post = post
+            for at in post.pictures.indices {
+                post.pictures[at].hour -= 3
+                post.pictures[at].zone = "Etc/GMT-3"
+            }
+            return post
+        }
+        #expect(try feed([abroad(evening), abroad(next)], minutes: true).map(\.orderedAssetIDs)
+            == [["dinner", "toast", "song", "dance", "taxi"], ["beach", "boat"]])
+        // Somebody slept in between.
+        let early = Post(name: "early", pictures: [picture("sunrise", 28.5, 6)] + beach)
+        #expect(try shown([early]) == [evening, early].map { $0.pictures.map(\.id) })
+        // What somebody loved stays as it is.
+        let loved = ReaderChoices(loved: [LovedPost(post: Self.prepared(next).spec, lovedAt: Self.midnight)])
+        #expect(try shown([next], loved) == [evening, next].map { $0.pictures.map(\.id) })
+    }
+
     @Test func aMinuteIsOnePostInAWholeFeed() throws {
         func feed(_ minutes: Double) throws -> [[String]] {
             func shot(_ id: String, _ hour: Double, _ event: String) -> InventedDay.Shot {
