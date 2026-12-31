@@ -150,6 +150,12 @@ struct PersonalDocumentTests {
         // The number has the day of birth in it. No title was read.
         ["BR 9191E", "110000199003070000"],
         ["GOVERNMENT OF INDIA", "1234 5678 9012"],
+        ["INCOME TAX DEPARTMENT", "04/07/1988", "Permanent Account Number", "ABCPS1234F"],
+        ["KAD PENGENALAN", "MALAYSIA", "880704-14-5123"],
+        // This one has no title, but a number with the day of birth in it, to which women
+        // add forty.
+        ["PROVINSI LAUT TIMUR", "KOTA PULAU", "NIK : 9971040407880003"],
+        ["PROVINSI LAUT TIMUR", "NIK", ": 9971044407880003"],
     ])
     func titledCard(lines: [String]) {
         #expect(PersonalDocument.isPresent(in: Self.signal(faces: 1, text: lines)))
@@ -218,6 +224,9 @@ struct PersonalDocumentTests {
         // Six digits and seven are the number of a thing.
         ["Lot", "Sea fish", "Fresh", "450704 1234567"], ["Bread", "Salt", "1 kg", "500112 3456789"],
         ["Lot", "Sea fish", "Fresh", "450704-9234567", "451704-1234567"],
+        // A voucher, and somebody called Nik. The other number has no day in it.
+        ["Promo", "Kopi Laut", "9971040407880003", "Berlaku hingga 31-12-2024"],
+        ["NIK", "Live at the harbour", "12.03.2021", "9971049907880003"],
     ])
     func signsInAnyScript(lines: [String]) {
         for faces in 0...2 {
@@ -242,6 +251,10 @@ struct PersonalDocumentTests {
         // On its side.
         #expect(isWorthIt([("people", 0.73), ("document", 0.08), ("calendar", 0.08)]))
         #expect(!isWorthIt([("people", 0.95), ("outdoor", 0.6), ("sign", 0.3), ("ticket", 0.01)]))
+        // As small as on a card, on a laid table and in the grass.
+        #expect(isWorthIt([("people", 0.89), ("plate", 0.72), ("document", 0.05)]))
+        #expect(isWorthIt([("adult", 0.88), ("grass", 0.72), ("printed_page", 0.034)]))
+        #expect(!isWorthIt([("people", 0.89), ("plate", 0.72), ("document", 0.05)], size: 0.5))
         #expect(!isWorthIt([("document", 0.6)], faces: 0))
         #expect(!isWorthIt([("document", 0.6)], size: 0.5))
         // The cards of a family side by side, and a family beside a sheet of paper.
@@ -267,6 +280,8 @@ struct PersonalDocumentTests {
         }
         #expect(look(labels) == .besideOtherThings)
         #expect(look([labels[0], labels.last!]) == .nothingElse)
+        // Hardly any paper is no reason to keep somebody's portrait waiting.
+        #expect(look([labels[0], ("document", 0.05)]) == .besideOtherThings)
     }
 
     @Test("Beside other things a sign says one thing and a card two", arguments: [
@@ -284,6 +299,8 @@ struct PersonalDocumentTests {
         (["Identity Card", "Born 04 JUL 1988 Expires 04 JUL 2031"], true),
         // The strip says it by itself.
         (["PASSPORT", "P<UTOSEA<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<<<<<<", "04.07.1988"], true),
+        (["بطاقة التعريف الوطنية", "تاريخ الميلاد 1985.04.12", "109850412003450007"], true),
+        (["مدرسة البحر", "بطاقة التعريف", "2024.07.04"], false),
         (["居民身份证", "110000199003070000"], true),
         (["주민등록증", "880704-1234567"], true),
         (["4111 1111 1111 1111"], true),

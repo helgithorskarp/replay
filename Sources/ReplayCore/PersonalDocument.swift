@@ -133,14 +133,17 @@ public enum PersonalDocument {
 
     /// Whether a picture is worth reading once more, in whatever script: it has a portrait as
     /// small as on a card, and any paper at all. Few pictures of a feed are like that.
-    /// More than two faces may be the cards of a family, which are a good deal of paper.
+    /// More than two faces may be the cards of a family, which are a good deal of paper. On a
+    /// laid table Vision sees hardly any in a card, so that little is enough, and is never all
+    /// there is to be seen.
     public static func mayBeACard(faces: [NormalizedRect], labels: [SceneLabel]) -> Likeness {
-        guard !RuleSwitches.isDisabled("papers.anyScript"),
-              labels.contains(where: { paper.contains($0.label) && $0.confidence >= 0.08 }),
+        let surest = labels.filter { paper.contains($0.label) }.map(\.confidence).max() ?? 0
+        guard !RuleSwitches.isDisabled("papers.anyScript"), surest >= 0.03,
               holdsAPortrait(faces) || faces.count > 2 && faces.allSatisfy(isAsSmallAsOnACard)
                 && share(ofPaperIn: labels) >= paperShare
         else { return .noCard }
-        return showsOnlyACard(labels.filter { $0.confidence >= 0.3 }, withAPortrait: true)
+        let sure = labels.filter { $0.confidence >= 0.3 }
+        return surest >= 0.08 && showsOnlyACard(sure, withAPortrait: true)
             ? .nothingElse : .besideOtherThings
     }
 

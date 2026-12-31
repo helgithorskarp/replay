@@ -22,10 +22,12 @@ extension PersonalDocument {
             lines.filter { $0.count <= 8 }.map { " \($0.joined(separator: " ")) " }
                 .contains { line in titles.contains { line.contains(" \($0) ") } }
         }
-        return hasANumber && names(insurances) || names(titles) || lines.contains { line in
-            !line.isEmpty && line.allSatisfy(passports.contains)
-                || titlesWithoutSpaces.contains(where: line.joined().contains)
-        }
+        return hasANumber && names(insurances) || names(titles)
+            || names(["nik"]) && numbered.contains(where: holdsANumberOfIndonesia)
+            || lines.contains { line in
+                !line.isEmpty && line.allSatisfy(passports.contains)
+                    || titlesWithoutSpaces.contains(where: line.joined().contains)
+            }
     }
 
     /// Two dates, a date and a number, or a number that only a person has: more than the day
@@ -194,10 +196,11 @@ extension PersonalDocument {
 
     /// How the numbers of people are written: 1234 5678 9012 and 078-05-1120, in Thailand
     /// 1 1037 02071 81 1, of which the first two may be read as one, in the Emirates
-    /// 784-1988-1234567-1, in Pakistan 42101-1234567-1, in France 1 88 07 75 123 456 78.
+    /// 784-1988-1234567-1, in Pakistan 42101-1234567-1, in France 1 88 07 75 123 456 78, in
+    /// Malaysia 880704-14-5123.
     private static let groups: Set<[Int]> = [
         [4, 4, 4], [3, 2, 4], [1, 4, 5, 2, 1], [5, 5, 2, 1], [3, 4, 7, 1], [5, 7, 1],
-        [1, 2, 2, 2, 3, 3, 2],
+        [1, 2, 2, 2, 3, 3, 2], [6, 2, 4],
     ]
 
     /// +49 1512 3456789
@@ -228,6 +231,17 @@ extension PersonalDocument {
             func part(_ range: Range<Int>) -> String { String(digits[range]) }
             return number(part(0..<2), in: 11...83) && number(part(6..<10), in: 1_900...2_100)
                 && number(part(10..<12), in: 1...12) && number(part(12..<14), in: 1...31)
+        }
+    }
+
+    /// The card of a citizen of Indonesia has no title. It has a number, called NIK, whose
+    /// middle is the day they were born. Women add forty to it.
+    private static func holdsANumberOfIndonesia(_ line: [String]) -> Bool {
+        line.contains { word in
+            guard word.count == 16, word.allSatisfy(\.isNumber) else { return false }
+            let day = word.dropFirst(6).prefix(2), month = word.dropFirst(8).prefix(2)
+            return number(String(month), in: 1...12)
+                && [1...31, 41...71].contains { number(String(day), in: $0) }
         }
     }
 
@@ -266,7 +280,8 @@ extension PersonalDocument {
         "henkilokortti", "dowod osobisty", "kimlik karti", "can cuoc cong dan",
         "residence permit", "titre de sejour", "aufenthaltstitel", "permiso de residencia",
         "permesso di soggiorno", "permanent resident", "employment authorization",
-        "national id card", "вид на жительство", "удостоверение личности",
+        "national id card", "kad pengenalan", "permanent account number",
+        "вид на жительство", "удостоверение личности",
         "посвідчення водія", "паспорт громадянина", "паспорт гражданина",
     ]
     /// Also the name of a business, and on its sign may be a date.
@@ -295,7 +310,7 @@ extension PersonalDocument {
         "運転免許証", "在留カード", "個人番号", "保険者証", "保険証",
         "주민등록증", "운전면허증", "외국인등록증", "건강보험증",
         "بطاقة الهوية", "هوية وطنية", "هوية مقيم", "تحقيق الشخصية", "رخصة القيادة", "رخصة قيادة",
-        "رخصة السياقة", "رخصة سياقة", "جواز سفر",
+        "رخصة السياقة", "رخصة سياقة", "جواز سفر", "بطاقة التعريف",
         "บัตรประจำตัวประชาชน", "ใบอนุญาตขับ", "หนังสือเดินทาง",
     ].map { words(of: $0).joined() }
 }
