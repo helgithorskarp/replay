@@ -924,10 +924,11 @@ public enum FeedRanker {
                 if !allowingMinimumFeedHeroRelaxation, let first = reasons.first,
                    permanent.contains(first) { settled.insert(value.index) }
                 if let first = reasons.first,
-                   ["hero-feed-cap", "adjacent-same-lens"].contains(first) {
+                   first == "hero-feed-cap" || first == "adjacent-same-lens" {
                     turnedAway.insert(value.index)
                 }
                 if !reasons.isEmpty {
+                    guard allowingMinimumFeedHeroRelaxation else { return nil }
                     // Reaching a viable feed may overrule the hero fraction. Adjacency yields only
                     // when the library offers nothing but heroes; wherever a story exists it
                     // stands.
@@ -940,8 +941,7 @@ public enum FeedRanker {
                         || loneRunsAllowed {
                         relaxable.insert("adjacent-same-lens")
                     }
-                    guard allowingMinimumFeedHeroRelaxation,
-                          Set(reasons).isSubset(of: relaxable) else {
+                    guard Set(reasons).isSubset(of: relaxable) else {
                         return nil
                     }
                 }
@@ -972,18 +972,18 @@ public enum FeedRanker {
                     // A sibling chapter on screen is this story continuing, so it pays no
                     // exposure for it. Month still counts, so one trip cannot take over an
                     // opening.
-                    let siblings = RankingPolicy.areStorySiblings(
-                        trace.clusterID, candidateCluster
-                    )
+                    func isSibling() -> Bool {
+                        RankingPolicy.areStorySiblings(trace.clusterID, candidateCluster)
+                    }
                     var overlap = 0.0
                     if trace.month == month { overlap += 0.5 }
                     if trace.year == year { overlap += 0.15 }
                     if trace.clusterID == candidateCluster { overlap += 0.6 }
                     if trace.lens == candidateLens { overlap += 0.12 }
                     // Showing any telling of an event marks it exposed under every lens.
-                    if !siblings,
-                       !candidateEvents.isEmpty,
-                       !trace.eventIDs.isDisjoint(with: candidateEvents) {
+                    if !candidateEvents.isEmpty,
+                       !trace.eventIDs.isDisjoint(with: candidateEvents),
+                       !isSibling() {
                         overlap += 0.55
                     }
                     // There is deliberately no term for a recurring subject here: it costs
@@ -996,13 +996,11 @@ public enum FeedRanker {
                 var depthRhythm = 0.0
                 if weights.depthRhythm > 0, !selected.isEmpty {
                     let recent = selected.suffix(3).map {
-                        Set(prepared[$0].spec.orderedAssetIDs).count
+                        candidateAssetSets[$0].count
                     }
                     let recentMean = Double(recent.reduce(0, +))
                         / Double(recent.count)
-                    let depth = Double(
-                        Set(prepared[value.index].spec.orderedAssetIDs).count
-                    )
+                    let depth = Double(candidateAssetSets[value.index].count)
                     let contrast = abs(depth - recentMean) / max(1.0, recentMean)
                     depthRhythm = weights.depthRhythm
                         * ReplayMath.clamp01(contrast)
@@ -2942,10 +2940,11 @@ public enum FeedRanker {
         // A recap is singular by definition, so heroes and the recap archetypes cap
         // at one telling per cluster; chapters and dumps keep the configured
         // allowance.
-        let singularArchetypes: Set<PostArchetype> = [
-            .heroShot, .tripRecap, .seasonRecap, .thenAndNow
-        ]
-        var tellingLimit = singularArchetypes.contains(candidate.candidate.archetype)
+        let isSingular = switch candidate.candidate.archetype {
+        case .heroShot, .tripRecap, .seasonRecap, .thenAndNow: true
+        default: false
+        }
+        var tellingLimit = isSingular
             ? 1
             : max(
                 1,
@@ -3077,7 +3076,7 @@ public enum FeedRanker {
                 reasons.append("opening-hero-cap")
             }
         }
-        return Array(Set(reasons)).sorted()
+        return reasons.isEmpty ? [] : Array(Set(reasons)).sorted()
     }
 
     /// Captions state facts (count, span, people, weekday), and the shrink pass
@@ -6487,12 +6486,13 @@ public enum FeedRanker {
                 // cut exact. The same cluster is not exempt, since two tellings can draw
                 // different frames of one near-identical burst, and neither are unchecked
                 // story siblings (see `arePartitionSiblings`).
-                guard !RankingPolicy.arePartitionSiblings(entry.clusterID, clusterID),
-                      !RankingPolicy.arePartitionSiblings(
-                          RankingPolicy.mintedClusterID(entry.clusterID), mintedSelf
-                      )
-                else { return false }
-                return frame.vector.isWithin(barSquared, of: entry.vector)
+                //
+                // Asked last: hardly any two frames look alike.
+                frame.vector.isWithin(barSquared, of: entry.vector)
+                    && !RankingPolicy.arePartitionSiblings(entry.clusterID, clusterID)
+                    && !RankingPolicy.arePartitionSiblings(
+                        RankingPolicy.mintedClusterID(entry.clusterID), mintedSelf
+                    )
             }
         }
         var matched = 0
@@ -6612,7 +6612,7 @@ public enum FeedRanker {
         )
         let cohesion = ReplayMath.clamp01(candidate.cohesionScore)
         let semanticBreadth = ReplayMath.clamp01(
-            Double(descriptors[candidateIndex].labelWeights.count) / 8
+            Double(descriptors[candidateIndex].labels.count) / 8
         )
         let impact = 0.46 * quality
             + 0.34 * storyDepth
@@ -6707,21 +6707,30 @@ public enum FeedRanker {
             && gap <= distinctiveMaximumGap
         guard eventArmPossible || tripArmPossible else { return false }
 
-        // In one order: a set has another one in every run, and with it the last digit
-        // of both sums, which can lie on either side of the bar.
-        let allLabels = Set(lhs.labelWeights.keys).union(rhs.labelWeights.keys).sorted()
-        guard !allLabels.isEmpty else { return false }
-        let intersection = allLabels.reduce(0.0) {
-            $0 + min(
-                lhs.labelWeights[$1, default: 0],
-                rhs.labelWeights[$1, default: 0]
-            )
-        }
-        let union = allLabels.reduce(0.0) {
-            $0 + max(
-                lhs.labelWeights[$1, default: 0],
-                rhs.labelWeights[$1, default: 0]
-            )
+        // Both lists run by label. In what order the numbers are added is part of the answer:
+        // the last digit of the sums can lie on either side of the bar.
+        let mine = lhs.labels, theirs = rhs.labels
+        guard !mine.isEmpty || !theirs.isEmpty else { return false }
+        var intersection = 0.0, union = 0.0
+        var hasDistinctiveSharedLabel = false
+        var at = 0, other = 0
+        while at < mine.count || other < theirs.count {
+            if other == theirs.count || at < mine.count && mine[at].label < theirs[other].label {
+                union += max(mine[at].weight, 0)
+                at += 1
+            } else if at == mine.count || theirs[other].label < mine[at].label {
+                union += max(0, theirs[other].weight)
+                other += 1
+            } else {
+                let least = min(mine[at].weight, theirs[other].weight)
+                intersection += least
+                union += max(mine[at].weight, theirs[other].weight)
+                if least >= 0.35, !genericEventLabels.contains(mine[at].label) {
+                    hasDistinctiveSharedLabel = true
+                }
+                at += 1
+                other += 1
+            }
         }
         guard union > 0 else { return false }
         let similarity = intersection / union
@@ -6729,16 +6738,6 @@ public enum FeedRanker {
             configuration.semanticEventMinimumLabelSimilarity
         ) else {
             return false
-        }
-
-        let sharedLabels = Set(lhs.labelWeights.keys)
-            .intersection(rhs.labelWeights.keys)
-        let hasDistinctiveSharedLabel = sharedLabels.contains {
-            !genericEventLabels.contains($0)
-                && min(
-                    lhs.labelWeights[$0, default: 0],
-                    rhs.labelWeights[$0, default: 0]
-                ) >= 0.35
         }
         return eventArmPossible || (tripArmPossible && hasDistinctiveSharedLabel)
     }
@@ -8543,8 +8542,16 @@ struct RankedValue {
 struct StoryDescriptor {
     var startDate: Date?
     var endDate: Date?
-    var labelWeights: [String: Double]
+    /// By label.
+    let labels: [(label: String, weight: Double)]
     var lens: LensType
+
+    init(startDate: Date?, endDate: Date?, labelWeights: [String: Double], lens: LensType) {
+        self.startDate = startDate
+        self.endDate = endDate
+        labels = labelWeights.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
+        self.lens = lens
+    }
 }
 
 /// The lenses whose posts tell one occasion (a single capture event or a

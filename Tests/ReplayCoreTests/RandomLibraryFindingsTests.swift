@@ -154,12 +154,10 @@ struct RandomLibraryFindingsTests {
         }
         let one = post(3), other = post(7)
         // The bar is the likeness of the two, so the last digit decides.
-        let shared = labels.sorted().reduce(0.0) {
-            $0 + min(one.labelWeights[$1]!, other.labelWeights[$1]!)
-        }
-        let all = labels.sorted().reduce(0.0) {
-            $0 + max(one.labelWeights[$1]!, other.labelWeights[$1]!)
-        }
+        #expect(one.labels.map(\.label) == labels.sorted())
+        let weights = zip(one.labels, other.labels).map { ($0.weight, $1.weight) }
+        let shared = weights.reduce(0.0) { $0 + min($1.0, $1.1) }
+        let all = weights.reduce(0.0) { $0 + max($1.0, $1.1) }
         var configuration = TuningConfiguration()
         configuration.semanticEventMinimumLabelSimilarity = shared / all
         var held: [Set<String>] = []
