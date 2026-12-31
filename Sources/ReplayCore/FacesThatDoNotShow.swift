@@ -25,10 +25,10 @@ enum FacesThatDoNotShow {
                 $0.label == "people" && $0.confidence >= peopleBar
             }
             && !signal.sceneLabels.contains {
+                guard $0.confidence >= pageBar else { return false }
                 let label = CoreDedupePolicy.normalizedLabel($0.label)
-                return $0.confidence >= pageBar
-                    && (CoreDedupePolicy.documentFamilyLabels.contains(label)
-                        || CoreDedupePolicy.screenFamilyLabels.contains(label))
+                return CoreDedupePolicy.documentFamilyLabels.contains(label)
+                    || CoreDedupePolicy.screenFamilyLabels.contains(label)
             }
             && CoreDedupePolicy.junkAttribution(signal, configuration: configuration) == nil
     }

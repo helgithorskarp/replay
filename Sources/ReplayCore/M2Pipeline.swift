@@ -493,7 +493,7 @@ public enum ReplayPipeline {
                   raw.configuration.worthinessProbe != nil else { return nil }
             let given = PageSizes.given(among: raw.assets)
             var guests = Guests(
-                input: raw.normalized(), ids: PageSizes.guests(among: raw.assets),
+                input: raw, ids: PageSizes.guests(among: raw.assets),
                 given: given, sent: raw.assets.filter { given.contains($0.stableID) }
             )
             // A heart makes nobody's picture the reader's own: it only says which of these
@@ -517,6 +517,7 @@ public enum ReplayPipeline {
             own.signals = own.signals.filter { !seen.contains($0.key) }
             own.calibration?.assets.removeAll { ids.contains($0.stableID) }
             own.feedState.queue.removeAll(where: guests.areAllOf)
+            guests.input = raw.normalized()
             guests.input.assets.removeAll { !ids.contains($0.stableID) }
             return (own, guests)
         }
