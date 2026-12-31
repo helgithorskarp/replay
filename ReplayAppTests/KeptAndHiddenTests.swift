@@ -251,10 +251,30 @@ final class KeptAndHiddenTests: XCTestCase {
         model.giveTheHeartBack()
         XCTAssertEqual(model.lovedPosts.map(\.id), ["c", "b", "a"], "once")
 
-        // A second tap on the heart says the same, also on a post that tells more of that day.
-        model.toggleLike(posts[0])
-        model.toggleLike(post("day", ["a1", "a2", "a3"]))
-        XCTAssertEqual(model.lovedPosts.map(\.id), ["c", "b", "a"])
+        // A second tap on the heart says the same, also on a post that shows it and tells more
+        // of that day.
+        for shown in [posts[0], post("day", ["a1", "a2", "a3"])] {
+            model.toggleLike(shown)
+            XCTAssertEqual(model.lovedPosts.map(\.id), ["c", "b"])
+            model.toggleLike(shown)
+            XCTAssertEqual(model.lovedPosts.map(\.id), ["c", "b", "a"])
+        }
+    }
+
+    /// They take the heart off a small post in Loved and love the fuller one of that day, which
+    /// they meet in the feed a moment later. That is no slip.
+    func testTheHeartOnAnotherPostIsANewOne() {
+        let small = post("a", ["a1", "a2"]), other = post("b", ["b1"]), day = post("day", ["a1", "a2", "a3"])
+        let model = model([other, day])
+        [small, other].forEach(model.toggleLike)
+        model.toggleLike(small)
+        model.toggleLike(day)
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["day", "b"])
+        XCTAssertEqual(model.lovedPosts.first?.orderedAssetIDs, ["a1", "a2", "a3"])
+        model.toggleLike(day)
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["b"], "the small one has not come back with it")
+        model.toggleLike(day)
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["day", "b"])
     }
 
     /// They loved a day once and a smaller post of it another time. One tap puts the heart

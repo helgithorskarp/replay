@@ -70,7 +70,7 @@ struct FeedLesson: ViewModifier {
                 Self.knows(key) || hasSpoken || isClip || look.showsTop
             case Self.hasSeenAPlaceKey:
                 Self.knows(key) || hasSpoken || isClip
-                    || model.photographOnEarth(of: post) == nil
+                    || model.photographOnEarth(of: post, page: page) == nil
             default: Self.knows(key)
             }
         }

@@ -593,7 +593,7 @@ final class PlaybackSoundTests: XCTestCase {
         let model = AppModel(photoLibrary: PhotoLibraryAdapter())
         XCTAssertFalse(model.needsScreen)
         let listening = Task {
-            await model.listen(to: .init(song: first, page: nil), for: .milliseconds(400))
+            await model.listen(to: .init(song: first, post: nil, page: nil), for: .milliseconds(400))
         }
         await wait(100)
         XCTAssertTrue(model.needsScreen)

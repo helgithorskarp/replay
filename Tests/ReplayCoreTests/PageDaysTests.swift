@@ -24,6 +24,7 @@ struct PageDaysTests {
     private struct Told {
         var post: PostSpec
         var assets: [String: AssetRecord]
+        var namer: PlaceNamer?
 
         func pages(_ pages: [[String]]) -> [String] {
             post.captions(ofPages: pages, for: american) { assets[$0] }
@@ -72,7 +73,7 @@ struct PageDaysTests {
         )
         return Told(
             post: namer.knowingItsTowns(post, of: members),
-            assets: Dictionary(uniqueKeysWithValues: members.map { ($0.stableID, $0) })
+            assets: Dictionary(uniqueKeysWithValues: members.map { ($0.stableID, $0) }), namer: namer
         )
     }
 
@@ -138,6 +139,25 @@ struct PageDaysTests {
         // A place that is true of the whole stays on every page.
         drive.post.captionInputs?.placeName = "The Coast"
         #expect(drive.pages([["m0"], ["m5"]])[1] == "The Coast | June 4, 2024")
+    }
+
+    /// Somebody puts two pictures right in Photos, and the post is told again. Its pages say
+    /// where they are now, and it is still the same way when another picture goes.
+    @Test func aPostThatIsToldAgainKnowsItsTowns() throws {
+        var drive = try told(way)
+        drive.assets["m1"]?.coordinate = Self.south
+        drive.assets["m5"]?.coordinate?.latitude += 0.005
+        let members = drive.post.orderedAssetIDs.compactMap { drive.assets[$0] }
+        drive.post = try #require(drive.namer).finishing(drive.post, of: members)
+        #expect(drive.pages([["m0"], ["m1"], ["m5"]]) == [
+            "North Haven to South Haven | June 1 to 4, 2024", "South Haven | June 2, 2024", "South Haven | June 4, 2024",
+        ])
+        drive.post = try #require(drive.post.removing(
+            ["m6"], assets: drive.assets, deviceTimeZone: .gmt, configuration: .default
+        ))
+        #expect(drive.pages([["m0"], ["m5"]]) == [
+            "North Haven to South Haven | June 1 to 4, 2024", "South Haven | June 4, 2024",
+        ])
     }
 
     @Test func itIsSavedAndAnOldFileDoesWithoutIt() throws {

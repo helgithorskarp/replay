@@ -68,11 +68,23 @@ struct PlaceLight: Sendable {
 }
 
 extension AppModel {
-    /// The photograph that says where a post is on the earth: the one with most
+    /// The place under a page of a post, and the photographs it is said of: those of the
+    /// whole post, or those of the page where that names a town of its own.
+    private func place(
+        under page: Int, of post: PostSpec
+    ) -> (name: String?, photographs: [String], isItsOwn: Bool) {
+        let heading = post.caption().place, captions = captions(of: post)
+        guard captions.indices.contains(page), captions[page].place != heading
+        else { return (heading, post.orderedAssetIDs, false) }
+        return (captions[page].place, plannedPages(for: post)[page].assetIDs, true)
+    }
+
+    /// The photograph that says where a page of a post is on the earth: the one with most
     /// of the others around it. Nil when the caption names no place.
-    func photographOnEarth(of post: PostSpec) -> String? {
-        guard post.caption().place?.isEmpty == false else { return nil }
-        let placed = post.orderedAssetIDs.compactMap { id in
+    func photographOnEarth(of post: PostSpec, page: Int) -> String? {
+        let said = place(under: page, of: post)
+        guard said.name?.isEmpty == false else { return nil }
+        let placed = said.photographs.compactMap { id in
             assetRecord(for: id)?.coordinate.map { (id: id, at: $0) }
         }.filter { ReplayGeography.isValid($0.at) }
         func around(_ here: Coordinate) -> Int {
@@ -82,16 +94,18 @@ extension AppModel {
     }
 
     /// Made beside the feed: it grows with the library.
-    func placeLight(of post: PostSpec) async -> PlaceLight? {
-        guard let photograph = photographOnEarth(of: post) else { return nil }
+    func placeLight(of post: PostSpec, page: Int) async -> PlaceLight? {
+        guard let photograph = photographOnEarth(of: post, page: page) else { return nil }
         let records = indexedAssets, isWhole = firstPassComplete
         let state = persisted.feedState
         // The photographs of this post are in front of the reader.
         let hidden = state.hiddenAssetIDs
             .union(state.readerChoices.hidden.flatMap(\.assetIDs))
             .subtracting(post.orderedAssetIDs)
-        // The heading of a journey names two, and the light is that of one of them.
-        let isTown = post.captionInputs.map { $0.venueName == nil && !$0.placeWasRead && $0.route == nil } ?? false
+        // The heading of a journey names two, and the light is that of one of them. What a
+        // page says of its own is always a town.
+        let isTown = place(under: page, of: post).isItsOwn
+            || post.captionInputs.map { $0.venueName == nil && !$0.placeWasRead && $0.route == nil } ?? false
         return await Task.detached(priority: .userInitiated) {
             PlaceLight(
                 of: photograph,

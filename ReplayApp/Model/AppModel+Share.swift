@@ -192,15 +192,17 @@ extension AppModel {
             && lovedShelf == nil && isIndexing && !feedIsWhole && !isCoolingDown
     }
 
-    /// A photograph with its song, and which page of its post it is on.
+    /// A song, and the page of the post in front, in the feed or in Loved. One song may be that
+    /// of every post.
     struct Listening: Equatable {
         let song: URL
+        let post: String?
         let page: Int?
     }
 
     var listening: Listening? {
         playback.songHeard.map { song in
-            Listening(song: song, page: onScreenPostID.flatMap { carouselPages[$0] })
+            Listening(song: song, post: restingOn?.postID, page: restingOn?.page)
         }
     }
 

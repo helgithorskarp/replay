@@ -16,7 +16,9 @@ final class PageWordsTests: XCTestCase {
     ]
 
     /// Four pages over three days, the second and third of one day and one town.
-    private func trip(place: String?, from noon: Date = noon) throws -> (AppModel, PostSpec) {
+    private func trip(
+        place: String?, from noon: Date = noon, way: [String]? = nil
+    ) throws -> (AppModel, PostSpec) {
         let ids = ["a", "b", "c", "d"], days = [0.0, 1, 1.1, 2], at = [0, 1, 1, 2]
         var post = PostSpec(
             id: "trip", archetype: .photoDump, orderedAssetIDs: ids, cropRects: [:],
@@ -28,6 +30,7 @@ final class PageWordsTests: XCTestCase {
             startDate: noon, endDate: noon + 2 * 86_400, season: .summer,
             timeZoneIdentifier: "UTC", placeName: place, assetCount: 4
         )
+        facts.route = way
         let towns = zip(ids, at).map { id, at in
             #""\#(id)":{"name":"\#(["North Haven", "Mill Haven", "South Haven"][at])","at":{"latitude":\#(Self.spots[at].latitude),"longitude":-12}}"#
         }.joined(separator: ",")
@@ -163,10 +166,8 @@ final class PageWordsTests: XCTestCase {
         let drawn = try await PageSnapshot.of(
             ZStack {
                 Color.black
-                PageCaption(post: post, page: page, saysItsOwnDay: true)
+                PageCaption(post: post, page: page)
             }
-            // As `PostPage` says it.
-            .environment(\.captionDate, model.captions(of: post).map(\.date).max { $0.count < $1.count })
             .environment(model).dynamicTypeSize(size),
             size: CGSize(width: glass.width, height: glass.height)
         )
@@ -257,6 +258,161 @@ final class PageWordsTests: XCTestCase {
         pages.delegate?.scrollViewDidEndDragging?(pages, willDecelerate: false)
         try await Task.sleep(for: .seconds(1))
         XCTAssertNotEqual(words(), whole)
+    }
+
+    // MARK: From a page to the earth and back
+
+    private static let way = ["North Haven", "South Haven"]
+
+    /// Three towns a hundred kilometres apart: each page closes into the light it names, in the
+    /// feed and in Loved, and the heading of all of them into the one with most of the pictures.
+    func testTheTownUnderAPageLeadsToItsOwnLight() async throws {
+        for (way, first) in [(nil, nil), (Self.way, "2 photos nearby, \(day(1))")] {
+            let (model, post) = try trip(place: nil, way: way)
+            for kind in [FeedPagerView.Kind.feed, .loved] {
+                for (page, words, latitude) in [
+                    (0, first, -37.0), (1, "2 photos, \(day(1))", -37), (3, "1 photo, \(day(2))", -38),
+                ] {
+                    model.recordCarouselPage(page, for: post.id)
+                    let look = FeedLook()
+                    look.showOnTheEarth(post, of: kind, in: model)
+                    let visit = try XCTUnwrap(look.visit)
+                    for _ in 0..<500 where look.visit != nil && visit.stage != .standing {
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
+                    XCTAssertEqual(look.visit?.words, words, "page \(page) of \(way ?? [])")
+                    if words != nil {
+                        XCTAssertEqual(visit.globe.viewLatitude, latitude, accuracy: 0.1, "page \(page)")
+                    }
+                    look.visit?.end()
+                }
+            }
+        }
+    }
+
+    /// They turn to another page while the photograph still grows, and touch the town there.
+    func testAnotherPageTurnedToWhileItOpensLeadsToItsOwnLight() async throws {
+        let (model, post) = try trip(place: nil)
+        let look = FeedLook()
+        model.recordCarouselPage(3, for: post.id)
+        look.showOnTheEarth(post, of: .feed, in: model)
+        let left = try XCTUnwrap(look.visit)
+        left.open()
+        for _ in 0..<500 where left.stage != .opening { try await Task.sleep(for: .milliseconds(2)) }
+        model.recordCarouselPage(1, for: post.id)
+        look.showOnTheEarth(post, of: .feed, in: model)
+        for _ in 0..<500 where look.visit?.stage != .standing { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(look.visit?.words, "2 photos, \(day(1))")
+        look.visit?.end()
+    }
+
+    /// Where the heading is only a date, the page with a town can be tapped and the first cannot,
+    /// by a finger and by VoiceOver.
+    func testOnlyAPageThatNamesAPlaceLeadsToTheEarth() async throws {
+        try XCTSkipUnless(ListenerTests.elementsAreMade(true), "no elements without a listener")
+        addTeardownBlock { @MainActor in _ = ListenerTests.elementsAreMade(false) }
+        for page in [0, 1] {
+            let (model, post) = try trip(place: nil)
+            let window = try open(model, on: page, of: post)
+            func canShowIt() -> Bool? {
+                Listener.element(in: window) { $0.accessibilityValue?.contains("Page \(page + 1) of 4") == true }?
+                    .accessibilityCustomActions?.contains { $0.name == "Show on the earth" }
+            }
+            for _ in 0..<200 where canShowIt() != (page == 1) { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertEqual(canShowIt(), page == 1, "page \(page)")
+            let press = try XCTUnwrap(pager(in: window)?.gestureRecognizers?.lazy.compactMap { $0 as? CaptionPress }.first)
+            let there = CGPoint(x: 30, y: window.bounds.height - ReplayStyle.footCentre)
+            for _ in 0..<40 where PageInFrontTests.answers(press, at: there) != (page == 1) {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertEqual(PageInFrontTests.answers(press, at: there), page == 1, "page \(page)")
+        }
+    }
+
+    /// While the photograph grows out of its light its own words are there again, and over the
+    /// earth stand the same ones in the same place.
+    func testTheWordsOverTheEarthAreThoseOfThePageThatWasLeft() async throws {
+        for size in [UIContentSizeCategory.large, .accessibilityLarge] {
+            let (model, post) = try trip(place: nil, way: Self.way)
+            let window = try open(model, on: 3, of: post, at: size)
+            for _ in 0..<200 where pager(in: window).flatMap(look) == nil { try await Task.sleep(for: .milliseconds(50)) }
+            let look = try XCTUnwrap(pager(in: window).flatMap(look))
+            look.leaveTop()
+            try await Task.sleep(for: .seconds(1.5))
+            let page = letters(in: window)
+            XCTAssertGreaterThan(page.count, 200)
+            for isDragged in [false, true] {
+                var worst: Int?
+                // On a busy Mac the moment can be missed.
+                for _ in 0..<10 where worst == nil {
+                    look.showOnTheEarth(post, of: .feed, in: model)
+                    let visit = try XCTUnwrap(look.visit)
+                    for _ in 0..<500 where visit.stage != .standing { try await Task.sleep(for: .milliseconds(10)) }
+                    visit.open()
+                    for _ in 0..<500 where visit.stage != .opening { try await Task.sleep(for: .milliseconds(2)) }
+                    // A finger has dragged the next page over the middle, and the words wait for it.
+                    if isDragged { model.recordCarouselPage(2, for: post.id) }
+                    // What they have from there gives its place to the date first.
+                    try await Task.sleep(for: .milliseconds(300))
+                    while look.visit != nil {
+                        let now = letters(in: window)
+                        if look.visit != nil { worst = max(worst ?? 0, now.subtracting(page).count) }
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
+                    model.recordCarouselPage(3, for: post.id)
+                }
+                let others = try XCTUnwrap(worst)
+                XCTAssertLessThan(others, page.count / 10, "other words at \(size.rawValue), dragged: \(isDragged)")
+            }
+        }
+    }
+
+    private func open(
+        _ model: AppModel, on page: Int, of post: PostSpec, at size: UIContentSizeCategory = .large
+    ) throws -> UIWindow {
+        // Nothing is taught meanwhile.
+        for key in [FeedLesson.hasTurnedAPageKey, FeedLesson.hasTurnedSidewaysKey] {
+            let before = UserDefaults.standard.object(forKey: key)
+            FeedLesson.learnt(key)
+            addTeardownBlock { @MainActor in UserDefaults.standard.set(before, forKey: key) }
+        }
+        model.recordCarouselPage(page, for: post.id)
+        let window = UIWindow(windowScene: try XCTUnwrap(PageSnapshot.scene))
+        window.traitOverrides.preferredContentSizeCategory = size
+        window.rootViewController = UIHostingController(rootView: FeedView().environment(model))
+        window.isHidden = false
+        addTeardownBlock { @MainActor in
+            window.isHidden = true
+            model.playback.stop()
+        }
+        return window
+    }
+
+    private func pager(in view: UIView) -> PagerCollectionView? {
+        (view as? PagerCollectionView) ?? view.subviews.lazy.compactMap { self.pager(in: $0) }.first
+    }
+
+    private func look(of pager: PagerCollectionView) -> FeedLook? {
+        func part(_ name: String, of whole: Any) -> Any? {
+            Mirror(reflecting: whole).children.first { $0.label == name }?.value
+        }
+        return pager.delegate.flatMap { part("parent", of: $0) as? FeedPagerView }?.look
+    }
+
+    /// The points of the glass on which there are words, left of the heart.
+    private func letters(in window: UIWindow) -> Set<Int> {
+        let width = Int(window.bounds.width) - 130, height = 170, top = window.bounds.height - CGFloat(height) - 20
+        var bytes = [UInt8](repeating: 0, count: width * height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { _ in
+            window.drawHierarchy(in: window.bounds.offsetBy(dx: 0, dy: -top), afterScreenUpdates: false)
+        }
+        CGContext(
+            data: &bytes, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        )?.draw(image.cgImage!, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return Set(bytes.indices.filter { bytes[$0] > 100 })
     }
 }
 #endif

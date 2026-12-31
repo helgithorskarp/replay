@@ -146,7 +146,7 @@ struct PlaceOnEarthTests {
                 HiddenChoice(post: story, hiddenAt: .now, isStory: true)
             )
         }
-        let light = try #require(await model.placeLight(of: one))
+        let light = try #require(await model.placeLight(of: one, page: 0))
         #expect(light.words.hasPrefix("3 photos nearby, "), "\(light.words)")
         #expect(light.survey.lights.count == 4, "the far one is lit too, the hidden ones are not")
         #expect(light.survey.places.count == 1)
@@ -159,7 +159,7 @@ struct PlaceOnEarthTests {
             startDate: Self.day, endDate: Self.day, season: .autumn, assetCount: 2, route: ["Lisbon", "Kyoto"]
         )
         let model = model([record("a", Self.lisbon), record("b", Self.kyoto)], [one])
-        let light = try #require(await model.placeLight(of: one))
+        let light = try #require(await model.placeLight(of: one, page: 0))
         #expect(light.words == "1 photo nearby, \(SpokenDate.day(Self.day))")
     }
 
@@ -169,7 +169,7 @@ struct PlaceOnEarthTests {
         let model = model([record("a", Self.lisbon)], [one]) {
             $0.checkpoint.lastCompletedAt = nil
         }
-        let light = try #require(await model.placeLight(of: one))
+        let light = try #require(await model.placeLight(of: one, page: 0))
         #expect(light.words == "1 photo nearby")
     }
 
@@ -182,12 +182,12 @@ struct PlaceOnEarthTests {
             record("d", Self.sintra),
         ]
         let model = model(records, [])
-        #expect(model.photographOnEarth(of: post(["a"])) == "a")
-        #expect(model.photographOnEarth(of: post(["b"])) == nil, "nobody knows where it was")
-        #expect(model.photographOnEarth(of: post(["a"], date: "")) == nil, "only a date is there")
-        #expect(model.photographOnEarth(of: post(["gone"])) == nil)
+        #expect(model.photographOnEarth(of: post(["a"]), page: 0) == "a")
+        #expect(model.photographOnEarth(of: post(["b"]), page: 0) == nil, "nobody knows where it was")
+        #expect(model.photographOnEarth(of: post(["a"], date: ""), page: 0) == nil, "only a date is there")
+        #expect(model.photographOnEarth(of: post(["gone"]), page: 0) == nil)
         #expect(
-            model.photographOnEarth(of: post(["c", "b", "a", "d"])) == "a",
+            model.photographOnEarth(of: post(["c", "b", "a", "d"]), page: 0) == "a",
             "where most of its photographs are"
         )
     }

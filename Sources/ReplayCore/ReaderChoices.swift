@@ -269,10 +269,10 @@ extension PostSpec {
 }
 
 extension PlaceNamer {
-    /// The last word on where a post was, as at the end of every arrangement. For one of which
-    /// somebody has put a picture in its place in Photos.
+    /// The last word on where a post and each of its pages were: at the end of every arrangement,
+    /// and for a post of which somebody has put a picture in its place in Photos.
     public func finishing(_ post: PostSpec, of members: [AssetRecord]) -> PostSpec {
-        withItsJourney(withoutHome(post, of: members), of: members)
+        knowingItsTowns(withItsJourney(withoutHome(post, of: members), of: members), of: members)
     }
 }
 

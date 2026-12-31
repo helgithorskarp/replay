@@ -2987,8 +2987,8 @@ final class AppModel {
     /// The pages of every post somebody has looked at; see `plannedPages`.
     @ObservationIgnored var pagePlans: [PostSpec: [PlannedPage]] = [:]
 
-    /// Where the reader rests: the one input to what is kept ready.
-    @ObservationIgnored var restingOn: (postID: String, page: Int)?
+    /// Where the reader rests: the one input to what is kept ready. Observed for `listening`.
+    var restingOn: (postID: String, page: Int)?
 
     /// The page as this phone draws it, in points; the reference page until the
     /// first frame of the app has been laid out.

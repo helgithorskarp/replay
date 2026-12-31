@@ -19,6 +19,8 @@ final class PlaceVisit {
     }
 
     let post: PostSpec
+    /// The one they left, whose place this is.
+    let page: Int
     let kind: FeedPagerView.Kind
     let globe = GlobeModel()
     private(set) var stage = Stage.closing
@@ -40,10 +42,11 @@ final class PlaceVisit {
     private static let flying = 0.9
 
     init(
-        post: PostSpec, kind: FeedPagerView.Kind, words: String? = nil, model: AppModel,
+        post: PostSpec, page: Int, kind: FeedPagerView.Kind, words: String? = nil, model: AppModel,
         calm: Bool = UIAccessibility.isReduceMotionEnabled, ended: @escaping () -> Void
     ) {
         self.post = post
+        self.page = page
         self.kind = kind
         self.words = words
         self.model = model
@@ -102,7 +105,7 @@ final class PlaceVisit {
 
     /// The circle waits for the earth behind it, and the words do not.
     private func makeReady() async {
-        if place == nil, let found = await model.placeLight(of: post) {
+        if place == nil, let found = await model.placeLight(of: post, page: page) {
             place = found
             words = found.words
             globe.show(found.survey, sorted: found.sorted)
@@ -159,6 +162,9 @@ private struct EarthOverTheFeed: View {
     var body: some View {
         // In the place of the heart and share, which come back when it goes.
         let hasTheWay = visit.hasTheWords && visit.stage != .opening
+        let page = model.carouselPage(for: visit.post.id)
+        // Another page that is turned to while this one still opens has words of its own.
+        let hasLeft = visit.stage == .opening && page != visit.page
         RoomReader { glass in
             ZStack {
                 Iris(
@@ -183,10 +189,10 @@ private struct EarthOverTheFeed: View {
                 .onTapGesture(perform: visit.open)
 
                 PageCaption(
-                    post: visit.post, page: model.carouselPage(for: visit.post.id),
+                    post: visit.post, page: page,
                     count: visit.stage == .opening ? nil : visit.words
                 )
-                .opacity(visit.hasTheWords ? 1 : 0)
+                .opacity(visit.hasTheWords && !hasLeft ? 1 : 0)
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .combine)
                 .accessibilityFocused($isOnTheWords)

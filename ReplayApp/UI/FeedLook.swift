@@ -38,7 +38,8 @@ final class FeedLook {
 
     /// A second tap on the same words turns it round.
     func showOnTheEarth(_ post: PostSpec, of kind: FeedPagerView.Kind, in model: AppModel) {
-        if let visit, visit.post.id == post.id, visit.kind == kind {
+        let page = model.carouselPage(for: post.id)
+        if let visit, visit.post.id == post.id, visit.page == page, visit.kind == kind {
             return visit.stage == .opening ? visit.close() : visit.open()
         }
         visit?.end()
@@ -49,7 +50,7 @@ final class FeedLook {
         // The words the finger was on go over into the ones about the earth.
         let hint = messages.current == .place ? FeedMessage.place.words : nil
         messages.withdraw(.place)
-        visit = PlaceVisit(post: post, kind: kind, words: hint, model: model) { [weak self] in
+        visit = PlaceVisit(post: post, page: page, kind: kind, words: hint, model: model) { [weak self] in
             self?.visit = nil
         }
     }

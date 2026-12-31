@@ -26,10 +26,6 @@ struct PostPage: View {
         }
     }
 
-    private func longest(_ words: [String]) -> String? {
-        words.max { ($0.count, $0) < ($1.count, $1) }
-    }
-
     var body: some View {
         let captions = model.captions(of: post)
         ZStack {
@@ -72,8 +68,8 @@ struct PostPage: View {
         }
         .onChange(of: selectedPage) { if isActive { look.messages.dropHints() } }
         // The shade under every page reaches as far up as the highest words of the post.
-        .environment(\.captionPlace, longest(captions.compactMap(\.place)) ?? post.caption().place)
-        .environment(\.captionDate, longest(captions.map(\.date)))
+        .environment(\.captionPlace, PageCaption.longest(captions.compactMap(\.place)) ?? post.caption().place)
+        .environment(\.captionDate, PageCaption.longest(captions.map(\.date)))
         .coordinateSpace(.named(AnswersAsAButton.page))
         .background(.black)
         .clipped()
@@ -129,7 +125,7 @@ private struct PostWords: View {
         let button = pager.caption(of: post.id)
         ZStack {
             PageCaption(
-                post: post, page: heldPage ?? page, saysItsOwnDay: true,
+                post: post, page: heldPage ?? page,
                 count: isAsking ? FeedMessage.place.words : nil
             )
                 .environment(\.captionButton, button)
@@ -163,10 +159,12 @@ struct PageCaption: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let post: PostSpec
     let page: Int
-    /// Over the earth stands the heading of the whole post.
-    var saysItsOwnDay = false
     /// What the reader has from there, or how to see it, instead of the date.
     var count: String?
+
+    static func longest(_ words: [String]) -> String? {
+        words.max { ($0.count, $0) < ($1.count, $1) }
+    }
 
     var body: some View {
         let pages = model.plannedPages(for: post)
@@ -176,13 +174,14 @@ struct PageCaption: View {
             ? pages[page].pictures(on: glass).foot(on: glass) : nil
         // The stored words were written in one calendar; these are the same
         // facts in the reader's.
-        let captions = saysItsOwnDay ? model.captions(of: post) : []
+        let captions = model.captions(of: post)
         let caption = captions.indices.contains(page) ? captions[page] : post.caption()
         let date = dateOfThePage(pages, page) ?? caption.date
         PostCaption(
             place: caption.place, date: date, count: count, places: FeedPostCopy.places(of: captions)
         )
         .environment(\.captionPlace, caption.place)
+        .environment(\.captionDate, Self.longest(captions.map(\.date)))
         .environment(\.picturesFoot, foot)
         .animation(ReplayStyle.appearing, value: count)
         .animation(reduceMotion ? nil : ReplayStyle.appearing, value: [caption.place, date])

@@ -1496,8 +1496,7 @@ public enum ReplayPipeline {
             let post = knowingItsNight(post.keeping(movedClocks, of: moved))
             let members = post.orderedAssetIDs.compactMap { includedAssetsByID[$0] }
             guard let namer = rankingContext.placeNamer else { return post }
-            let told = namer.withItsJourney(namer.withoutHome(post, of: members), of: members)
-            return namer.knowingItsTowns(told, of: members)
+            return namer.finishing(post, of: members)
         }
         // More of its own minute may join a post that nobody has been to. While the library
         // is read, one that was read stays as it was, for whoever swipes back to it. In a

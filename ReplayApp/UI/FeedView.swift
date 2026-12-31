@@ -75,7 +75,8 @@ final class PagerState {
     ) -> CaptionButton? {
         guard let front, isStill(), !look.isClear, message(of: look) == nil else { return nil }
         let words = caption(of: front.id)
-        return words.contains(point) && model.photographOnEarth(of: front) != nil ? words : nil
+        let page = model.carouselPage(for: front.id)
+        return words.contains(point) && model.photographOnEarth(of: front, page: page) != nil ? words : nil
     }
 
     /// What is said over this pager, on glass of its own. The loved posts have

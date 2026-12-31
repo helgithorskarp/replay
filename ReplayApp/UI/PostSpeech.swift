@@ -60,7 +60,7 @@ struct PostSpeech: ViewModifier {
                         model.share(post, page: page, scope: scope)
                     }
                 }
-                if model.photographOnEarth(of: post) != nil {
+                if model.photographOnEarth(of: post, page: page) != nil {
                     Button("Show on the earth", action: showOnTheEarth)
                 }
                 if canHide {

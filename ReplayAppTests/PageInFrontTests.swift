@@ -138,14 +138,14 @@ final class PageInFrontTests: XCTestCase {
             let isThere = try await until {
                 press = pagers(in: window).first?.gestureRecognizers?
                     .compactMap { $0 as? CaptionPress }.first
-                return press.map { answers($0, at: CGPoint(x: 30, y: line)) } == true
+                return press.map { Self.answers($0, at: CGPoint(x: 30, y: line)) } == true
             }
             XCTAssertTrue(isThere, "the words lead to the earth at \(text.rawValue)")
             let words = try XCTUnwrap(press)
             let share = glass.width - ReplayStyle.margin - ReplayStyle.button / 2
             for (button, x) in [("share", share), ("heart", share - ReplayStyle.button)] {
                 XCTAssertFalse(
-                    answers(words, at: CGPoint(x: x, y: line)), "\(button) at \(text.rawValue)"
+                    Self.answers(words, at: CGPoint(x: x, y: line)), "\(button) at \(text.rawValue)"
                 )
             }
             window.isHidden = true
@@ -209,7 +209,7 @@ final class PageInFrontTests: XCTestCase {
             let isThere = try await until {
                 press = pagers(in: window).first?.gestureRecognizers?
                     .compactMap { $0 as? CaptionPress }.first
-                return press.map { answers($0, at: onTheWords) } == true
+                return press.map { Self.answers($0, at: onTheWords) } == true
             }
             XCTAssertTrue(isThere, "the words lead to the earth at \(text.rawValue)")
             let words = try XCTUnwrap(press)
@@ -225,11 +225,11 @@ final class PageInFrontTests: XCTestCase {
             XCTAssertNotNil(look.visit, "it still opens")
             XCTAssertFalse(look.isAway, "the heart and share are back")
 
-            XCTAssertTrue(answers(words, at: onTheWords), "the words at \(text.rawValue)")
+            XCTAssertTrue(Self.answers(words, at: onTheWords), "the words at \(text.rawValue)")
             let share = glass.width - ReplayStyle.margin - ReplayStyle.button / 2
             for (button, x) in [("share", share), ("heart", share - ReplayStyle.button)] {
                 XCTAssertFalse(
-                    answers(words, at: CGPoint(x: x, y: line)), "\(button) at \(text.rawValue)"
+                    Self.answers(words, at: CGPoint(x: x, y: line)), "\(button) at \(text.rawValue)"
                 )
             }
             window.isHidden = true
@@ -244,7 +244,7 @@ final class PageInFrontTests: XCTestCase {
     }
 
     /// Whether a finger that lands there is on the words.
-    private func answers(_ press: CaptionPress, at point: CGPoint) -> Bool {
+    static func answers(_ press: CaptionPress, at point: CGPoint) -> Bool {
         let finger = Finger(at: point)
         press.touchesBegan([finger], with: Landing(of: finger))
         defer { press.reset() }

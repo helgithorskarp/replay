@@ -925,5 +925,44 @@ final class SongOfAPostTests: XCTestCase {
         XCTAssertNotEqual(model.song(for: model.posts[8])?.id, song)
         XCTAssertFalse(model.wantedTracks.contains { $0.id == song })
     }
+
+    /// With one song for everything the next photograph has the same one, in the feed and in
+    /// Loved. The screen stays on for each of them anew.
+    @MainActor
+    func testEveryPhotographInFrontIsListenedToAnew() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let own = PersonalMusicTrack(
+            id: "personal:0.wav", url: folder.appending(path: "0.wav"), displayName: "0"
+        )
+        try SongLoudnessTests.write(0.0001, to: own.url)
+        let model = try model()
+        model.musicLibrary?.personalTracks = [own]
+        let posts = model.posts
+        XCTAssertNil(model.listening)
+        model.playback.enter()
+        defer { model.playback.stop() }
+        model.didShowPost(id: posts[0].id)
+        for _ in 0..<200 where model.playback.songHeard == nil { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertEqual(model.playback.songHeard, own.url)
+
+        /// Whether the app hears of it, and what it hears.
+        func isNew(_ turn: () -> Void) -> Bool {
+            let before = model.listening
+            nonisolated(unsafe) var isTold = false
+            withObservationTracking { _ = model.listening } onChange: { isTold = true }
+            turn()
+            XCTAssertNotNil(model.listening)
+            return isTold && model.listening != before
+        }
+        XCTAssertTrue(isNew { model.didShowPost(id: posts[1].id) }, "the next post")
+        XCTAssertFalse(isNew { model.keepReady(postID: posts[1].id, page: 0) }, "nobody has turned a page")
+        model.lovedShelf = [posts[5], posts[6]]
+        XCTAssertTrue(isNew { model.keepReady(postID: posts[5].id, page: 0) }, "Loved")
+        XCTAssertTrue(isNew { model.keepReady(postID: posts[6].id, page: 0) }, "the next one there")
+        XCTAssertTrue(isNew { model.keepReady(postID: posts[6].id, page: 1) }, "and its second page")
+        XCTAssertFalse(isNew { model.didShowPost(id: posts[2].id, activation: .automatic) }, "under Loved")
+    }
 }
 #endif
