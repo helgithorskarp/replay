@@ -398,6 +398,8 @@ struct WholeDayTests {
         #expect(told(second, Self.shots(8, "c", from: day, axis: 8)) == [4, 2, 8])
         #expect(told(second, holiday: "New Year's Eve") == [4, 2])
         #expect(told(second, now: 2.5) == [4, 2], "the second day is not over")
+        // Whoever was at home between the two went twice.
+        #expect(told(second, [Shot(id: "h", minute: day, axis: 30, isOut: false)]) == [4, 2, 1])
         let north = second.map { shot in var shot = shot; shot.north = 2; return shot }
         #expect(told(north, in: "North Haven") == [4, 2])
         let home = second.map { shot in var shot = shot; shot.isOut = false; return shot }

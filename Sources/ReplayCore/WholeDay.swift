@@ -122,6 +122,21 @@ extension FeedRanker {
             return zip(steps, steps.dropFirst()).map { $1.timeIntervalSince($0) }.max() ?? 0
         }
 
+        /// Whether they were at home between the two, as by night between two days out. What a
+        /// second phone took there says nothing of it.
+        func wereHome(between one: [String], and two: [String]) -> Bool {
+            let ends = [one, two].map { ($0.map(date).min() ?? .distantPast, $0.map(date).max() ?? .distantPast) }
+            let end = min(ends[0].1, ends[1].1), start = max(ends[0].0, ends[1].0)
+            guard end < start else { return false }
+            func phone(_ id: String) -> String { context.eventOfAsset[id].map(SessionClusterer.mark) ?? "" }
+            let own = one.first.map(phone)
+            return assetsByID.values.contains { asset in
+                asset.creationDate > end && asset.creationDate < start && asset.coordinate != nil
+                    && phone(asset.stableID) == own && !context.arrived.contains(asset.stableID)
+                    && !isAway([asset.stableID])
+            }
+        }
+
         /// Farther from home than a day at home reaches, all of them that say where they were.
         func isAway(_ ids: [String]) -> Bool {
             let spots = ids.compactMap { assetsByID[$0]?.coordinate }
@@ -275,7 +290,8 @@ extension FeedRanker {
             let last = max(one.days.upperBound, two.days.upperBound)
             guard last - first <= 3,
                   let town = ground(of: one.spec, assetsByID: assetsByID, context: context),
-                  town == ground(of: two.spec, assetsByID: assetsByID, context: context) else { return false }
+                  town == ground(of: two.spec, assetsByID: assetsByID, context: context),
+                  !book.wereHome(between: one.ids, and: two.ids) else { return false }
             return !stays.contains { stay in
                 stay.id != one.spec.id && stay.id != two.spec.id
                     && stay.days.contains { first - 2...last + 2 ~= $0 }
@@ -309,7 +325,8 @@ extension FeedRanker {
                     || small <= 2 && pause <= 6 * anHour && !one.isAboutAnimals
                         && one.showsFaces && two.showsFaces ? pause : nil
             }
-            return mayReach(one, two) && pause <= 1.5 * 24 * anHour ? pause : nil
+            return mayReach(one, two) && pause <= 1.5 * 24 * anHour
+                && !book.wereHome(between: one.ids, and: two.ids) ? pause : nil
         }
         /// The two as one post. Pictures that somebody has seen do not get smaller for others.
         func joined(_ host: Piece, _ guest: Int) -> PreparedPost? {

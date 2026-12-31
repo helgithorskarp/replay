@@ -56,6 +56,14 @@ struct MadeFromTests {
         }
     }
 
+    /// Whoever never wants to see a photograph again does not want to see it written on either.
+    @Test("What was put away takes with it what was made out of it, and what it was made out of", arguments: edits)
+    func itGoesWithThePhotograph(_ name: String, _ made: GreyPlate, _ photograph: GreyPlate) throws {
+        let roll = roll(made, photograph: photograph)
+        #expect(SameShot.others(of: [["photograph"], ["made"], ["other"]], in: roll.context)
+            == [["made"], ["photograph"], []])
+    }
+
     /// It may have lost to the first one long before, and then nobody has its pixels at hand.
     @Test("It leaves too for a photograph that the last look brings in as the better take",
           arguments: [false, true])

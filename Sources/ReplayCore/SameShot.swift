@@ -249,9 +249,9 @@ public enum SameShot {
             || (gap <= sceneWindow && !newCast && isOneScene(match))
     }
 
-    /// For each of these groups the other takes of its pictures and the other files of them:
-    /// what somebody means as well who puts a picture away. In a post one more face makes it
-    /// another picture. Here it does not.
+    /// For each of these groups the other takes of its pictures, the other files of them, and what
+    /// was made out of any of these: what somebody means as well who puts a picture away. In a
+    /// post one more face makes it another picture. Here it does not.
     static func others(of groups: [Set<String>], in context: Context) -> [Set<String>] {
         guard groups.contains(where: { !$0.isEmpty }) else { return groups }
         let roll = context.assets.values.sorted {
@@ -279,9 +279,20 @@ public enum SameShot {
             }
             return Set(hour.map(\.stableID)).union(files.map { roll[$0].stableID })
         }
+        /// What was made out of it, and what it was made out of.
+        func makings(of asset: AssetRecord) -> [String] {
+            let from = asset.creationDate.addingTimeInterval(-makingTakes.upperBound)
+            let until = asset.creationDate.addingTimeInterval(makingTakes.upperBound)
+            return roll[roll.partitioningIndex { $0.creationDate >= from }...]
+                .prefix { $0.creationDate <= until }
+                .filter { isMadeOut($0, of: asset, in: context) || isMadeOut(asset, of: $0, in: context) }
+                .map(\.stableID)
+        }
+        let areAsked = !RuleSwitches.isDisabled("shot.madeOutOf")
         return groups.map { group in
-            group.reduce(into: Set<String>()) {
-                $0.formUnion(context.assets[$1].map(others) ?? [])
+            let takes = group.reduce(into: group) { $0.formUnion(context.assets[$1].map(others) ?? []) }
+            return takes.reduce(into: takes) {
+                $0.formUnion(areAsked ? context.assets[$1].map(makings) ?? [] : [])
             }.subtracting(group)
         }
     }
