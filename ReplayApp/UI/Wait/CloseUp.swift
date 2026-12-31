@@ -67,7 +67,11 @@ struct CloseUp: Equatable {
 extension AppModel {
     /// Around the largest face on a page, or around what draws the eye.
     func closeUp(of page: PlannedPage, on glass: PageSize) -> CloseUp? {
-        let pictures = page.pictures(on: glass)
+        // The photographs of the wait stand still, and a panorama among them is the strip.
+        // Of the pages of the feed only the first is asked for before the wait is over.
+        let isOfTheFeed = !isWaiting || phase != .indexing
+            && page == posts.first.flatMap { plannedPages(for: $0).first }
+        let pictures = page.pictures(on: glass).map { isOfTheFeed ? asItIsDrawn($0) : $0 }
         let middle = CGPoint(
             x: glass.width * GlobeStage.centre.x, y: glass.height * GlobeStage.centre.y
         )

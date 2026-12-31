@@ -89,7 +89,7 @@ struct PagePictureView: View {
             Color.clear
             if let image {
                 PlacedPicture(place: place, page: page, shade: shade) {
-                    if let motion, let look, !isSibling {
+                    if let motion, let look, !isSibling, place.isKnown || !isTall {
                         StillMoment(
                             assetID: picture.assetID, image: sharper(image), motion: motion,
                             touch: isWhole ? .held : look.isLooking ? .pinched : .none,
@@ -176,12 +176,16 @@ struct PagePictureView: View {
 
     /// Whether it moves here, or stands still as on every other page. Whoever has seen it
     /// come to rest finds it so, and nothing changes in front of the reader.
+    /// What is in front may also be the same photograph on another page: Loved opens over the
+    /// feed, and on the same post.
     private func decide() {
         let stage = model.photoLibrary.liveStage
-        guard stage.front?.assetID != picture.assetID else { return motion = nil }
+        let isShown = stage.front?.assetID == picture.assetID
+        guard !isShown || !isInFront else { return motion = nil }
         let mayMove = opens && look != nil && !isLive && stage.stillsMove
         isTall = mayMove && picture.tall != nil && !typeSize.isAccessibilitySize
-        guard mayMove, isTall || !stage.settled.contains(picture.assetID),
+        if picture.tall != nil, look != nil { stage.standsTall[picture.assetID] = isTall }
+        guard mayMove, isTall || !isShown && !stage.settled.contains(picture.assetID),
               let record = model.assetRecord(for: picture.assetID) else { return motion = nil }
         motion = isTall ? .gliding(picture) : .settling(
             TemplateFrame(record: record, signals: model.persisted.signals[picture.assetID]),
@@ -334,6 +338,8 @@ struct PicturePlace: Equatable {
     let window: CGRect
     /// The whole picture, in points on the page. Never smaller than the window.
     let whole: CGRect
+    /// It has the proportions that its window was solved for.
+    let isKnown: Bool
 
     /// - Parameter pixels: the size of the picture as it was delivered.
     /// - Parameter isSibling: it is another picture of the same moment.
@@ -358,7 +364,7 @@ struct PicturePlace: Equatable {
         // The window was solved for a picture of these proportions. One of
         // others, or another picture altogether, is drawn whole in the box.
         let aspect = pixels.map { $0.width / max(1, $0.height) } ?? drawn.width / drawn.height
-        let isKnown = !isSibling && abs(aspect * drawn.height / drawn.width - 1) < 0.02
+        isKnown = !isSibling && abs(aspect * drawn.height / drawn.width - 1) < 0.02
         guard isKnown, !isWhole || crop == .full else {
             whole = Self.fit(aspect, in: isWhole ? CGRect(origin: .zero, size: page) : box, around: box)
             window = whole

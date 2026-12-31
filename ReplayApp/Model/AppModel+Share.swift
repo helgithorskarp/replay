@@ -64,7 +64,7 @@ extension AppModel {
         guard pages.indices.contains(index) else { return [] }
         let phone = PageSize(pageSize)
         func shared(_ page: PlannedPage) -> SharedPage {
-            SharedPage(pictures: page.pictures(on: phone), mount: page.mount)
+            SharedPage(pictures: page.pictures(on: phone).map(asItStands), mount: page.mount)
         }
         guard scope == .post else {
             return sharePageKind(of: pages[index]) == .page

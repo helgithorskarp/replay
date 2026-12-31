@@ -32,6 +32,8 @@ final class StillMomentTests: XCTestCase {
         var kind = MediaType.photo
         var pixels = CGSize(width: 4_032, height: 3_024)
         var framing: PhotoFraming?
+        /// Of what the photo library hands over, where that is no longer what was read.
+        var delivered: CGSize?
     }
 
     /// One post for each of them, green on the left and blue on the right.
@@ -84,11 +86,10 @@ final class StillMomentTests: XCTestCase {
             for picture in model.plannedPages(for: post).flatMap({
                 $0.pictures(on: PageSize(window.bounds.size))
             }) {
+                let pixels = photograph.delivered ?? photograph.pixels
                 PageSnapshot.store(
                     .green, as: picture.assetID, page: window.bounds.size,
-                    pixels: CGSize(
-                        width: 900, height: 900 * photograph.pixels.height / photograph.pixels.width
-                    ),
+                    pixels: CGSize(width: 900, height: 900 * pixels.height / pixels.width),
                     at: picture, rightHalf: .blue
                 )
             }
@@ -562,10 +563,170 @@ final class StillMomentTests: XCTestCase {
         XCTAssertTrue(isBare(at: 0.3 * window.bounds.height))
     }
 
-    /// Neither the green half of a photograph nor the blue one.
+    /// Loved lies over the feed and may open on the page that was in front a moment ago.
+    func testAPanoramaStandsAsHighInLoved() async throws {
+        try await open([Self.coast, Photograph(id: "last")])
+        let begins = try await until { self.isMoving(self.still("coast")) }
+        XCTAssertTrue(begins)
+        let below = try XCTUnwrap(still("coast"))
+        model.lovedShelf = Array(model.posts.prefix(1))
+        let isThere = try await until(4) {
+            self.stills.contains { $0 !== below && $0.assetID == "coast" && $0.picture.image != nil }
+        }
+        XCTAssertTrue(isThere, "it stands high there too")
+        let above = try XCTUnwrap(stills.last { $0 !== below && $0.assetID == "coast" })
+        XCTAssertEqual(above.bounds.size, below.bounds.size)
+        let isInFront = try await until(3) { self.stage.front === above }
+        XCTAssertTrue(isInFront)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertFalse(isBare(at: 0.3 * window.bounds.height))
+        XCTAssertFalse(isMoving(above), "it has been seen")
+
+        model.lovedShelf = nil
+        let isBack = try await until(3) { self.stage.front === below }
+        XCTAssertTrue(isBack)
+        XCTAssertFalse(isBare(at: 0.3 * window.bounds.height))
+    }
+
+    /// Loved is opened before anything has moved: it glides there.
+    func testAPanoramaNobodyHasSeenGlidesInLoved() async throws {
+        try await open([Self.coast, Photograph(id: "last")])
+        let isInFront = try await until { self.stage.front?.assetID == "coast" }
+        XCTAssertTrue(isInFront)
+        let below = try XCTUnwrap(still("coast"))
+        XCTAssertFalse(isMoving(below))
+        model.lovedShelf = Array(model.posts.prefix(1))
+        let glides = try await until(4) {
+            self.stills.contains { $0 !== below && self.isMoving($0) }
+        }
+        XCTAssertTrue(glides)
+        XCTAssertFalse(isMoving(below), "and only there")
+    }
+
+    /// Somebody cut it to another shape in Photos after it was read.
+    func testAPanoramaOfAnotherShapeLiesStill() async throws {
+        var cut = Self.coast
+        cut.delivered = CGSize(width: 3_000, height: 2_000)
+        try await open([cut, Photograph(id: "last")])
+        let y = window.bounds.midY, right = window.bounds.width - 4
+        let isThere = try await until(4) { !self.isBare(at: y) }
+        XCTAssertTrue(isThere)
+        let end = ContinuousClock.now + .seconds(4)
+        while .now < end {
+            let edges = (colour(at: CGPoint(x: 4, y: y)), colour(at: CGPoint(x: right, y: y)))
+            XCTAssertGreaterThan(edges.0[1], 90, "all of it from the left edge")
+            XCTAssertGreaterThan(edges.1[2], 90, "to the right one")
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertFalse(stills.contains(where: isMoving))
+        try hold(true)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertGreaterThan(colour(at: CGPoint(x: 4, y: y))[1], 90)
+        try hold(false)
+    }
+
+    /// What is sent of a page is the page at rest: high where it stands high, and the strip
+    /// where that is what the reader sees.
+    func testAPanoramaIsSentAsItStands() async throws {
+        for moves in [true, false] {
+            try await open([Self.somebody, Photograph(id: "last")], startsByItself: moves)
+            try await Task.sleep(for: .milliseconds(300))
+            let post = try XCTUnwrap(model.posts.first), page = PageSize(window.bounds.size)
+            let onThePage = try XCTUnwrap(model.plannedPages(for: post).first?.pictures(on: page).first)
+            let stands = moves ? onThePage.standingTall : onThePage
+            let items = model.shareItems(for: post, page: 0, scope: .post, pageSize: window.bounds.size)
+            guard case let .post(sent)? = items.first, let picture = sent.page.pictures.first
+            else { return XCTFail("a post is sent as its pages") }
+            XCTAssertEqual(picture.crop.x, stands.crop.x, accuracy: 0.001)
+            XCTAssertEqual(picture.crop.width, stands.crop.width, accuracy: 0.001)
+            XCTAssertEqual(picture.width, SharedPost.glass.width, accuracy: 0.01)
+            XCTAssertEqual(
+                picture.height / picture.width, stands.height / stands.width, accuracy: 0.001
+            )
+            XCTAssertLessThanOrEqual(picture.y + picture.height, SharedPost.glass.captionTop)
+            XCTAssertGreaterThanOrEqual(picture.y, 0)
+            let face = Self.face
+            XCTAssertLessThan(picture.crop.x, face.x)
+            XCTAssertGreaterThan(picture.crop.x + picture.crop.width, face.x + face.width)
+        }
+    }
+
+    private static let face = NormalizedRect(x: 0.585, y: 0.62, width: 0.03, height: 0.16)
+    private static let somebody: Photograph = {
+        var somebody = coast
+        somebody.framing?.faces = [face]
+        return somebody
+    }()
+
+    /// The circle that closes into the earth stays on the face where that is drawn: at the
+    /// end the page opens on, half way of the glide, and at rest. It lies still for the circle.
+    func testTheCircleClosesOnTheFaceOfAPanorama() async throws {
+        try await open([Self.somebody, Photograph(id: "last")])
+        let glass = PageSize(window.bounds.size), post = try XCTUnwrap(model.posts.first)
+        let page = try XCTUnwrap(model.plannedPages(for: post).first)
+        func aimed() throws -> CloseUp { try XCTUnwrap(model.closeUp(of: page, on: glass)) }
+        /// The middle of the face on the glass, wherever the picture is just now.
+        func drawn() throws -> CGPoint {
+            let view = try XCTUnwrap(still("coast")), face = Self.face
+            let layer = view.picture.layer.presentation() ?? view.picture.layer
+            let frame = view.convert(layer.frame, to: nil)
+            return CGPoint(
+                x: frame.minX + (face.x + face.width / 2) * frame.width,
+                y: frame.minY + (face.y + face.height / 2) * frame.height
+            )
+        }
+        func assertAimed(_ words: String, line: UInt = #line) throws {
+            let aimed = try aimed(), drawn = try drawn()
+            XCTAssertEqual(aimed.picture.height, 0.55 * window.bounds.height, accuracy: 1, words, line: line)
+            XCTAssertEqual(aimed.head.x, drawn.x, accuracy: 3, words, line: line)
+            XCTAssertEqual(aimed.head.y, drawn.y, accuracy: 3, words, line: line)
+        }
+        let isThere = try await until { self.still("coast")?.picture.image != nil }
+        XCTAssertTrue(isThere)
+        // It begins at one end, and the face is not on the glass there.
+        XCTAssertFalse(window.bounds.contains(try drawn()))
+        XCTAssertTrue(window.bounds.contains(try aimed().head), "where people look on what is seen")
+
+        let isHalfWay = try await until(8) {
+            let x = (try? drawn().x) ?? 0
+            return self.isMoving(self.still("coast")) && x > 80 && x < self.window.bounds.width - 40
+        }
+        XCTAssertTrue(isHalfWay)
+        let view = try XCTUnwrap(still("coast"))
+        view.earth = .closing
+        XCTAssertFalse(isMoving(view), "it lies still for the circle")
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertTrue(window.bounds.contains(try drawn()))
+        try assertAimed("half way")
+        // Turned round before it had closed.
+        view.earth = nil
+        let rests = try await until(2) { view.picture.transform.isIdentity && !self.isMoving(view) }
+        XCTAssertTrue(rests)
+        try assertAimed("at rest")
+    }
+
+    /// The photographs of the wait stand as strips, and the first page of the feed does not.
+    func testTheCircleOfTheWaitClosesOnTheStrip() async throws {
+        try await open([Self.somebody, Photograph(id: "last")])
+        let glass = PageSize(window.bounds.size), post = try XCTUnwrap(model.posts.first)
+        let page = try XCTUnwrap(model.plannedPages(for: post).first)
+        let strip = CGFloat(try XCTUnwrap(page.pictures(on: glass).first).height)
+        XCTAssertLessThan(strip, 0.4 * window.bounds.height)
+        (model.phase, model.isArriving) = (.indexing, true)
+        // Nil where the middle of the circle lies outside of the strip.
+        XCTAssertEqual(model.closeUp(of: page, on: glass)?.picture.height ?? strip, strip, accuracy: 1)
+        model.phase = .ready
+        XCTAssertEqual(
+            try XCTUnwrap(model.closeUp(of: page, on: glass)).picture.height,
+            0.55 * window.bounds.height, accuracy: 1, "it lands on the page of the feed"
+        )
+        model.isArriving = false
+    }
+
+    /// Neither half of a photograph, nor the one with more pixels.
     private func isBare(at y: CGFloat) -> Bool {
         let colour = colour(at: CGPoint(x: window.bounds.midX - 30, y: y))
-        return max(colour[1], colour[2]) < 90
+        return colour.allSatisfy { $0 < 90 }
     }
 }
 #endif

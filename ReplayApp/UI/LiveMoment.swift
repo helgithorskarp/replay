@@ -47,6 +47,8 @@ final class LiveStage {
     private(set) weak var front: LiveMomentView?
     /// The photographs that have come to rest once and stay there.
     var settled: Set<String> = []
+    /// Whether a panorama stands high on its page in the feed, or as the strip.
+    var standsTall: [String: Bool] = [:]
     var fetch: Fetch = { _, _ in nil }
     /// More of a photograph's own pixels, if the file is on this phone.
     var closer: @MainActor (AppModel, String, CGSize) async -> UIImage? = {
@@ -76,6 +78,11 @@ final class LiveStage {
         front = nil
         view.leave()
         lookSoon()
+    }
+
+    /// What draws this photograph. Of two the last one, which lies over the other.
+    func view(of assetID: String) -> LiveMomentView? {
+        pages.last { $0.view?.assetID == assetID }?.view
     }
 
     /// Outside the update that asks for it.

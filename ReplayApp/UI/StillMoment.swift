@@ -41,6 +41,35 @@ extension LiveStage {
     }
 }
 
+extension AppModel {
+    /// A picture as its page in the feed draws it at rest: a panorama may stand high there.
+    func asItStands(_ picture: PagePicture) -> PagePicture {
+        guard picture.tall != nil else { return picture }
+        let stage = photoLibrary.liveStage
+        // Before there is a page the same is asked that the page will ask.
+        let isTall = stage.standsTall[picture.assetID] ?? (
+            stage.stillsMove && assetRecord(for: picture.assetID)?.mediaType != .livePhoto
+                && !UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory
+        )
+        return isTall ? picture.standingTall : picture
+    }
+
+    /// The same as it is drawn just now, wherever its glide has come to.
+    func asItIsDrawn(_ picture: PagePicture) -> PagePicture {
+        let rest = asItStands(picture)
+        guard rest != picture,
+              let view = photoLibrary.liveStage.view(of: picture.assetID) as? StillMomentView
+        else { return rest }
+        let crop = rest.crop
+        return PagePicture(
+            assetID: rest.assetID, x: rest.x, y: rest.y, width: rest.width, height: rest.height,
+            crop: NormalizedRect(
+                x: crop.x - view.away, y: crop.y, width: crop.width, height: crop.height
+            )
+        )
+    }
+}
+
 /// Its moment is the way to rest. The system draws that, and nothing is left of it afterwards.
 final class StillMomentView: LiveMomentView {
     enum Touch { case none, held, pinched }
@@ -56,6 +85,21 @@ final class StillMomentView: LiveMomentView {
             guard stage.front === self else { return setNeedsLayout() }
             touch == .pinched ? stop() : settle()
         }
+    }
+
+    /// The circle that closes is aimed at what is seen, so a panorama lies still for it. When
+    /// the circle turns round, the rest of the way follows.
+    override var earth: PlaceVisit.Stage? {
+        didSet {
+            guard earth != oldValue, motion == nil, away != 0 else { return }
+            if earth == .closing { stop() } else if earth == nil { settle() }
+        }
+    }
+
+    /// How far a panorama is from rest just now, as a share of its width.
+    var away: Double {
+        let now = (picture.layer.presentation() ?? picture.layer).affineTransform()
+        return now.a == 1 && bounds.width > 0 ? now.tx / bounds.width : 0
     }
 
     var tell: (Bool) -> Void = { _ in }
