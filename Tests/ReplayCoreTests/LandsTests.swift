@@ -69,6 +69,7 @@ struct LandsTests {
     private func post(
         _ shots: [Shot], elsewhere: [Shot] = living(at: home), list: String = Self.list,
         towns: [Fixture.Row] = Self.towns, gatheredOf parts: [Int]? = nil,
+        cluster: String = "c", archetype: PostArchetype = .photoDump,
         change: (inout CaptionInputs) -> Void = { _ in }
     ) throws -> PostSpec {
         let members = shots.enumerated().map { asset("m\($0)", $1) }
@@ -87,9 +88,9 @@ struct LandsTests {
         (inputs.placeName, inputs.venueName) = (named.town, named.venue)
         change(&inputs)
         var spec = PostSpec(
-            id: "p", archetype: .photoDump, orderedAssetIDs: members.map(\.stableID),
+            id: "p", archetype: archetype, orderedAssetIDs: members.map(\.stableID),
             cropRects: [:], headline: "", subhead: "", trackID: "t", seed: 1,
-            provenance: PostProvenance(lens: .trip, clusterID: "c", candidateID: "c"),
+            provenance: PostProvenance(lens: .trip, clusterID: cluster, candidateID: "c"),
             cohesionScore: 1
         ).saying(inputs)
         if let parts {
@@ -201,6 +202,38 @@ struct LandsTests {
         #expect(try said([island, island, island, nil], of: lone, apart: 2) == nil)
         let atHome = [Shot(at: Self.home, day: 4)]
         #expect(try said([island, nil, island, island], of: lone, apart: 2, beside: atHome) == nil)
+        // On the day they came they were still at home before it, and on the day they left
+        // they were at home after it.
+        let evening = Shot(at: island, day: 3.3), morning = Shot(at: island, day: 2.7)
+        for (beside, name) in [
+            ([evening], "Small Island"), ([Shot(at: Self.home, day: 2.2), evening], nil),
+            ([morning], "Small Island"), ([morning, Shot(at: Self.home, day: 3.9)], nil),
+            ([Shot(at: Self.home, day: 2.7), evening], nil),
+        ] {
+            #expect(try said([island, nil, island, island], of: lone, apart: 2, beside: beside) == name)
+        }
+        #expect(try said([island, island, island, nil], of: lone, apart: 2, beside: [Shot(at: island, day: 6.8)]) == nil)
+    }
+
+    /// Nor does a series of one thing, a page of what a season left over, or a then and now
+    /// say where the others were taken. A journey does.
+    @Test func ofASeriesEveryPictureHasToKnow() throws {
+        let island = Self.spot(-44, -11.95), (middle, old) = (Self.spot(-34, -16), Self.spot(-34.11, -16))
+        func said(
+            _ spots: [Coordinate?], on days: [Double], _ cluster: String, _ archetype: PostArchetype = .photoDump
+        ) throws -> String? {
+            try post(zip(spots, days).map { Shot(at: $0, day: $1) }, cluster: cluster, archetype: archetype)
+                .caption(for: Locale(identifier: "en_US")).place
+        }
+        let days = [1.0, 3, 40, 70]
+        for cluster in ["subject:pet:2024-Q2", "month:2024-06:footnotes", "quarter:2024-Q2:residue", "season:2024-summer"] {
+            #expect(try said([island, island, nil, nil], on: days, cluster) == nil, "\(cluster)")
+            #expect(try said([middle, old, nil, nil], on: days, cluster) == nil, "\(cluster)")
+            #expect(try said([island, island, island, island], on: days, cluster) == "Small Island", "\(cluster)")
+        }
+        #expect(try said([island, nil], on: [1, 800], "c", .thenAndNow) == nil)
+        #expect(try said([island, island], on: [1, 800], "c", .thenAndNow) == "Small Island")
+        #expect(try said([island, island, nil, nil], on: [1, 3, 4, 6], "trip:2024-06") == "Small Island")
     }
 
     /// The land was said of all of them together, so it is true of those that are left. What

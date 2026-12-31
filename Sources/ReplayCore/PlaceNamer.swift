@@ -241,13 +241,15 @@ public final class PlaceNamer: @unchecked Sendable {
         }
     }
 
-    /// Whether they were there on the nearest day before this frame and on the nearest one
-    /// after it, at most two days away, and nowhere else on either. If only one of the two is
-    /// known they may have come later, or gone home.
+    /// Whether they were there on the day of the last fix before this frame and on that of the
+    /// first one after it, at most two days away, and nowhere else on either. If only one of
+    /// the two is known they may have come later, or gone home, also on the frame's own day.
     private func wasThere(_ frame: AssetRecord, _ holds: (Coordinate) -> Bool) -> Bool {
         guard let day = day(of: frame) else { return false }
         return [-1, 1].allSatisfy { side in
-            let nearest = (0...2).lazy.compactMap { self.fixesOfDay[day + side * $0] }.first
+            let nearest = (0...2).lazy.compactMap { self.fixesOfDay[day + side * $0] }.first {
+                $0.contains { side < 0 ? $0.date <= frame.creationDate : $0.date >= frame.creationDate }
+            }
             return nearest?.allSatisfy { holds($0.coordinate) } ?? false
         }
     }
@@ -725,10 +727,14 @@ public final class PlaceNamer: @unchecked Sendable {
         let post = onItsWay(withoutItsLand(post, of: members), of: members)
         guard var inputs = post.captionInputs, inputs.savedIn == nil,
               TimePlaceCaption.heading(inputs: inputs) == nil else { return post }
-        // Lone pictures that make a month, or a series of one thing, can each be from anywhere.
-        // With a post of two or three among them it is what a journey or one place left over.
-        let areLone = post.provenance.clusterID.hasPrefix(FeedRanker.gathered)
-            && (post.madeOf ?? []).allSatisfy { $0.orderedAssetIDs.count == 1 }
+        // Lone pictures that make a month, a series of one thing, what a season left over, or
+        // a then and now can each be from anywhere. With a post of two or three among them it
+        // is what a journey or one place left over.
+        let cluster = post.provenance.clusterID
+        let areLone = cluster.hasPrefix(FeedRanker.gathered)
+            ? (post.madeOf ?? []).allSatisfy { $0.orderedAssetIDs.count == 1 }
+            : post.archetype == .thenAndNow
+                || ["subject:", "month:", "quarter:", "season:"].contains(where: cluster.contains)
         if let city = cityOfTheQuarters(of: members, everyOne: areLone) {
             inputs.placeName = city
         } else if let land = land(of: members, everyOne: areLone) {

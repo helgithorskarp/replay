@@ -468,6 +468,37 @@ struct GatheredTests {
         #expect(first.headline == heading)
     }
 
+    /// Nobody knows where the first of the month was taken. They were at home the day before it,
+    /// and on the island that evening.
+    @Test(arguments: [false, true])
+    func theDayTheyCameIsNoDayOnTheIsland(_ cameThatEvening: Bool) throws {
+        var input = life(babyDays: 0..<14)
+        let island = Coordinate(latitude: -44, longitude: -12)
+        for at in input.assets.indices where ["baby-1", "baby-2", "baby-3"].contains(input.assets[at].stableID) {
+            input.assets[at].coordinate = island
+        }
+        let first = try #require(input.assets.first { $0.stableID == "baby-0" }).creationDate
+        func more(_ hours: Double, _ spot: Coordinate) {
+            input.assets.append(AssetRecord(
+                stableID: "more\(hours)", creationDate: first.addingTimeInterval(hours * 3_600),
+                coordinate: spot, timeZoneIdentifier: "UTC"
+            ))
+        }
+        more(-20, Coordinate(latitude: -30, longitude: -20))
+        more(8 * 24, island)
+        if cameThatEvening { more(11, island) }
+        input.placeNames = try GazetteerFixture.resolver(
+            [GazetteerFixture.town("Far Town", -30, -20, population: 60_000)],
+            lands: Lands("Small Island|island|XX|-44 -12 10||")
+        )
+        let post = try #require(ofTheBaby(ReplayPipeline.run(input).state.queue).first {
+            $0.orderedAssetIDs.contains("baby-0")
+        })
+        #expect(post.orderedAssetIDs.count == 4)
+        #expect(Set((0...4).map { "baby-\($0)" }).isSuperset(of: post.orderedAssetIDs))
+        #expect(post.headline == "May 2024")
+    }
+
     /// What was gathered stays gathered when photographs come in, keeps its place and its
     /// heart, and no picture is shown twice or lost.
     @Test func whatWasGatheredOutlivesTheNextArrangement() throws {
