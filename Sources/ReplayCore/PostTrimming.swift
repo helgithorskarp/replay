@@ -239,7 +239,7 @@ extension PostSpec {
             var whole = self
             whole.madeOf = nil
             whole.archetype = .heroShot
-            whole.captionInputs = facts(for: left)
+            whole.captionInputs = facts(for: left, of: parts)
             guard let restated = whole.removing(
                 gone, assets: assets, deviceTimeZone: deviceTimeZone,
                 configuration: configuration
@@ -255,12 +255,15 @@ extension PostSpec {
 
     /// What the words are written from when only these are left of the posts it was made of.
     /// A place stays while one of them named it. When that one is gone, it is the place they
-    /// all name, or none: what one of them knows is not true of the others.
-    private func facts(for left: [PostSpec]) -> CaptionInputs? {
+    /// all name, or none: what one of them knows is not true of the others. One that none of
+    /// them ever named was given to all of them together, and is true of every picture.
+    private func facts(for left: [PostSpec], of parts: [PostSpec]) -> CaptionInputs? {
         guard var facts = captionInputs else { return nil }
         for name in [\CaptionInputs.venueName, \CaptionInputs.placeName] {
-            let names = left.map { $0.captionInputs?[keyPath: name] }
-            guard !names.contains(facts[keyPath: name]) else { continue }
+            let said = facts[keyPath: name], names = left.map { $0.captionInputs?[keyPath: name] }
+            guard !names.contains(said),
+                  said == nil || parts.contains(where: { $0.captionInputs?[keyPath: name] == said })
+            else { continue }
             facts[keyPath: name] = Set(names).count == 1 ? names[0] : nil
         }
         return facts

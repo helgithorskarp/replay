@@ -194,6 +194,31 @@ struct LandsTests {
         #expect(try said([middle, old, nil, nil], of: lone) == nil)
     }
 
+    /// The land was said of all of them together, so it is true of those that are left. What
+    /// only one of them knew leaves with that one.
+    @Test(arguments: [["", "", ""], ["", "South Landing", "West Landing"]])
+    func aLandStaysWhenAPictureIsDeleted(_ towns: [String]) throws {
+        let spots = [(-36, -12.2), (-36, -11.8), (-36.2, -12), (-36, -12.2)].map(Self.spot)
+        let days = Self.shots(spots)
+        var whole = try post(days, gatheredOf: [2, 1, 1])
+        for at in towns.indices {
+            whole.madeOf?[at].captionInputs?.placeName = towns[at].isEmpty ? nil : towns[at]
+            whole.madeOf?[at].captionInputs?.venueName = nil
+        }
+        let assets = Dictionary(uniqueKeysWithValues: days.enumerated().map {
+            ("m\($0)", asset("m\($0)", $1))
+        })
+        func left(_ post: PostSpec, without gone: String) -> String? {
+            post.removing(
+                [gone], assets: assets, deviceTimeZone: .gmt, configuration: .default, wereDeleted: true
+            )?.caption(for: Locale(identifier: "en_US")).place
+        }
+        #expect(whole.caption(for: Locale(identifier: "en_US")).place == "Three Landings")
+        for gone in assets.keys { #expect(left(whole, without: gone) == "Three Landings") }
+        whole.madeOf?[1].captionInputs?.venueName = "Three Landings"
+        #expect(left(whole, without: "m2") == nil)
+    }
+
     // MARK: - Where somebody lives
 
     @Test func whereSomebodyLivesNoLandIsSaid() throws {
