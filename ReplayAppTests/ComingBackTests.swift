@@ -54,7 +54,7 @@ final class ComingBackTests: XCTestCase {
         addTeardownBlock { @MainActor in
             // These models are not the app's, and must not write its index.
             model.pendingSaveTask?.cancel()
-            UserDefaults.standard.removeObject(forKey: AppModel.lastPostAboveDefaultsKey)
+            UserDefaults.standard.removeObject(forKey: AppModel.openingDefaultsKey)
         }
         return model
     }
@@ -182,6 +182,64 @@ final class ComingBackTests: XCTestCase {
         // Nobody has read anything since. The day after there is nothing new to put above.
         model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-24 * hour))
         XCTAssertEqual(model.openingPostID, "post-4")
+    }
+
+    /// What was right above the opening leaves, hidden or with its photographs.
+    @MainActor
+    func testTheTopStaysWhereTheVisitOpenedWhenAPostAboveItLeaves() {
+        for isHidden in [true, false] {
+            let model = finishedModel(posts: 8)
+            for index in 0..<3 { model.didShowPost(id: "post-\(index)") }
+            model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-24 * hour))
+            XCTAssertEqual(model.openingPostID, "post-3")
+            if isHidden { model.hide(post: model.posts[2]) } else {
+                model.persisted.assets.removeAll { $0.stableID.hasPrefix("asset-2-") }
+                model.rebuildAssetIndex()
+                model.trimDeletedPhotographs()
+            }
+            model.refillTask?.cancel()
+            XCTAssertEqual(ids(model), [0, 1, 3, 4, 5, 6, 7].map { "post-\($0)" })
+            XCTAssertEqual(model.openingPostID, "post-3", isHidden ? "hidden" : "deleted")
+            XCTAssertEqual(model.postsAboveTheOpening, 2)
+        }
+    }
+
+    /// iOS has ended the app over night, and the library is not looked through yet. The start
+    /// is a visit like any other: its top is where it opens, and every post is on its first page.
+    @MainActor
+    func testAColdStartIntoAGrowingFeedIsAVisitToo() async {
+        let store = UserDefaults.standard
+        let keys = [
+            AppModel.resumePostIDDefaultsKey, AppModel.lastActiveAtDefaultsKey,
+            AppModel.resumePageDefaultsKey,
+        ]
+        let before = keys.map(store.object)
+        defer { for (key, value) in zip(keys, before) { store.set(value, forKey: key) } }
+        // They have read half of it, or all there is so far.
+        for (last, opening) in [(5, "post-6"), (11, "post-11")] {
+            let model = finishedModel(posts: 12)
+            var reveal = StreamingRevealState()
+            reveal.isOpen = true
+            model.persisted.feedState.streamingReveal = reveal
+            model.persisted.checkpoint.lastCompletedAt = nil
+            for index in 0..<2 { model.didShowPost(id: "post-\(index)") }
+            model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-24 * hour))
+            XCTAssertEqual(model.openingPostID, "post-2")
+            for index in 2...last { model.didShowPost(id: "post-\(index)") }
+            model.recordCarouselPage(2, for: "post-\(last)")
+            store.set("post-\(last)", forKey: AppModel.resumePostIDDefaultsKey)
+            model.lastActiveAt = .now.addingTimeInterval(-24 * hour)
+
+            let next = finishedModel(posts: 12)
+            XCTAssertEqual(next.carouselPage(for: "post-\(last)"), 2)
+            next.replacePersistedStateForTesting(model.persisted)
+            await next.openLibrary()
+            next.passGeneration &+= 1
+            next.indexTask?.cancel()
+            XCTAssertEqual(next.launchResumePostID, opening)
+            XCTAssertEqual(next.openingPostID, opening)
+            XCTAssertEqual(next.carouselPage(for: "post-\(last)"), 0)
+        }
     }
 
     /// Nobody gives a feed that is still being made another order, and the first post they have

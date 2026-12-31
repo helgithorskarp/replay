@@ -16,6 +16,7 @@ final class NextVisitTests: XCTestCase {
     override func tearDown() async throws {
         DeferredFetchGate.shared.pretended = nil
         UserDefaults.standard.removeObject(forKey: AppModel.resumePostIDDefaultsKey)
+        UserDefaults.standard.removeObject(forKey: AppModel.openingDefaultsKey)
     }
 
     private static let home = DeferredFetchGate.Reading(
@@ -217,6 +218,27 @@ final class NextVisitTests: XCTestCase {
             XCTAssertGreaterThan(try XCTUnwrap(now.firstIndex { $0.orderedAssetIDs.contains("\(day)-0") }), place)
         }
         XCTAssertLessThanOrEqual(place, at)
+    }
+
+    /// Yesterday stood above the opening, and told whole it stands below. The top is still the
+    /// post the visit opened on, and the one after that when they hide it.
+    func testTheTopIsWhereTheVisitOpenedWhenYesterdayIsToldWhole() async throws {
+        for isLoved in [false, true] {
+            let model = try await makeModel(met: 4)
+            if isLoved { model.toggleLike(model.persisted.feedState.queue[0]) }
+            comeBack(to: model)
+            XCTAssertEqual(model.openingPostID, "early-4")
+            model.didShowPost(id: "early-4")
+            await catchUp(model)
+            XCTAssertEqual(told(model, 1), [all(of: 1)])
+            model.requestBackToTop()
+            XCTAssertEqual(model.requestedVisiblePostID, "early-4")
+            XCTAssertEqual(model.postsAboveTheOpening, isLoved ? 1 : 0)
+            let opening = try XCTUnwrap(model.posts.first { $0.id == "early-4" })
+            model.hide(post: opening, undoLifetime: .zero)
+            model.refillTask?.cancel()
+            XCTAssertEqual(model.openingPostID, "early-5")
+        }
     }
 
     /// A heart is on what they saw, and that stays as they saw it.

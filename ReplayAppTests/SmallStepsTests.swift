@@ -18,14 +18,14 @@ final class SmallStepsTests: XCTestCase {
     private static let keys = lessons
         + [
             AppModel.resumePostIDDefaultsKey, AppModel.lastActiveAtDefaultsKey,
-            AppModel.resumePageDefaultsKey, AppModel.lastPostAboveDefaultsKey,
+            AppModel.resumePageDefaultsKey, AppModel.openingDefaultsKey,
         ]
 
     override func setUp() async throws {
         for key in Self.keys { before[key] = UserDefaults.standard.object(forKey: key) }
         for key in Self.lessons { FeedLesson.learnt(key) }
         UserDefaults.standard.set("", forKey: AppModel.resumePostIDDefaultsKey)
-        for key in [AppModel.resumePageDefaultsKey, AppModel.lastPostAboveDefaultsKey] {
+        for key in [AppModel.resumePageDefaultsKey, AppModel.openingDefaultsKey] {
             UserDefaults.standard.removeObject(forKey: key)
         }
         Drag.isOn = false

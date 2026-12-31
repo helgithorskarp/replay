@@ -363,7 +363,7 @@ final class ListenerTests: XCTestCase {
         let store = UserDefaults.standard
         let keys = [
             FeedMessages.hasReadKeptKey, FeedMessages.timesKeptKey, "replay.resumePostID",
-            AppModel.lastPostAboveDefaultsKey,
+            AppModel.openingDefaultsKey,
         ]
         let before = keys.map(store.object)
         defer { for (key, value) in zip(keys, before) { store.set(value, forKey: key) } }

@@ -77,9 +77,10 @@ extension AppModel {
            persisted.feedState.streamingReveal?.isOpen == true {
             hasStableFirstFeed = true
             if isNewVisit(since: launchLastActiveAt) {
+                forgetCarouselPages()
                 launchResumePostID = firstUnreadPostID ?? readablePosts.last?.id
                 launchLastActiveAt = .now
-                UserDefaults.standard.set(launchResumePostID, forKey: Self.resumePostIDDefaultsKey)
+                keepTheOpening(launchResumePostID)
             }
             fetchOpeningPage()
             phase = .ready
@@ -228,29 +229,36 @@ extension AppModel {
         readerIsAtTheEnd = false
         forgetCarouselPages()
         publishPersistedState()
+        keepTheOpening(feedIsProvisional ? firstUnreadPostID : id)
+        saveSoon()
+    }
+
+    /// The post this visit opened on, and after it those that stood above it then.
+    static let openingDefaultsKey = "replay.opening"
+
+    /// Writes down where this visit opens: at this post, or at the beginning.
+    private func keepTheOpening(_ id: String?) {
         let ids = readablePosts.map(\.id)
-        let place = (feedIsProvisional ? firstUnreadPostID : id).flatMap(ids.firstIndex) ?? 0
+        let place = id.flatMap(ids.firstIndex) ?? 0
         // The place kept from last time belongs to the order it was kept in.
         UserDefaults.standard.set(
             ids.dropFirst(place).first, forKey: Self.resumePostIDDefaultsKey
         )
         UserDefaults.standard.set(
-            ids.prefix(place).last, forKey: Self.lastPostAboveDefaultsKey
+            place > 0 ? [ids[place]] + ids.prefix(place) : nil, forKey: Self.openingDefaultsKey
         )
-        saveSoon()
     }
 
-    /// The last of the posts that stand above the one this visit opened on. That one may be
-    /// hidden, or told anew under another name, and whatever stands below this is the top then.
-    static let lastPostAboveDefaultsKey = "replay.lastPostAbove"
-
-    /// How many posts stand above the one this visit opened on.
+    /// How many posts stand above the one this visit opened on. Those of yesterday can leave, or
+    /// be told whole further down. When the opening itself is hidden, or told anew under
+    /// another name, the top is the first post that did not stand above it.
     var postsAboveTheOpening: Int {
         let posts = readablePosts
-        guard let id = UserDefaults.standard.string(forKey: Self.lastPostAboveDefaultsKey),
-              let index = posts.firstIndex(where: { $0.id == id }), index + 1 < posts.count
-        else { return 0 }
-        return index + 1
+        guard let kept = UserDefaults.standard.stringArray(forKey: Self.openingDefaultsKey),
+              let opening = kept.first else { return 0 }
+        let above = Set(kept.dropFirst())
+        return posts.firstIndex { $0.id == opening }
+            ?? posts.firstIndex { !above.contains($0.id) } ?? 0
     }
 
     /// The post this visit opened on, or the one that stands there now.
