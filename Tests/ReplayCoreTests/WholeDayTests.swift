@@ -860,12 +860,25 @@ struct WholeDayTests {
     }
 
     /// Where a day that never turned rested most is not known before it is over. A turn is one
-    /// whatever comes after it.
+    /// whatever comes after it. A feed is made for the last midnight, so the next morning has to
+    /// do, also after a party that went on until then: a finished feed keeps what it was given.
     @Test func aDayThatGoesOnIsOnlyCutWhereItTurned() {
-        let long = Self.shots(20, "a", from: 0, axis: 0), day = Self.wedding
-        #expect(feed([long], now: 5 * 60).after.count == 1)
-        #expect(feed([long], now: 28 * 60).after.count == 2)
-        #expect(feed([day.dressing + day.church], now: 6 * 60).after.count == 2)
+        let day = Self.wedding, itsMidnight = -10 * 60.0, theNextOne = 14 * 60.0
+        let long = Self.shots(20, "a", from: 0, axis: 0), late = Self.shots(20, "a", from: 11.5 * 60, axis: 0)
+        #expect(feed([long], now: itsMidnight).after.count == 1)
+        #expect(feed([long], now: theNextOne).after.count == 2)
+        #expect(feed([late], now: itsMidnight).after.count == 1)
+        #expect(feed([late], now: theNextOne).after.count == 2)
+        #expect(feed([day.dressing + day.church], now: itsMidnight).after.count == 2)
+    }
+
+    /// One heart on the last of the dressing and the first of the church, and no post shows only
+    /// these two: both parts together would be a post of more than there ever was.
+    @Test func aHeartOnTwoPartsMakesNoLongerPost() {
+        let day = Self.wedding, pair = [day.dressing[6], day.church[0]]
+        let posts = [day.dressing + day.church.prefix(6), Array(day.church.suffix(2)) + day.dancing]
+        #expect(feed(posts).after.count == 3)
+        #expect(pictures(feed(posts, choices: Self.loving(pair, as: "old")).after) == pictures(feed(posts).before))
     }
 
     /// Some of what was hidden may stand among much else. By itself it would be back, so when

@@ -690,7 +690,12 @@ extension FeedRanker {
                   parts.count > 1, parts.count > its.count || parts.count == its.count
                       && (turned.isAll || told.contains { $0.count > muchTooFull }),
                   Set(parts.map { Set($0) }) != Set(told),
-                  Set(loved).isSubset(of: parts.map { Set($0) }) else { continue }
+                  Set(loved).isSubset(of: parts.map { Set($0) }),
+                  // One heart on two parts holds together what lies between them. Before that is
+                  // longer than any post was, the day stays as it is.
+                  parts.allSatisfy({ part in
+                      part.count <= max(muchTooFull, told.map(\.count).max() ?? 0) || loved.contains(Set(part))
+                  }) else { continue }
             // Each part goes on in the post that shows most of it, and the others are new. Only
             // what somebody loved goes on under the id that they loved it by.
             let shared = parts.indices.flatMap { part in
@@ -789,8 +794,10 @@ extension FeedRanker {
             if zip(trial, trial.dropFirst()).allSatisfy({ $1 - $0 >= leastOfAPart }) { cuts = trial }
         }
         // What never turned and is more than anybody swipes through parts where it rested most.
-        // Nobody knows where that is before the day is over.
-        let isOver = ids.allSatisfy { book.context.referenceDate.timeIntervalSince(book.date($0)) >= 24 * anHour }
+        // Nobody knows where that is before the day is over. The date that a feed is made for is
+        // the last midnight, and the hours after it belonged to the evening before.
+        let morning = book.context.referenceDate + Double(OneNight.morning) * anHour
+        let isOver = ids.allSatisfy { book.date($0) < morning }
         while isOver, cuts.count <= mostPartsOfADay,
               let long = zip(cuts, cuts.dropFirst()).first(where: { $1 - $0 > muchTooFull }) {
             let places = Array(long.0 + leastOfAPart...long.1 - leastOfAPart)
