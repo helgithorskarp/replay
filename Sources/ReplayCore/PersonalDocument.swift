@@ -60,11 +60,14 @@ public enum PersonalDocument {
         _ assets: [AssetRecord], signals: [String: VisionSignals]
     ) -> [AssetRecord] {
         guard !RuleSwitches.isDisabled("papers.titles") else { return assets }
-        return assets.map { asset in
-            guard asset.isFavorite, let signal = signals[asset.stableID],
-                  isPresent(in: signal) || mayBePresent(in: signal) else { return asset }
-            return asset.withoutItsHeart
+        // Most libraries have no such heart, and theirs is not held in memory twice.
+        var assets = assets
+        for at in assets.indices where assets[at].isFavorite {
+            guard let signal = signals[assets[at].stableID],
+                  isPresent(in: signal) || mayBePresent(in: signal) else { continue }
+            assets[at] = assets[at].withoutItsHeart
         }
+        return assets
     }
 
     /// Not a board that hangs there for everybody to read.

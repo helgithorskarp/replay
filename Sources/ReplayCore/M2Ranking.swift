@@ -396,7 +396,13 @@ public enum FeedRanker {
         context: RankingContext
     ) -> RankingResult {
         var prepared = prepared
-        let assetsByID = Dictionary(uniqueKeysWithValues: context.assets.map { ($0.stableID, $0) })
+        // Usually the very table that knows the same shots. A second one of a very large library
+        // is twenty megabytes, at the moment when the arranging holds the most.
+        let known = context.sameShot.assets
+        let isWhole = known.count == context.assets.count
+            && context.assets.allSatisfy { known[$0.stableID] == $0 }
+        let assetsByID = isWhole
+            ? known : Dictionary(uniqueKeysWithValues: context.assets.map { ($0.stableID, $0) })
         // The page law, built once for the pass. Every rule that asks how a post is
         // drawn asks this (see `PageLaw`).
         let pageLaw = RankingPolicy.pageLaw(

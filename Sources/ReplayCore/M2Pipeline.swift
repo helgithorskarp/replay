@@ -847,7 +847,8 @@ public enum ReplayPipeline {
         finishStage("eventSegmentation", since: eventStart)
 
         let lensStart = ProcessInfo.processInfo.systemUptime
-        let lensContext = LensContext(
+        // Its tables are gone before the posts are made.
+        let lensClusters = LensEngine(lenses: LensEngine.eventLenses).discover(in: LensContext(
             assets: eventAssets,
             sessions: sessions,
             events: events,
@@ -857,9 +858,7 @@ public enum ReplayPipeline {
             namedPlaces: input.namedPlaces,
             configuration: input.configuration,
             calibration: survivorCalibration
-        )
-        let engine = LensEngine(lenses: LensEngine.eventLenses)
-        let lensClusters = engine.discover(in: lensContext)
+        ))
         finishStage("lensDiscovery", since: lensStart)
 
         let promiseStart = ProcessInfo.processInfo.systemUptime

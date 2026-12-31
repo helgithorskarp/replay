@@ -41,6 +41,33 @@ struct PersonalDocumentTests {
         ))
     }
 
+    @Test("A library without such a heart is not held twice")
+    func heartsStayWhereTheyAre() {
+        let assets = (0..<2_000).map { number in
+            AssetRecord(
+                stableID: "\(number)", creationDate: Date(timeIntervalSince1970: Double(number)),
+                mediaType: .photo, pixelWidth: 4_032, pixelHeight: 3_024,
+                isFavorite: number.isMultiple(of: 9)
+            )
+        }
+        func asked(paper: Int?) -> [AssetRecord] {
+            PersonalDocument.withoutTheirHearts(
+                assets, signals: Dictionary(uniqueKeysWithValues: assets.enumerated().map {
+                    ($1.stableID, $0 == paper
+                        ? Self.signal(utility: true, faces: 2, labels: Self.dataPage)
+                        : Self.signal(faces: 1))
+                })
+            )
+        }
+        func home(_ list: [AssetRecord]) -> UnsafeRawPointer? {
+            list.withUnsafeBytes { $0.baseAddress }
+        }
+        #expect(home(asked(paper: nil)) == home(assets))
+        let marked = asked(paper: 18)
+        #expect(!marked[18].isFavorite && marked[27].isFavorite)
+        #expect(marked.count { $0.isFavorite } == assets.count { $0.isFavorite } - 1)
+    }
+
     @Test("The machine-readable strip convicts by itself", arguments: [
         "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
         "L898902C3<6UTO7408122F1204159<<<<<<<<06",
