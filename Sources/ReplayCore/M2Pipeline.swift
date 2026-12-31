@@ -719,9 +719,19 @@ public enum ReplayPipeline {
         let unavailableAssetIDs = input.unavailableAssetIDs
         let hiddenStories = RuleSwitches.isDisabled("rank.hiddenStoryBarsSiblings")
             ? ReaderChoices() : workingFeedState.readerChoices
-        workingFeedState.queue = workingFeedState.queue.filter { post in
-            guard !hiddenPostIDs.contains(post.id) else { return false }
-            return post.orderedAssetIDs.allSatisfy {
+        // Nobody had read the last posts a first feed opened with. A picture of these that
+        // turns out to be none for a feed goes, and the others stay together.
+        let comingPostIDs = Set(input.feedState.streamingReveal?.comingPostIDs ?? [])
+        func left(of post: PostSpec, _ mayStay: (String) -> Bool) -> PostSpec? {
+            guard !post.orderedAssetIDs.allSatisfy(mayStay) else { return post }
+            return comingPostIDs.contains(post.id) ? post.removing(
+                Set(post.orderedAssetIDs.filter { !mayStay($0) }), assets: includedAssetsByID,
+                deviceTimeZone: input.deviceTimeZone, configuration: input.configuration
+            ) : nil
+        }
+        workingFeedState.queue = workingFeedState.queue.compactMap { post in
+            guard !hiddenPostIDs.contains(post.id) else { return nil }
+            return left(of: post) {
                 includedAssetIDs.contains($0) && !unavailableAssetIDs.contains($0)
             }
         }
@@ -814,6 +824,9 @@ public enum ReplayPipeline {
                 .flatMap(\.orderedAssetIDs)
         )
         let shownOutliveWalls = !RuleSwitches.isDisabled("stream.shownOutlivesWalls")
+        let unreadAssetIDs = Set(
+            workingFeedState.queue.filter { comingPostIDs.contains($0.id) }.flatMap(\.orderedAssetIDs)
+        )
         var heldForShownIDs: Set<String> = []
         var alreadyShownShotIDs: Set<String> = []
         for decision in dedupe.decisions where shownAssetIDs.contains(decision.assetID) {
@@ -821,7 +834,9 @@ public enum ReplayPipeline {
             case .deduped(let keeper):
                 heldForShownIDs.insert(decision.assetID)
                 if !shownAssetIDs.contains(keeper) { alreadyShownShotIDs.insert(keeper) }
-            case .junk where shownOutliveWalls:
+            // Reading one for the first time can say what it is. That is no wall that moved.
+            case .junk(let reason) where shownOutliveWalls
+                && (reason == .aestheticFloor || !unreadAssetIDs.contains(decision.assetID)):
                 heldForShownIDs.insert(decision.assetID)
             default:
                 break
@@ -888,8 +903,8 @@ public enum ReplayPipeline {
         // A finished feed keeps them: a photograph taken today does not take
         // a story away because the two look alike.
         if !input.retainedQueueIsFinished {
-            workingFeedState.queue = workingFeedState.queue.filter { post in
-                post.orderedAssetIDs.allSatisfy {
+            workingFeedState.queue = workingFeedState.queue.compactMap { post in
+                left(of: post) {
                     visionAvailableIDs.contains($0)
                         || (shownPostIDs.contains(post.id) && heldForShownIDs.contains($0))
                 }
@@ -1905,7 +1920,10 @@ public enum ReplayPipeline {
     ) -> Set<String> {
         guard !lockedInputIDs.isEmpty else { return [] }
         guard scopeToSeen else { return lockedInputIDs }
-        return lockedInputIDs.intersection(seenPostIDs(in: feedState))
+        // What a first feed opened with was arranged as well as what stands before it.
+        return lockedInputIDs.intersection(
+            seenPostIDs(in: feedState).union(feedState.streamingReveal?.comingPostIDs ?? [])
+        )
     }
 
     /// The retained posts the reader has actually been shown.

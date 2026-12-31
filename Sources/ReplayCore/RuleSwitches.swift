@@ -93,8 +93,8 @@ public enum RuleSwitches {
         "full.plainDays", "full.plainDaysFirst", "full.pressedForLongest", "full.whatWasPicked",
         // last (4): what comes when all of that has its place, and moves none of it.
         "last.bestThereIs", "last.collectionTellsItself", "last.neverNothing", "last.petBySeason",
-        // opening (2): when a first feed opens. It touches no feed that is up.
-        "opening.slowPhone", "opening.wholeDays",
+        // opening (3): when a first feed opens, and on what. It touches no finished feed.
+        "opening.slowPhone", "opening.tellsItsDays", "opening.wholeDays",
         // foreign (2): what a missing camera's name says.
         "foreign.enough", "foreign.unopenedAreOwn",
         // gen (36): `kindPartitionDrawFloor` and `kindWholePartitionPacing` are seams

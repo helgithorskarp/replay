@@ -81,7 +81,7 @@ public struct OpeningDoor: Sendable {
     /// How many posts there are to choose from in a feed. Two that were told together were two
     /// to choose from, and nobody waits for a third because they are one now.
     public static func choice(in feed: [PostSpec]) -> Int {
-        guard RankingContext.firstFeedsAreWhole, feed.count >= DeviceFeedDefaults.openingPosts
+        guard !RuleSwitches.isDisabled("opening.tellsItsDays"), feed.count >= DeviceFeedDefaults.openingPosts
         else { return feed.count }
         return feed.reduce(0) { $0 + parts(of: $1) }
     }
@@ -90,7 +90,7 @@ public struct OpeningDoor: Sendable {
     /// next are read while somebody looks at these.
     public static func opening(of feed: [PostSpec]) -> Int {
         let promised = DeviceFeedDefaults.openingPosts
-        guard RankingContext.firstFeedsAreWhole else { return promised }
+        guard !RuleSwitches.isDisabled("opening.tellsItsDays") else { return promised }
         var read = 0, posts = 0
         for post in feed.prefix(promised) where read < promised || posts < fewestToRead {
             read += parts(of: post)

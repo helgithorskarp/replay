@@ -108,7 +108,7 @@ extension AppModel {
     /// - Returns: nil when it was outdated, or the pass was called off half way.
     func rebuiltFeed(
         readingThrough most: Int,
-        orOnly fewer: ([PostSpec]) -> Int = { _ in .max },
+        orOnly fewer: (([PostSpec]) -> Int)? = nil,
         asWholeFeed: Bool = false,
         libraryIsRead: Bool = true,
         around base: [PostSpec]? = nil,
@@ -172,7 +172,7 @@ extension AppModel {
                     theirs?.orderedAssetIDs.contains($0) != true && wasRefused($0)
                 } ?? theirs
             }
-            if !isShortened { depth = min(most, fewer(output.state.queue)) }
+            if let fewer, !isShortened { depth = min(most, fewer(output.state.queue)) }
             let coming = output.state.queue.filter { !settled.contains($0.id) }
             let longer = output.state.queue.filter {
                 settled.contains($0.id) && had[$0.id]?.orderedAssetIDs != $0.orderedAssetIDs
@@ -248,7 +248,7 @@ extension AppModel {
                 .filter { picturesInDoubt.holdsBack($0, inLatest: true) }))
         }
         let whole = output.state.queue
-        if !isShortened { depth = min(most, fewer(whole)) }
+        if let fewer, !isShortened { depth = min(most, fewer(whole)) }
         output.state.queue = withoutWhatCannotBeShown(whole, through: depth, had: had)
         writeDownWhatWasCut(from: whole, to: output.state.queue)
         keepWhatWasReached(since: promised, in: &output)
@@ -404,7 +404,7 @@ extension AppModel {
         )
         // The rebuild knew nothing of these, and may tell one of their days again right behind.
         output.state.queue = StreamingRevealPolicy.spaced(
-            output.state.queue, behind: reveal.revealedPostIDs.count,
+            output.state.queue, behind: reveal.keptPostIDs.count,
             window: Self.pipelineConfiguration.occasionSpacingPositions
         )
     }

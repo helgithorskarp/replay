@@ -34,11 +34,11 @@ struct FirstMinute {
     var configuration: TuningConfiguration
     /// How much of the library an arrangement knows.
     enum Stage { case firstChapter, storyByStory, wholeLibrary }
-    /// Arranges a feed from what is known, around the posts that are promised. The reader
-    /// has been to the first `reached` of those.
+    /// Arranges a feed from what is known, around the posts it keeps. The reader has been to
+    /// the first `reached` of those, and nobody had read the `coming` ones when it opened.
     var arrange: (
         _ signals: [String: VisionSignals], _ promised: [PostSpec], _ reached: Int,
-        _ stage: Stage
+        _ coming: [String], _ stage: Stage
     ) -> ReplayPipelineOutput
     var lookSeconds: Double
     var wordSeconds: Double
@@ -251,7 +251,7 @@ struct FirstMinute {
             let output = self.arrange(
                 known.filter { ready.contains($0.key) }, promised,
                 queue.prefix(reader + 1).count { post in promised.contains { $0.id == post.id } },
-                !isOpen ? .firstChapter : isAll ? .wholeLibrary : .storyByStory
+                reveal.comingPostIDs, !isOpen ? .firstChapter : isAll ? .wholeLibrary : .storyByStory
             )
             trips = output.lensClusters.filter { $0.lens == .trip }.map(\.assetIDs)
             if isOpen { knownBefore = Set(known.keys) }
@@ -262,7 +262,7 @@ struct FirstMinute {
                 takes: output.rankingResult.unaskedTakes ?? [:],
                 fuller: output.rankingResult.fullerTakes ?? [:],
                 worth: output.rankingResult.worth ?? [:],
-                known: Set(known.keys), promised: Set(promised.map(\.id))
+                known: Set(known.keys), promised: Set(reveal.revealedPostIDs)
             )
             making?.isLast = isOpen && isAll
             if isOpen { outcome.rebuilds.append((now, now + took)) }
@@ -437,7 +437,7 @@ struct FirstMinute {
                         if isHappier {
                             let again = self.arrange(
                                 known.filter { made.known.contains($0.key) }, [], 0,
-                                .firstChapter
+                                [], .firstChapter
                             )
                             let posts = WaitStories.holdingBack(
                                 again.state.queue, told: told
@@ -477,7 +477,7 @@ struct FirstMinute {
                     )
                     if !late.isEmpty {
                         next = StreamingRevealPolicy.spaced(
-                            next, behind: reveal.revealedPostIDs.count,
+                            next, behind: reveal.keptPostIDs.count,
                             window: configuration.occasionSpacingPositions
                         )
                     }
@@ -562,7 +562,7 @@ struct FirstMinute {
                         nextRerun = PassRerunSchedule.advanced(
                             nextRerunAt: nextRerun, completed: since
                         )
-                        let held = Set(reveal.revealedPostIDs)
+                        let held = Set(reveal.keptPostIDs)
                         arrange(around: queue.filter { held.contains($0.id) })
                     }
                 }

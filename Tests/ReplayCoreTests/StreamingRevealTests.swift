@@ -316,6 +316,36 @@ struct StreamingRevealTests {
         #expect(state.revealedPostIDs.count == 5)
     }
 
+    /// The feed opens before the last posts of its opening are read. The next arrangement keeps
+    /// those too, and nobody is promised a picture that was not read.
+    @Test
+    func whatNobodyHadReadOfTheOpeningIsKept() throws {
+        let assembly = (0..<40).map { "p\($0)" }, promised = DeviceFeedDefaults.openingPosts
+        func advanced(_ state: StreamingRevealState, _ queue: [String], read: Int) -> StreamingRevealState {
+            StreamingRevealPolicy.advance(
+                state: state, assembledQueueIDs: queue, publishedDepth: read,
+                configuration: TuningConfiguration(), libraryIsComplete: false
+            )
+        }
+        let opened = StreamingRevealPolicy.open(
+            StreamingRevealState(), assembledQueueIDs: assembly, publishedDepth: 5
+        )
+        #expect(opened.revealedPostIDs == Array(assembly.prefix(5)))
+        #expect(opened.keptPostIDs == Array(assembly.prefix(promised)))
+        // It is written down while the app is away.
+        #expect(try JSONDecoder().decode(
+            StreamingRevealState.self, from: JSONEncoder().encode(opened)
+        ) == opened)
+        // One of them turned out to be nothing to show. The others are promised as they are read.
+        let left = assembly.filter { $0 != "p5" }
+        #expect(advanced(opened, left, read: 5).keptPostIDs == Array(left.prefix(promised - 1)))
+        #expect(advanced(opened, assembly, read: 7).revealedPostIDs == Array(assembly.prefix(7)))
+        let all = advanced(opened, assembly, read: 40)
+        #expect(all.revealedPostIDs == Array(assembly.prefix(promised)))
+        #expect(all.comingPostIDs.isEmpty && all.violationCount == 0)
+        #expect(StreamingRevealPolicy.afterQueueRetirement(opened)?.keptPostIDs == [])
+    }
+
     @Test
     func pinningRestoresTheLockedPrefixAndKeepsTheTail() {
         let posts = ["a", "b", "c", "d"].map { streamingRevealPost(id: $0) }

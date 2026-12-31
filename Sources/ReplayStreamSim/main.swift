@@ -133,7 +133,8 @@ func input(
     signals: [String: VisionSignals],
     embeddings: [String: FeaturePrint],
     retained: [PostSpec],
-    reached: Int
+    reached: Int,
+    coming: [String]
 ) -> ReplayPipelineInput {
     var feedState = FeedState()
     feedState.queue = retained
@@ -154,7 +155,8 @@ func input(
     if !retained.isEmpty {
         var reveal = StreamingRevealState()
         reveal.isOpen = true
-        reveal.revealedPostIDs = retained.map(\.id)
+        reveal.revealedPostIDs = retained.map(\.id).filter { !coming.contains($0) }
+        reveal.comingPostIDs = coming
         reveal.seenDepth = reached
         feedState.streamingReveal = reveal
     }
@@ -221,11 +223,11 @@ do {
     var session = FirstMinute(
         assets: snap.assets, signals: snap.signals,
         configuration: configuration,
-        arrange: { signals, promised, reached, stage in
+        arrange: { signals, promised, reached, coming, stage in
             var given = input(
                 signals: signals,
                 embeddings: fullEmbeddings.filter { signals[$0.key] != nil },
-                retained: promised, reached: reached
+                retained: promised, reached: reached, coming: coming
             )
             given.isFirstChapter = stage == .firstChapter
             given.isStoryByStory = stage == .storyByStory

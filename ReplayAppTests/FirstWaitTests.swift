@@ -1,5 +1,6 @@
 #if DEBUG
 import os
+import Photos
 import ReplayCore
 import SwiftUI
 import XCTest
@@ -327,6 +328,165 @@ final class FirstWaitTests: XCTestCase {
             try await Task.sleep(for: .seconds(0.5))
             XCTAssertEqual(WaitMemory.line, end == .emptyLibrary ? 0 : 0.8)
             XCTAssertEqual(WaitMemory.counted, end == .emptyLibrary ? 0 : 40)
+        }
+    }
+
+    // MARK: A first feed tells its days
+
+    /// The photographs that were opened to be read.
+    private let opened = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    /// One person at noon, and in the evening somewhere else: every day is two posts until they
+    /// are told as one. All of it was looked at and none of it was read. The `late` days are
+    /// better ones, and cannot be looked at yet.
+    private func newPhone(
+        days: Int, late: Int = 0, broken: Set<String> = [], hidden: Set<String> = []
+    ) throws -> AppModel {
+        let noon = Date(timeIntervalSince1970: 1_700_049_600)
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        let opened = opened
+        opened.withLock { $0 = [] }
+        model.vision = VisionAdapter(reader: WordReader { _, _ in [] }, isInBackground: { false })
+        model.picturesToRead = PicturesToRead(
+            photograph: { id, _ in
+                guard !broken.contains(id) else { return nil }
+                opened.withLock { _ = $0.insert(id) }
+                return VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: false) }
+            },
+            film: { _, _ in nil }, copy: { _, _ in VisionAdapter.blankPicture() }
+        )
+        model.musicLibrary = try MusicLibrary.load()
+        var state = PersistedReplayState()
+        for at in 0..<2 * (days + late) {
+            let day = at / 2, isEvening = at % 2 == 1, id = "\(day)-\(isEvening ? "evening" : "noon")"
+            state.assets.append(AssetRecord(
+                stableID: id,
+                creationDate: noon.addingTimeInterval(Double(day) * 9 * 86_400 + (isEvening ? 25_800 : 0)),
+                coordinate: Coordinate(latitude: 10 + Double(day) / 4 + (isEvening ? 0.09 : 0), longitude: 20),
+                timeZoneIdentifier: "UTC", pixelWidth: 3_000, pixelHeight: 4_000, hasCameraMetadata: true
+            ))
+            if day < days {
+                state.signals[id] = Self.look(id, at)
+                state.checkpoint.scoredAssetIDs.insert(id)
+            } else {
+                state.ioFailureReasons[id] = AppModel.failedFetchReason
+            }
+        }
+        state.feedState.hiddenAssetIDs = hidden
+        model.replacePersistedStateForTesting(state)
+        model.shownUnmeasuredAssetIDs = []
+        model.phase = .indexing
+        model.isSceneActive = true
+        addTeardownBlock { @MainActor in
+            model.passGeneration &+= 1
+            model.indexTask?.cancel()
+            model.pendingSaveTask?.cancel()
+            model.pendingReaderSave?.cancel()
+            model.passWatchdogTask?.cancel()
+        }
+        return model
+    }
+
+    /// Two pictures of a day show the same person, and those of two days do not.
+    private static func look(_ id: String, _ at: Int, score: Double = 0.8) -> VisionSignals {
+        let turned = at % 2 == 1 ? 2 * asin(0.35) : 0
+        return VisionSignals(
+            assetID: id, aestheticScore: score,
+            faceRects: at % 2 == 0 ? [NormalizedRect(x: 0.35, y: 0.3, width: 0.22, height: 0.26)] : [],
+            sceneLabels: [SceneLabel("outdoor", confidence: 0.8)],
+            featureVector: (0..<128).map { $0 == at - at % 2 ? cos(turned) : $0 == at - at % 2 + 1 ? sin(turned) : 0 }
+        )
+    }
+
+    /// Each day stands in one post, and so the feed opens when fewer of them are read. The
+    /// others keep their places and their pictures when the rest of the library is known.
+    func testAFirstFeedOpensOnWholeDaysAndKeepsThem() async throws {
+        let model = try newPhone(days: 20, late: 20)
+        _ = await model.makeFirstChapter(passGen: model.passGeneration)
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertEqual(model.posts.count, 5)
+        XCTAssertTrue(
+            model.posts.allSatisfy { $0.orderedAssetIDs.count == 2 }, "\(model.posts.map(\.orderedAssetIDs))"
+        )
+        XCTAssertEqual(
+            opened.withLock { $0 }, Set(model.posts.flatMap(\.orderedAssetIDs)),
+            "nobody waited for the words of another"
+        )
+        let promised = Array(model.persisted.feedState.queue.prefix(DeviceFeedDefaults.openingPosts))
+        XCTAssertEqual(model.persisted.feedState.streamingReveal?.revealedPostIDs.count, 5)
+
+        // The better days are looked at, and the feed is arranged again.
+        for at in 40..<80 {
+            let id = model.persisted.assets[at].stableID
+            model.persisted.ioFailureReasons[id] = nil
+            model.persisted.signals[id] = Self.look(id, at, score: 0.98)
+            model.persisted.checkpoint.scoredAssetIDs.insert(id)
+        }
+        model.beginPassForTesting()
+        let made = await model.rebuiltFeed(readingThrough: 7, passGen: model.passGeneration)
+        model.apply(try XCTUnwrap(made))
+        let queue = model.persisted.feedState.queue
+        XCTAssertGreaterThan(queue.count, 30)
+        XCTAssertEqual(queue.prefix(8).map(\.id), promised.map(\.id))
+        XCTAssertEqual(queue.prefix(8).map(\.orderedAssetIDs), promised.map(\.orderedAssetIDs))
+        XCTAssertGreaterThanOrEqual(model.posts.count, 7)
+        XCTAssertTrue(model.posts.allSatisfy { model.isCleared($0) })
+        XCTAssertEqual(
+            model.persisted.feedState.streamingReveal?.revealedPostIDs,
+            promised.prefix(model.posts.count).map(\.id), "and they are promised as they are read"
+        )
+    }
+
+    /// One picture of a post nobody had read by then cannot be opened. It is not shown, and the
+    /// post stands where it stood.
+    func testWhatCannotBeReadLeavesAPostOfTheOpening() async throws {
+        let all = try newPhone(days: 20)
+        _ = await all.makeFirstChapter(passGen: all.passGeneration)
+        let queue = all.persisted.feedState.queue
+        let early = try XCTUnwrap(queue[1].orderedAssetIDs.dropFirst().first)
+        let late = try XCTUnwrap(queue[5].orderedAssetIDs.dropFirst().first)
+        for (broken, place) in [(early, 1), (late, 5)] {
+            let model = try newPhone(days: 20, broken: [broken])
+            _ = await model.makeFirstChapter(passGen: model.passGeneration)
+            XCTAssertGreaterThanOrEqual(model.posts.count, 5, "it opens all the same")
+            model.beginPassForTesting()
+            let made = await model.rebuiltFeed(readingThrough: 7, passGen: model.passGeneration)
+            model.apply(try XCTUnwrap(made))
+            XCTAssertGreaterThanOrEqual(model.posts.count, 6)
+            XCTAssertFalse(model.posts.contains { $0.orderedAssetIDs.contains(broken) })
+            XCTAssertTrue(model.posts.contains { $0.orderedAssetIDs == [queue[place].orderedAssetIDs[0]] })
+            XCTAssertTrue(model.posts.allSatisfy { model.isCleared($0) })
+        }
+    }
+
+    /// Three days, or photographs picked by hand: everything there is to tell is told, and what
+    /// was put away stays away.
+    func testAVerySmallLibraryOpensOnAllOfIt() async throws {
+        for access in [PHAuthorizationStatus.authorized, .limited] {
+            for days in 1...3 {
+                let model = try newPhone(days: days + 1, hidden: ["0-noon", "0-evening"])
+                // With access, only a pass that is under way keeps the photographs of this phone out.
+                model.beginPassForTesting()
+                model.photoAuthorization = access
+                _ = await model.makeFirstChapter(passGen: model.passGeneration)
+                XCTAssertEqual(model.phase, .ready)
+                let shown = model.posts.flatMap(\.orderedAssetIDs)
+                XCTAssertEqual(Set(shown), Set((1...days).flatMap { ["\($0)-noon", "\($0)-evening"] }))
+                XCTAssertEqual(shown.count, 2 * days)
+                XCTAssertEqual(model.posts.count, days)
+            }
+        }
+    }
+
+    /// A phone that is hot or saves power opens on the same posts.
+    func testATiredPhoneOpensOnWholeDaysToo() async throws {
+        for state in [["REPLAY_HEAT": "critical"], ["REPLAY_LOW_POWER": "1"]] {
+            PhoneState.tell(state)
+            let model = try newPhone(days: 20)
+            _ = await model.makeFirstChapter(passGen: model.passGeneration)
+            XCTAssertEqual(model.phase, .ready, "\(state)")
+            XCTAssertEqual(model.posts.count, 5, "\(state)")
+            XCTAssertTrue(model.posts.allSatisfy { $0.orderedAssetIDs.count == 2 })
         }
     }
 

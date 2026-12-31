@@ -2489,13 +2489,13 @@ final class AppModel {
         let rankingBase: FeedState
         if streamingFirstPass,
            let reveal = feedState.streamingReveal,
-           !reveal.revealedPostIDs.isEmpty {
+           !reveal.keptPostIDs.isEmpty {
             var base = feedState
             var byID: [String: PostSpec] = [:]
             for post in feedState.queue { byID[post.id] = post }
             base.queue = reveal.revealedPostIDs.compactMap {
                 byID[$0] ?? revealedSpecsByID[$0]
-            }
+            } + reveal.keptPostIDs.dropFirst(reveal.revealedPostIDs.count).compactMap { byID[$0] }
             base.lastShownPositions = [:]
             for (position, post) in base.queue.enumerated() {
                 for assetID in post.orderedAssetIDs {

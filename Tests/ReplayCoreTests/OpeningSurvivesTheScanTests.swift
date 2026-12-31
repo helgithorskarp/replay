@@ -58,6 +58,55 @@ struct OpeningSurvivesTheScanTests {
         })
     }
 
+    /// The feed opens when five of its first posts are read. Then the rest of the library is
+    /// looked at, and the last three stand where they stood, with all their pictures.
+    @Test("the posts nobody had read when the feed opened are kept whole")
+    func theUnreadOnesOfTheOpening() throws {
+        var (assets, signals) = InventedRoll.days(90, framesPerDay: 5)
+        for (at, asset) in assets.enumerated() {
+            signals[asset.stableID]?.featureVector = Roll.print(at + 1, off: 0)
+        }
+        // A third of the days, and not all of each.
+        let known = signals.filter { id, _ in
+            let part = id.split(separator: "-").compactMap { Int($0) }
+            return part[0] % 3 == 0 && part[1] < 4
+        }
+        var input = InventedRoll.input(assets: assets, signals: known)
+        input.isFirstChapter = true
+        let first = ReplayPipeline.run(input).state
+        let opening = Array(first.queue.prefix(DeviceFeedDefaults.openingPosts))
+        let reveal = StreamingRevealPolicy.open(
+            StreamingRevealState(), assembledQueueIDs: first.queue.map(\.id), publishedDepth: 5
+        )
+        func next(_ signals: [String: VisionSignals], without gone: Set<String> = []) -> [PostSpec] {
+            var input = InventedRoll.input(assets: assets, signals: signals)
+            input.feedState = FeedState().carryingPipelineResult(first)
+            input.feedState.queue = first.queue.filter { reveal.keptPostIDs.contains($0.id) }
+            input.feedState.streamingReveal = reveal
+            input.retainedQueueIsLocked = true
+            input.isStoryByStory = true
+            input.unavailableAssetIDs = gone
+            return Array(ReplayPipeline.run(input).state.queue.prefix(opening.count))
+        }
+        let whole = next(signals)
+        #expect(whole.map(\.id) == opening.map(\.id))
+        for (now, before) in zip(whole, opening) {
+            #expect(Set(now.orderedAssetIDs).isSuperset(of: before.orderedAssetIDs))
+        }
+        // Reading them says that one picture is somebody's papers, and that another cannot be had.
+        // It goes, and the three that stood beside it stay. (Two are no story: that post leaves.)
+        let place = try #require(opening.indices.dropFirst(5).first { opening[$0].orderedAssetIDs.count > 3 })
+        let bad = opening[place].orderedAssetIDs[1]
+        var papers = signals
+        papers[bad]?.sceneLabels = [SceneLabel("document", confidence: 0.95)]
+        papers[bad]?.isUtility = true
+        for now in [next(papers), next(signals, without: [bad])] {
+            #expect(!now.contains { $0.orderedAssetIDs.contains(bad) })
+            #expect(now.map(\.id) == opening.map(\.id))
+            #expect(Set(now[place].orderedAssetIDs).isSuperset(of: opening[place].orderedAssetIDs.filter { $0 != bad }))
+        }
+    }
+
     /// A picture was alone when the feed opened, and another one of its minute is looked at
     /// later. While the library is read it may join as long as nobody has been to the post;
     /// then it waits until the feed is finished.

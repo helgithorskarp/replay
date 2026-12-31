@@ -20,6 +20,10 @@ public struct StreamingRevealState: Codable, Hashable, Sendable {
     /// The locked prefix, in feed order. Rebuilds are handed these as their
     /// retained queue and are pinned back if they disagree.
     public var revealedPostIDs: [String]
+    /// The rest of what the feed opened with: nobody had read these by then. A rebuild keeps
+    /// them behind the locked ones as they were arranged, and they are locked once they can be
+    /// seen. Until then no picture in them counts as shown, and one that must not be may go.
+    public var comingPostIDs: [String]
     /// Rebuilds that failed to keep a locked post at its position. `pinned`
     /// puts it back, so this never reaches the reader, but the bar is zero.
     public var violationCount: Int
@@ -40,11 +44,17 @@ public struct StreamingRevealState: Codable, Hashable, Sendable {
 
     public init() {
         revealedPostIDs = []
+        comingPostIDs = []
         violationCount = 0
         isOpen = false
         seenDepth = 0
         movedPostCount = 0
         prunedPostCount = 0
+    }
+
+    /// Every post a rebuild leaves where it is, in feed order.
+    public var keptPostIDs: [String] {
+        revealedPostIDs + comingPostIDs.filter { !revealedPostIDs.contains($0) }
     }
 
     /// The posts the reader has been to. The one a feed opens on is on the screen before
@@ -59,6 +69,8 @@ public struct StreamingRevealState: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         revealedPostIDs = try container.decodeIfPresent(
             [String].self, forKey: .revealedPostIDs) ?? []
+        comingPostIDs = try container.decodeIfPresent(
+            [String].self, forKey: .comingPostIDs) ?? []
         violationCount = try container.decodeIfPresent(
             Int.self, forKey: .violationCount) ?? 0
         isOpen = try container.decodeIfPresent(Bool.self, forKey: .isOpen)
@@ -74,7 +86,7 @@ public struct StreamingRevealState: Codable, Hashable, Sendable {
 public enum StreamingRevealPolicy {
     /// Opens the feed on its first chapter, and promises the reader the posts
     /// it opens with: whatever the rest of the scan turns up, these keep their
-    /// place and their photographs.
+    /// place and their photographs. Those that nobody has read yet are only kept.
     public static func open(
         _ state: StreamingRevealState,
         assembledQueueIDs: [String],
@@ -84,6 +96,10 @@ public enum StreamingRevealPolicy {
         var next = state
         next.isOpen = true
         lock(&next, through: min(publishedDepth, promisedPosts), of: assembledQueueIDs)
+        if !RuleSwitches.isDisabled("opening.tellsItsDays") {
+            next.comingPostIDs = assembledQueueIDs.prefix(promisedPosts)
+                .filter { !next.revealedPostIDs.contains($0) }
+        }
         return next
     }
 
@@ -110,6 +126,7 @@ public enum StreamingRevealPolicy {
         let lockedBeforePrune = next.revealedPostIDs.count
         next.revealedPostIDs.removeAll { !assembledSet.contains($0) }
         next.prunedPostCount += lockedBeforePrune - next.revealedPostIDs.count
+        next.comingPostIDs.removeAll { !assembledSet.contains($0) }
 
         // A locked post still present but moved is the failure this design
         // exists to prevent. Counted per post, not once per rebuild.
@@ -197,6 +214,7 @@ public enum StreamingRevealPolicy {
         else { return next }
         next.prunedPostCount += next.revealedPostIDs.count
         next.revealedPostIDs = []
+        next.comingPostIDs = []
         next.seenDepth = 0
         return next
     }
@@ -228,6 +246,13 @@ public enum StreamingRevealPolicy {
             )),
             of: assembledQueueIDs
         )
+        // What the feed opened with is promised as soon as it has been read.
+        let coming = Set(state.comingPostIDs)
+        guard !coming.isEmpty else { return }
+        let read = assembledQueueIDs.prefix(publishedDepth).dropFirst(state.revealedPostIDs.count)
+            .prefix(while: coming.contains)
+        lock(&state, through: state.revealedPostIDs.count + read.count, of: assembledQueueIDs)
+        state.comingPostIDs.removeAll(where: state.revealedPostIDs.contains)
     }
 
     /// Extends the lock to `depth`. It only ever grows here; pruning is the

@@ -611,7 +611,5 @@ extension FeedRanker {
 
 extension RankingContext {
     /// Whether the days of a first feed stay in the posts they were cut into, as they once did.
-    static let firstFeedsAreWhole = FeedRanker.EditorOverrides.double("FIRST_REPAIRS", 1) > 0
-
-    var isLeftInPieces: Bool { isFirstChapter && !Self.firstFeedsAreWhole }
+    var isLeftInPieces: Bool { isFirstChapter && RuleSwitches.isDisabled("opening.tellsItsDays") }
 }
