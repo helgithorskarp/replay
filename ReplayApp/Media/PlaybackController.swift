@@ -44,6 +44,10 @@ final class PlaybackController {
     /// The sound went to one person when the app was left. The system need not tell an
     /// app that sleeps when that has ended.
     @ObservationIgnored private var leftWithHeadphones = false
+    /// Seconds, the last time the app was left.
+    @ObservationIgnored private var lastBreak: Float = 0
+    /// Tests let an hour pass.
+    @ObservationIgnored var now: () -> ContinuousClock.Instant = { .now }
     @ObservationIgnored private var volumeWatch: NSKeyValueObservation?
     /// Where the volume stood last, while the session was this app's.
     @ObservationIgnored private var volume: OutputVolume?
@@ -195,7 +199,7 @@ final class PlaybackController {
     func leave() {
         visit += 1
         if leftAt == nil {
-            leftAt = .now
+            leftAt = now()
             leftWithHeadphones = !outputs().isEmpty && !isOnTheLoudspeaker
         }
         change { $0.leave() }
@@ -214,8 +218,8 @@ final class PlaybackController {
             let busy = await session.isAnotherAppPlaying()
             guard current == visit else { return }
             self.leftAt = nil
-            let away = leftAt.duration(to: .now) / .seconds(1)
-            change { $0.enter(awayFor: Float(away), anotherAppIsPlaying: busy) }
+            lastBreak = Float(leftAt.duration(to: now()) / .seconds(1))
+            change { $0.enter(awayFor: lastBreak, anotherAppIsPlaying: busy) }
             await tryBrokenSongsAgain()
         }
     }
@@ -356,7 +360,9 @@ final class PlaybackController {
                 volume = await session.volume()
                 // Only who holds a session knows where the sound goes. None has come yet.
                 if leftAt == nil {
-                    if leftWithHeadphones, isOnTheLoudspeaker { desk.headphonesRemoved() }
+                    if leftWithHeadphones, isOnTheLoudspeaker {
+                        desk.headphonesRemoved(whileAwayFor: lastBreak)
+                    }
                     leftWithHeadphones = false
                 }
                 desk.sessionBecame(wanted)

@@ -408,6 +408,32 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertEqual(log.last, "take overOthers")
     }
 
+    /// The headphones come out while the app is away, over a clip that nobody had tapped.
+    /// Minutes later a tap on it is heard where the side switch allows it, and the next day
+    /// it is a tap like any other.
+    func testHeadphonesThatCameOutInALongBreakDoNotSpoilTheTap() async throws {
+        for (seconds, wanted) in [(60, "take ambient"), (600, "take playback")] {
+            output = .headphones
+            let playback = makeController()
+            playback.setMuted(false)
+            playback.transitionMusic(to: first)
+            await playback.putClipForTesting(AVPlayer(), id: "clip")
+            await wait(600)
+            playback.leave()
+            await wait(300)
+            output = .builtInSpeaker
+            playback.now = { .now + .seconds(seconds) }
+            playback.enter()
+            await wait(900)
+            XCTAssertNil(playback.songHeard, "nothing aloud unasked")
+            playback.toggleClipSound()
+            await wait(900)
+            XCTAssertTrue(playback.isClipHeard)
+            let log = await session.log
+            XCTAssertEqual(log.last { $0.hasPrefix("take") }, wanted, "\(seconds) s")
+        }
+    }
+
     func testComingBackAsksWhoIsPlayingFirst() async {
         let playback = makeController()
         playback.setMuted(false)

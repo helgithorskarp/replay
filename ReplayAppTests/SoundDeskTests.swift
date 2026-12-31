@@ -879,12 +879,56 @@ final class SoundDeskTests: XCTestCase {
         desk = afterTheWall(tapped(muted: false, busy: true), busy: true)
         XCTAssertEqual(desk.gain(of: .clip("next")), 1, "it played before the tap")
 
-        // The first tap of all, on a page without a song.
+        // The first tap of all, on a page without a song. It played before that one too.
         desk = onClip()
         XCTAssertEqual(desk.held, .none)
         desk.tapClip()
         run(&desk, 1, busy: true)
         XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
+        desk.showClip("next")
+        desk.clipLoaded("next", hasSound: true)
+        run(&desk, 1, busy: true)
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1)
+    }
+
+    /// They put their own music on while a clip was heard, the tapped one or one after it.
+    /// That one goes on, and the ones that follow leave the music alone.
+    func testMusicThatBeginsOverAClipIsLeftAloneByTheNextOne() {
+        func turnedPage(_ desk: SoundDesk, to id: String, busy: Bool = true) -> SoundDesk {
+            var desk = desk
+            desk.showClip(id)
+            desk.clipLoaded(id, hasSound: true)
+            run(&desk, 2, busy: busy)
+            return desk
+        }
+        for (isTapped, interrupts) in [(true, false), (false, false), (true, true), (false, true)] {
+            let words = "tapped \(isTapped), interrupted \(interrupts)"
+            var desk = tapped(muted: false)
+            if !isTapped { desk = turnedPage(desk, to: "next", busy: false) }
+            if interrupts {
+                desk.glance()
+                desk.interrupt()
+            }
+            desk.anotherApp(isPlaying: true)
+            if interrupts {
+                desk.enter(awayFor: 0, anotherAppIsPlaying: false)
+                desk.interruptionEnded(mayResume: true)
+            }
+            run(&desk, 2, busy: true)
+            XCTAssertTrue(desk.isClipHeard, "it goes on: \(words)")
+
+            var after = turnedPage(turnedPage(desk, to: "after"), to: "later")
+            XCTAssertFalse(after.isClipHeard, words)
+            XCTAssertEqual(after.held, .ambient, "nobody is turned down: \(words)")
+            after.tapClip()
+            run(&after, 1, busy: true)
+            XCTAssertEqual(after.held, .overOthers, "until somebody asks: \(words)")
+            XCTAssertTrue(turnedPage(after, to: "last").isClipHeard, words)
+
+            desk.anotherApp(isPlaying: false)
+            run(&desk, 1)
+            XCTAssertTrue(turnedPage(desk, to: "after", busy: false).isClipHeard, "it ended: \(words)")
+        }
     }
 
     /// The clip was heard when their music took the sound, or the speaker asked for it.

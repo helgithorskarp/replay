@@ -95,6 +95,8 @@ struct SoundDesk {
     /// While a tapped clip is on screen: what its tap found, for when it is left.
     private var beforeClipTap: Choices?
     private(set) var wantsClipSound = false
+    /// Music began while this clip was heard. The ones after it are silent until a tap.
+    private var isLastOfItsTap = false
     /// Sound has come out since launch, so the headphones have been in use.
     private var hasSounded = false
     /// This feed has had a song.
@@ -342,6 +344,7 @@ struct SoundDesk {
         guard id != clipID else { return }
         clipID = id
         takeBackClipTap()
+        endTapUnderMusic()
         tapWaitsForClip = false
         // What stopped the last clip does not freeze this one.
         isClipPaused = false
@@ -420,6 +423,7 @@ struct SoundDesk {
         isInterrupted = false
         isClipPaused = false
         isClipTapQuiet = false
+        isLastOfItsTap = false
     }
 
     /// What the last visit left behind. Not a request to be loud.
@@ -436,6 +440,11 @@ struct SoundDesk {
         beforeClipTap = nil
         choices = before
         if before.isMuted { wantsClipSound = false }
+    }
+
+    private mutating func endTapUnderMusic() {
+        if isLastOfItsTap { wantsClipSound = false }
+        isLastOfItsTap = false
     }
 
     /// A second tap on the same clip puts back whatever the first one found,
@@ -497,10 +506,17 @@ struct SoundDesk {
 
     /// Music that begins after a clip was tapped goes before the clips that follow. The
     /// one that is being heard goes on. Without a session nobody says that it began, and
-    /// this is called when the next clip asks for one.
+    /// this is called when the next clip asks for one. What is found out when a tapped
+    /// clip asks was playing before the tap.
     mutating func anotherApp(isPlaying: Bool) {
-        if isPlaying, !isAnotherAppPlaying, !isClipUnderWay, !isGivenBack {
-            wantsClipSound = false
+        if !isPlaying {
+            isLastOfItsTap = false
+        } else if !isAnotherAppPlaying, !isGivenBack {
+            if !isClipUnderWay {
+                wantsClipSound = false
+            } else if held != .none || isClipPaused {
+                isLastOfItsTap = !choices.takesOver
+            }
         }
         let played = isAnotherAppPlaying || isPlaying
         isAnotherAppPlaying = isPlaying
@@ -532,12 +548,19 @@ struct SoundDesk {
     /// headphones must not come back through the loudspeaker. Nor what comes after
     /// the wall of loved posts, where nothing plays. A muted Replay, or one that has
     /// had nothing to play, has nothing to stop. A clip that was not heard goes on.
-    mutating func headphonesRemoved() {
+    ///
+    /// - Parameter seconds: how long the app was away, when they came out meanwhile. After
+    ///   a long break a tap on the clip that is still there is like any other.
+    mutating func headphonesRemoved(whileAwayFor seconds: Float = 0) {
         guard !isMuted, hasSounded || song != nil || wantedSong != nil || wantsClipSound
         else { return }
         choices.waitsForTap = true
         beforeClipTap?.waitsForTap = true
-        if isClipSoundOn { isClipPaused = true } else { isClipTapQuiet = clipID != nil }
+        if isClipSoundOn {
+            isClipPaused = true
+        } else {
+            isClipTapQuiet = clipID != nil && seconds <= Timing.loudnessSurvives
+        }
         voices.removeAll()
     }
 
@@ -574,6 +597,7 @@ struct SoundDesk {
         choices.isLoud = false
         choices.takesOver = false
         wantsClipSound = false
+        isLastOfItsTap = false
     }
 
     /// The feed is gone: nothing on screen, nothing to play.
@@ -584,6 +608,7 @@ struct SoundDesk {
         playingSong = nil
         restLeft = nil
         beforeClipTap = nil
+        endTapUnderMusic()
         tapWaitsForClip = false
         hasHadSong = false
     }
