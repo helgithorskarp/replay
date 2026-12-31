@@ -265,11 +265,29 @@ struct GatheredTests {
         #expect(told(Array(days.prefix(4)), far: [1], nowhere: [0]) == [["d0", "d6", "d9"], ["d3"]])
         // Whoever moves house in the middle of it has a month here and one there.
         #expect(told(days, far: [3, 4, 5]) == [["d0", "d3", "d6"], ["d9", "d12", "d15"]])
-        // Those that know no place are not what a month is made of.
-        #expect(told(days, far: [1, 2], nowhere: [4, 5]) == days.map { ["d\(Int($0))"] })
+        // Those that know no place are not far away.
+        #expect(told(days, far: [1, 2], nowhere: [4, 5]) == [["d0", "d9", "d12", "d15"], ["d3"], ["d6"]])
         #expect(told((0..<12).map { Double($0 * 3) }, far: [1, 3, 5, 7, 9, 11]) == [
-            ["d0", "d6", "d12", "d18"], ["d3", "d9", "d15", "d21"], ["d24"], ["d27"], ["d30"], ["d33"],
+            ["d0", "d6", "d12", "d18"], ["d3", "d9", "d15", "d21"], ["d24", "d27", "d30", "d33"],
         ])
+    }
+
+    /// Four make a month of a bigger child. Three at home and one elsewhere are better together
+    /// than each alone, and a month was one before anybody asked for its places.
+    @Test func whereNoRegionHasEnoughTheMonthStays() {
+        var month = babies([0, 3, 6, 9], ["child": 0.8])
+        for at in month.indices { month[at].spot = Coordinate(latitude: at == 3 ? 14 : 10, longitude: -30) }
+        let home = (0..<8).map { Lone(id: "home\($0)", day: Double($0 * 4) + 1, shows: ["child": 0.8]) }
+        #expect(pictures(feed(month, unseen: home)) == [["d0", "d3", "d6", "d9"]])
+    }
+
+    /// A broken position is no place. It is farther than everything from everywhere, itself too.
+    @Test(.timeLimit(.minutes(1)), arguments: [-180, 0, Double.nan])
+    func aBrokenPlaceIsNone(_ degrees: Double) {
+        var month = babies([0, 3, 6, 9])
+        for at in month.indices { month[at].spot = Coordinate(latitude: 10, longitude: -30) }
+        month[2].spot = Coordinate(latitude: degrees, longitude: degrees)
+        #expect(pictures(feed(month, unseen: atHome)) == [["d0", "d3", "d6", "d9"]])
     }
 
     /// A heading that names a holiday is true of that day only, so such a picture joins no month.

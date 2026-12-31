@@ -376,8 +376,10 @@ struct OneDayTests {
     /// Somebody drove on after dinner. What they photographed at the inn is of the town where
     /// the inn is, however late it was, and the evening keeps the name of its own.
     @Test func aNightInAnotherTownStaysThere() throws {
-        func told(_ latitude: Double?, _ town: String) throws -> [PostSpec] {
-            func post(_ name: String, _ hours: [Double], _ axis: Int, _ latitude: Double?, _ town: String) -> Post {
+        func told(
+            _ latitude: Double?, _ town: String?, evening: (Double, String?) = (10.6937, "Harbour City")
+        ) throws -> [PostSpec] {
+            func post(_ name: String, _ hours: [Double], _ axis: Int, _ latitude: Double?, _ town: String?) -> Post {
                 Post(name: name, pictures: hours.enumerated().map { at, hour in
                     Picture(
                         id: "\(name)\(at)", hour: hour, axis: axis + at,
@@ -386,7 +388,7 @@ struct OneDayTests {
                 }, place: town)
             }
             return try feed([
-                post("evening", [20, 22, 23], 0, 10.6937, "Harbour City"),
+                post("evening", [20, 22, 23], 0, evening.0, evening.1),
                 post("next", [25.5, 38, 39], 10, latitude, town),
             ], namer: true, minutes: true)
         }
@@ -396,6 +398,10 @@ struct OneDayTests {
             #expect(posts.map(\.orderedAssetIDs) == [evening, next])
             #expect(posts.map(\.captionInputs?.placeName) == ["Harbour City", town])
         }
+        // On the road no place has a name.
+        let onTheRoad = try told(12.5, nil, evening: (20, nil))
+        #expect(onTheRoad.map(\.orderedAssetIDs) == [evening, next])
+        #expect(try told(20.1, nil, evening: (20, nil)).map(\.orderedAssetIDs) != [evening, next])
         // A few streets on it is the same town.
         let posts = try told(10.70, "Harbour City")
         #expect(posts.map(\.orderedAssetIDs) == [evening + ["next0"], ["next1", "next2"]])

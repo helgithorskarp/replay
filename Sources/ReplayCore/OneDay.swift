@@ -402,12 +402,25 @@ extension FeedRanker {
                     configuration: context.configuration
                 ) else { continue }
             }
+            func spots(_ ids: [String]) -> [Coordinate] {
+                ids.compactMap { assetsByID[$0]?.coordinate }.filter(ReplayGeography.isValid)
+            }
+            /// Not everywhere has a town to name. So far away it is the end of another evening.
+            func isFar(from host: PostSpec) -> Bool {
+                let there = spots(host.orderedAssetIDs)
+                return !there.isEmpty && spots(night).contains { spot in
+                    !there.contains {
+                        ReplayGeography.distanceKilometers(from: spot, to: $0)
+                            <= OpeningScanPlan.occasionJumpKilometers
+                    }
+                }
+            }
             /// How long before the night the last picture of this post was taken.
             func pause(_ host: Int) -> TimeInterval? {
                 let spec = prepared[host].spec
                 guard host != guest, tellsADay(host),
                       spec.orderedAssetIDs.count + night.count <= fullPost,
-                      context.phone(of: spec) == context.phone(of: late.spec),
+                      context.phone(of: spec) == context.phone(of: late.spec), !isFar(from: spec),
                       isOneNight(late.spec, spec, assetsByID: assetsByID, context: context)
                 else { return nil }
                 return spec.orderedAssetIDs.map { abs(date(first).timeIntervalSince(date($0))) }.min()

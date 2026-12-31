@@ -541,7 +541,9 @@ extension FeedRanker {
                 days.insert(day)
                 if kind(asset.stableID) != nil {
                     itsDays.insert(day)
-                    spots[asset.stableID] = asset.coordinate
+                    spots[asset.stableID] = asset.coordinate.flatMap {
+                        ReplayGeography.isValid($0) ? $0 : nil
+                    }
                 }
             }
         }
@@ -599,26 +601,27 @@ extension FeedRanker {
 
         /// A month as it is told: by itself where all of it was taken in one region, else one for
         /// each region that has enough. Where a region has too few of this month, those known to
-        /// have been taken there next fill it up, so a week elsewhere leaves home its month.
+        /// have been taken there next fill it up, and then those that know no place, so a week
+        /// elsewhere leaves home its month. Where no region has enough the month stays as it was.
         func months(of month: [Lone], from alone: [Lone], least: Int) -> [[Lone]] {
             var rest = month, told: [[Lone]] = []
             func without(_ gone: [Lone], _ all: [Lone]) -> [Lone] {
                 all.filter { one in !gone.contains { $0.index == one.index } }
             }
             while !rest.isEmpty {
-                var here = inOneRegion(rest)
-                rest = without(here, rest)
-                if here.count < least {
-                    let known = without(here + told.joined(), alone).filter { spots[$0.id] != nil }
-                    here = self.month(
-                        from: here + inOneRegion(known, with: here.map(\.id)), joining: []
-                    )
+                let region = inOneRegion(rest)
+                var here = region
+                rest = without(region, rest)
+                let others = without(region + told.joined(), alone)
+                let near = inOneRegion(others, with: region.map(\.id))
+                for more in [near.filter { spots[$0.id] != nil }, near] where here.count < least {
+                    here = self.month(from: region + more, joining: [])
                 }
                 guard here.count >= least else { continue }
                 told.append(here)
                 rest = without(here, rest)
             }
-            return told
+            return told.isEmpty ? [month] : told
         }
 
         private func isOneMonth(_ ids: [String]) -> Bool {
