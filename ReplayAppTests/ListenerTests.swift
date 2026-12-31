@@ -264,7 +264,7 @@ final class ListenerTests: XCTestCase {
     /// Nobody looks for a button they were not told of.
     func testWhatATapHasDoneIsSaidWithItsUndo() async throws {
         let store = UserDefaults.standard
-        let keys = ["replay.resumePostID", AppModel.lastPostAboveDefaultsKey]
+        let keys = ["replay.resumePostID", AppModel.openingDefaultsKey]
         let before = keys.map(store.object)
         keys.forEach(store.removeObject)
         defer { for (key, value) in zip(keys, before) { store.set(value, forKey: key) } }
