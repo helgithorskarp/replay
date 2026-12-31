@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 import ReplayCore
 
 /// Reading and measuring the photographs that are about to be shown.
@@ -429,6 +430,7 @@ extension AppModel {
     /// - Parameter framingOf: those of which only the crop has to be measured. Of one that
     ///   is not among `shown` nothing is read.
     /// - Parameter filesOf: those of which only the file is asked who made it.
+    /// - Parameter changed: those among `shown` that are read once more.
     /// - Parameter width: how many at once. Asked again after each of them.
     /// - Parameter isUrgent: somebody is about to get to them, so they do not wait
     ///   behind the rest of the work of a pass.
@@ -436,7 +438,7 @@ extension AppModel {
     func read(
         _ shown: [String], smilesIn takes: Set<String> = [],
         framingOf others: Set<String> = [], filesOf unjudged: Set<String> = [],
-        width: () -> Int,
+        again changed: Set<String> = [], width: () -> Int,
         isUrgent: Bool = false, isOutdated: () -> Bool = { false }, passGen: Int
     ) async -> Lesson {
         let onAPage = Set(shown)
@@ -461,7 +463,7 @@ extension AppModel {
                 guard coming[id] == nil, record.mediaType != .video else { continue }
                 let isShown = onAPage.contains(id)
                 var sent = OnItsWay()
-                if isShown, isCopy(id), needsWords(id) {
+                if isShown, isCopy(id), needsWords(id) || changed.contains(id) {
                     sent.picture = Task.detached(priority: priority) {
                         await pictures.photograph(id, true)
                     }
@@ -479,6 +481,8 @@ extension AppModel {
         // let go of as soon as it was heard: a task that is done still holds its picture.
         var sent: [String: OnItsWay] = [:]
         var films: [String: Task<ReadPhotograph, Never>] = [:]
+        /// Of these the film is not on the phone, and comes while it is read.
+        let filmsOnTheirWay = OSAllocatedUnfairLock(initialState: Set<String>())
         var isCalledOff = false
         let hadWiFi = DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork
         await withTaskGroup(of: ReadPhotograph?.self) { group in
@@ -489,14 +493,21 @@ extension AppModel {
                 while running < lanes, !isOutdated(), let record = waiting.first {
                     sendForTheNext()
                     waiting.removeFirst()
-                    let pictures = picturesToRead
+                    let film = picturesToRead.film
+                    var pictures = picturesToRead
+                    pictures.film = { id, mayFetch in
+                        if mayFetch { filmsOnTheirWay.withLock { _ = $0.insert(id) } }
+                        return await film(id, mayFetch)
+                    }
                     let reader = vision
                     let mayFetch = mayFetchToRead
                     let id = record.stableID
                     let onItsWay = coming.removeValue(forKey: id)
                     let isShown = onAPage.contains(id)
-                    let isUnread = isShown && needsWords(id)
+                    let isAgain = isShown && changed.contains(id)
+                    let isUnread = isShown && needsWords(id) || isAgain
                     let isUnmeasured = (isShown || others.contains(id)) && needsFraming(id)
+                        || isAgain
                     let asked = ReadPhotograph.Questions(
                         words: isUnread,
                         rest: isShown && persisted.signals[id]?.isGlance == true,
@@ -507,10 +518,10 @@ extension AppModel {
                         labels: persisted.signals[id]?.sceneLabels ?? [],
                         header: (isShown || unjudged.contains(id))
                             && Self.headerIsUnread(record),
-                        smile: takes.contains(id)
+                        smile: takes.contains(id), again: isAgain
                     )
                     running += 1
-                    let work = Task(priority: isUrgent ? .userInitiated : nil) {
+                    let work = Task(priority: isUrgent ? .userInitiated : nil) { [pictures] in
                         await Self.read(
                             record, asked, mayFetch: mayFetch, onItsWay: onItsWay,
                             pictures: pictures, vision: reader
@@ -560,7 +571,7 @@ extension AppModel {
                     && !DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork
                 if isCutOff {
                     (Array(coming.values) + sent.values).forEach { $0.cancel() }
-                    films.values.forEach { $0.cancel() }
+                    for id in filmsOnTheirWay.withLock({ $0 }) { films[id]?.cancel() }
                 }
                 if answer == nil, !isCalledOff { tick() }
                 guard var result = answer else { continue }
@@ -647,7 +658,9 @@ extension AppModel {
         }
         if result.fetch == .came { noteFetchedToRead() }
         if result.asked.framing {
-            if let framing = result.framing { persisted.signals[id]?.framing = framing }
+            if result.framing != nil || result.asked.again && !result.isAway {
+                persisted.signals[id]?.framing = result.framing
+            }
             if !result.isAway, !isMeasured(id) { unmeasurableAssetIDs.insert(id) }
         }
         if let expression = result.expression {
@@ -658,6 +671,11 @@ extension AppModel {
         } else if let words = result.words {
             persisted.signals[id]?.recognizedText = words.lines.isEmpty ? nil : words.lines
             persisted.signals[id]?.textReadLongestSide = words.longestSide
+            // It was looked at just before, or could not be.
+            if result.asked.again, persisted.ioFailureReasons[id] == nil,
+               persisted.checkpoint.scoredAssetIDs.contains(id) {
+                persisted.checkpoint.changedAssetIDs?.remove(id)
+            }
             if persisted.ioFailureReasons[id] == Self.failedReadingReason {
                 persisted.ioFailureReasons[id] = nil
             }
@@ -676,7 +694,7 @@ extension AppModel {
         } else if isLeftAlone {
             // Perhaps the system took its means away. It stays unread, and is not
             // shown before it was.
-        } else if result.wasUnheard {
+        } else if result.wasUnheard || result.asked.again {
             // Nobody has looked at it. It is as good as it was, and a later pass asks again.
             persisted.ioFailureReasons[id] = Self.failedReadingReason
             lesson = .refused
@@ -729,6 +747,8 @@ extension AppModel {
             let header: Bool
             /// Who smiles, of a picture with other takes.
             let smile: Bool
+            /// It was read before, and has been cropped since.
+            var again = false
         }
 
         let assetID: String

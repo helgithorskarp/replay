@@ -159,16 +159,9 @@ extension AppModel {
             ids.union(persisted.checkpoint.unrankedAssetIDs ?? [])
     }
 
-    /// The journal of a pass that was ended knows them. The index does not: nobody told them.
-    func oweWhatOnlyTheJournalKnows() {
-        guard persisted.checkpoint.lastCompletedAt != nil else { return }
-        owe(persisted.checkpoint.scoredAssetIDs.filter {
-            assetsByStableID[$0] == nil && persisted.signals[$0] != nil
-        })
-    }
-
-    /// Of one that came out of iCloud the journal does not say that it is owed its post. The
-    /// index does, and is written when the first of them is here: the app can be ended any time.
+    /// Of one that was known and came to be read the journal does not say that it is owed its
+    /// post. The index does, and is written when the first of them is here: the app can be ended
+    /// any time.
     func writeDownWhatIsOwed() async {
         guard !isOwedOnDisk, persisted.checkpoint.lastCompletedAt != nil,
               persisted.checkpoint.unrankedAssetIDs?.isEmpty == false else { return }

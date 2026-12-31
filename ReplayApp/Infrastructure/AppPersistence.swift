@@ -698,6 +698,15 @@ actor AppPersistence {
         for (index, record) in state.assets.enumerated() {
             recordIndexByID[record.stableID] = index
         }
+        // Behind a finished feed whatever the index has never seen anything of is owed its
+        // post: the pass that looked at it was ended before it told anybody.
+        var owed: Set<String> = []
+        defer {
+            if state.checkpoint.lastCompletedAt != nil, !owed.isEmpty {
+                state.checkpoint.unrankedAssetIDs =
+                    owed.union(state.checkpoint.unrankedAssetIDs ?? [])
+            }
+        }
         for line in data.split(separator: 0x0A) {
             // A process kill can leave one partial trailing record. Completed
             // lines remain valid; the partial asset is intentionally rescored.
@@ -707,6 +716,7 @@ actor AppPersistence {
             ) else { continue }
             state.checkpoint.scoredAssetIDs.insert(delta.assetID)
             if let signal = delta.signal {
+                if state.signals[delta.assetID] == nil { owed.insert(delta.assetID) }
                 state.signals[delta.assetID] = signal
                 state.ioFailureReasons.removeValue(forKey: delta.assetID)
             } else {

@@ -227,6 +227,8 @@ extension AppModel {
             }
             persisted.ioFailureReasons.removeValue(forKey: assetID)
             noteLooked(at: assetID, isCopy: result.isCopy)
+            // Nobody has read it yet, so it is read before it is shown like any other.
+            if needsWords(assetID) { persisted.checkpoint.changedAssetIDs?.remove(assetID) }
             if hadToWait { await writeDownWhatIsOwed() }
             if !result.fullFeatureVector.isEmpty {
                 fullEmbeddings[assetID] = FeaturePrint(result.fullFeatureVector)

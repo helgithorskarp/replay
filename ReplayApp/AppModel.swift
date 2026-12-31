@@ -624,7 +624,6 @@ final class AppModel {
         // Tens of megabytes that only grouping reads. The feed does not wait
         // for them; everything that ranks waits for this task.
         rebuildAssetIndex()
-        oweWhatOnlyTheJournalKnows()
         restampCaptionsAsTimeAndPlace()
         adoptEarlierHearts()
         adoptEarlierHiddenStories()
@@ -1014,7 +1013,7 @@ final class AppModel {
         // retried below. What did not come out of iCloud waits (`isAwaited`).
         let retryableFailureIDs = persisted.ioFailureReasons.filter {
             $0.value != Self.deferredFetchReason
-                && ($0.value != Self.failedFetchReason || !needsWords($0.key))
+                && ($0.value != Self.failedFetchReason || !isStillToBeRead($0.key))
         }.keys
         if reason == .manual || reason == .fetchWaiting {
             // A user-requested check is the explicit locality retry boundary.
@@ -2163,7 +2162,7 @@ final class AppModel {
         // later broadened, a previously hidden identifier must stay hidden.
         trimDeletedPhotographs()
         enforceHardExclusions()
-        await tellAgain(newDay: news.newDay, newPlace: news.newPlace)
+        await tellAgain(newDay: news.newDay, newPlace: news.newPlace, before: before.1)
         // Whoever goes from all photographs to a few picks the ones that are to be told, and
         // the app may know them already. What stands in no post is arranged once more.
         if photoAuthorization == .limited, !gone.isEmpty,

@@ -200,7 +200,9 @@ extension AppModel {
 
     /// Somebody has put the day or the place of these right in Photos. Their posts say so from
     /// now on, and stay what they were: with their heart, their song and their place.
-    func tellAgain(newDay: Set<String>, newPlace: Set<String>) async {
+    func tellAgain(
+        newDay: Set<String>, newPlace: Set<String>, before: [String: AssetRecord] = [:]
+    ) async {
         let moved = newDay.union(newPlace)
         let told = (persisted.feedState.queue + persisted.feedState.readerChoices.loved.map(\.post))
             .filter { !moved.isDisjoint(with: $0.orderedAssetIDs) }
@@ -228,10 +230,21 @@ extension AppModel {
                     whole.captionInputs?.placeName = name.town
                     whole.captionInputs?.venueName = name.venue
                 }
-                guard let now = whole.removing(
+                guard var now = whole.removing(
                     [""], assets: known, deviceTimeZone: .current,
                     configuration: Self.pipelineConfiguration
                 ) else { return post }
+                let members = post.orderedAssetIDs.compactMap { known[$0] }
+                let earlier = members.map { before[$0.stableID] ?? $0 }
+                // Over more than a week no post says it.
+                if let route = Self.route(of: post, from: earlier, to: members),
+                   var inputs = now.captionInputs, inputs.spanSeconds < 8 * 86_400 {
+                    inputs.route = route
+                    let caption = TimePlaceCaption.write(inputs: inputs)
+                    (now.headline, now.subhead) = (caption.copy.headline, caption.copy.subhead)
+                    (now.captionInputs, now.captionFamily) = (inputs, caption.copy.family)
+                    now.captionNamesNothing = caption.namesNothing
+                }
                 return now
             }
         }.value
@@ -249,28 +262,40 @@ extension AppModel {
         persisted.feedState.readerChoices.loved = loved
     }
 
+    /// From where to where it went, unless it begins or ends somewhere else now.
+    nonisolated private static func route(
+        of post: PostSpec, from before: [AssetRecord], to now: [AssetRecord]
+    ) -> [String]? {
+        func ends(_ members: [AssetRecord]) -> [Coordinate] {
+            let stops = members.filter { $0.coordinate != nil }.sorted {
+                ($0.creationDate, $0.stableID) < ($1.creationDate, $1.stableID)
+            }
+            return [stops.first, stops.last].compactMap { $0?.coordinate }
+        }
+        let (was, now) = (ends(before), ends(now))
+        return was.count == now.count && zip(was, now).allSatisfy {
+            ReplayGeography.distanceKilometers(from: $0, to: $1) < 1
+        } ? post.captionInputs?.route : nil
+    }
+
     /// Their posts stay up, and one that nobody can read now keeps what was known of it.
     private func readAgainWhatWasChanged(passGen: Int) async {
         guard let all = persisted.checkpoint.changedAssetIDs else { return }
-        let changed = all.filter { persisted.signals[$0] != nil }.sorted()
-        let shown = changed.filter { isCleared($0, isNew: false) }
+        // iCloud is asked for one once a day (`isAwaited`).
+        let changed = all.filter {
+            persisted.signals[$0] != nil && persisted.ioFailureReasons[$0] != Self.failedFetchReason
+        }.sorted()
+        // The app can be ended while they come, so nothing is forgotten before.
+        let wereRead = changed.filter { !needsWords($0) }
         let known = persisted.signals.filter { all.contains($0.key) }
         persisted.checkpoint.scoredAssetIDs.subtract(changed)
         unmeasurableAssetIDs.subtract(changed)
-        for id in changed {
-            persisted.signals[id]?.recognizedText = nil
-            persisted.signals[id]?.textReadLongestSide = nil
-            persisted.signals[id]?.framing = nil
-        }
         _ = await look(at: LookLine(changed), readsHeaders: false, passGen: passGen) { _ in nil }
-        _ = await read(shown, width: { scoringWidth }, passGen: passGen)
+        _ = await read(wereRead, again: Set(wereRead), width: { scoringWidth }, passGen: passGen)
         guard passGen == passGeneration else { return }
-        let looked = persisted.checkpoint.scoredAssetIDs
-        let left = Set(changed.filter { !looked.contains($0) } + shown.filter(needsWords))
-        for id in left {
-            persisted.signals[id] = known[id]
-            persisted.ioFailureReasons[id] = nil
-        }
+        // The others have never been looked at.
+        let left = (persisted.checkpoint.changedAssetIDs ?? []).intersection(known.keys)
+        for id in left { persisted.signals[id] = known[id] }
         persisted.checkpoint.scoredAssetIDs.formUnion(changed)
         persisted.checkpoint.changedAssetIDs = left.isEmpty ? nil : left
         clearedAssetIDs.subtract(changed)
@@ -311,7 +336,6 @@ extension AppModel {
         await readAgainWhatWasChanged(passGen: passGen)
         await readTheRestOfTheFeed(passGen: passGen)
         await putBackWhatWasCut(passGen: passGen)
-        await takeWhatHasComeByItself(passGen: passGen)
         let pending = await photographsToRead()
         if await passShouldLeave(passGen: passGen, at: "catchUp.feed") { return }
         let startingIDs = Set(persisted.feedState.queue.map(\.id))
@@ -323,7 +347,8 @@ extension AppModel {
         let owesTheWhole = inFull
             && persisted.checkpoint.arrangedInPartAssetIDs?.isEmpty == false
         let owed = persisted.checkpoint.unrankedAssetIDs?.count ?? 0
-        if !pending.isEmpty || isOwed || owed > 0 || asked || owesTheWhole || owesTheWalls {
+        var hasNews = !pending.isEmpty || isOwed || owed > 0 || asked || owesTheWhole || owesTheWalls
+        if hasNews {
             // What comes out of iCloud takes a while, and nobody who has a feed is told
             // to wait for it.
             let away = inICloud
@@ -338,9 +363,20 @@ extension AppModel {
                 isOwed: isOwed || owed > 0 || asked || owesTheWhole || owesTheWalls,
                 passGen: passGen
             ) else { return }
-            if deferredAssetCount < waitingInCloud, deferredDraftIsLive {
-                await redraftUnread(passGen: passGen)
-            }
+        }
+        // Whoever has just taken a photograph has it by now.
+        if !posts.isEmpty { isLookingAtPhotos = false }
+        if await takeWhatHasComeByItself(passGen: passGen) {
+            hasNews = true
+            await readAgainWhatWasChanged(passGen: passGen)
+            let come = await photographsToRead()
+            guard await read(
+                come, onThePhone: come.count, startingIDs: startingIDs, inFull: inFull,
+                isOwed: true, passGen: passGen
+            ) else { return }
+        }
+        if hasNews, deferredAssetCount < waitingInCloud, deferredDraftIsLive {
+            await redraftUnread(passGen: passGen)
         }
         // Where nothing had to be arranged.
         await lookAtWhatWasPutAway(passGen: passGen)

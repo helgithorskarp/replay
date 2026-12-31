@@ -178,8 +178,13 @@ extension AppModel {
 
     /// iCloud was asked for it in vain, and somebody still wants to look at it or read it.
     func didNotCome(_ id: String) -> Bool {
-        persisted.ioFailureReasons[id] == Self.failedFetchReason && needsWords(id)
+        persisted.ioFailureReasons[id] == Self.failedFetchReason && isStillToBeRead(id)
             && assetsByStableID[id].map(Self.isTooLongToFetch) != true
+    }
+
+    /// Never yet, or not since it was cropped in Photos.
+    func isStillToBeRead(_ id: String) -> Bool {
+        needsWords(id) || persisted.checkpoint.changedAssetIDs?.contains(id) == true
     }
 
     /// Whether the next pass that may would ask iCloud for it.
@@ -195,24 +200,32 @@ extension AppModel {
     }
 
     /// What lay in iCloud only may have come to the phone since, because somebody opened it in
-    /// Photos. To find out takes no network, so some are asked about in every pass.
-    func takeWhatHasComeByItself(passGen: Int) async {
+    /// Photos. To find out takes no network, so some are asked about in every pass, behind what
+    /// is new. True when some have.
+    func takeWhatHasComeByItself(passGen: Int) async -> Bool {
+        var hasCome = false
         let away = persisted.ioFailureReasons.filter {
             $0.value == Self.deferredFetchReason || $0.value == Self.failedFetchReason
         }.keys.sorted().shuffled().prefix(200)
         let start = ContinuousClock.now
-        for id in away where ContinuousClock.now - start < .seconds(5) {
+        for id in away where ContinuousClock.now - start < .seconds(5) && !libraryHasNews {
             let isHere = assetsByStableID[id]?.mediaType == .video
                 ? await picturesToRead.film(id, false) != nil
                 : await picturesToRead.photograph(id, false) != nil
-            guard !Task.isCancelled, passGen == passGeneration else { return }
+            guard !Task.isCancelled, passGen == passGeneration else { return false }
             guard isHere else { continue }
             persisted.ioFailureReasons[id] = nil
             persisted.checkpoint.copies?.remove(id)
+            hasCome = true
             if persisted.signals[id] == nil {
                 persisted.checkpoint.scoredAssetIDs.remove(id)
             } else if needsWords(id) { owe([id]) }
         }
+        if hasCome {
+            isOwedOnDisk = false
+            await writeDownWhatIsOwed()
+        }
+        return hasCome
     }
 }
 
