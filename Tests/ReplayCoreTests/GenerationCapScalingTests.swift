@@ -136,6 +136,41 @@ struct GenerationCapScalingTests {
         #expect(filtered.contains { $0.clusterID == "day:2025-03-09:uncovered-lone" })
     }
 
+    /// Somebody pressed again and again for one leaf and did nothing else that day. The leaf is
+    /// a question for the gardener and no memory, unless it has a heart.
+    @Test func severalTakesOfOneThingAreNoDay() {
+        func isTold(
+            _ minutes: [Double], of things: [String] = ["plant"], with other: String = "foliage",
+            heart: Bool = false
+        ) -> Bool {
+            let start = capDay(year: 2025, month: 3, day: 4)
+            var assets = minutes.enumerated().map { shot, minute in
+                capAsset(id: "take-\(shot)", date: start + minute * 60)
+            }
+            assets[0].isFavorite = heart
+            var signals = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, capSignal($0.stableID)) })
+            for (shot, id) in assets.map(\.stableID).enumerated() {
+                signals[id]?.sceneLabels = [
+                    SceneLabel(things[shot % things.count], confidence: 0.8), SceneLabel(other, confidence: 0.1),
+                ]
+                signals[id]?.faceRects = []
+            }
+            return !PostCandidateGenerator.fillUncoveredDays([], context: PostGenerationContext(
+                assets: assets, signals: signals, deviceTimeZone: .gmt, configuration: capConfiguration()
+            )).isEmpty
+        }
+        let takes = (0..<7).map { Double($0) / 3 }
+        #expect(!isTold(takes))
+        #expect(isTold(takes, heart: true))
+        // The least sign of an animal in it, or of a flower, and it may be one.
+        #expect(isTold(takes, with: "animal"))
+        #expect(isTold(takes, with: "flower"))
+        #expect(isTold(takes, of: ["plant", "textile"]))
+        #expect(isTold([0, 1]))
+        // Three plants on one day are three things.
+        #expect(isTold([0, 90, 240]))
+    }
+
     /// The wiring, not just the predicate: clusters the cap actually cut are
     /// the ones whose days get deferred.
     @Test

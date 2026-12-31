@@ -95,7 +95,7 @@ public enum RuleSwitches {
         "opening.slowPhone", "opening.wholeDays",
         // foreign (2): what a missing camera's name says.
         "foreign.enough", "foreign.unopenedAreOwn",
-        // gen (34): `kindPartitionDrawFloor` and `kindWholePartitionPacing` are seams
+        // gen (35): `kindPartitionDrawFloor` and `kindWholePartitionPacing` are seams
         // on the kind-split redesign, exempt from the budget. They retire with it.
         "gen.bagsAreYourOwnFilm",
         "gen.chapterMergeCorroborates", "gen.chaptersOwnTheirCluster",
@@ -104,7 +104,7 @@ public enum RuleSwitches {
         "gen.kindSittingGuard", "gen.kindSplit",
         "gen.kindWholePartitionPacing",
         "gen.landmarkNeedsEvidence", "gen.loneCardAwaitsVision",
-        "gen.momentSlots", "gen.murkyCloseup", "gen.openerIsChosen",
+        "gen.momentSlots", "gen.murkyCloseup", "gen.oneThingTakenAgain", "gen.openerIsChosen",
         // `oneMintingLaw` switches the one-telling law: ablated, trip and occasion
         // chapter paths behave differently (two typed entry floors, no uncut-pool
         // kinds, ship-on-one, no ride-along, no trip corroboration). `mergeKeepsKinds`

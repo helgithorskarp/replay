@@ -1065,6 +1065,7 @@ public enum PostCandidateGenerator {
             // either way, while this arm would turn a waiting occasion into a standalone
             // card.
             if !peopledDay, !deferredDays.contains(key),
+               !isOneThingTakenAgain(dayAssets, context: context),
                let probe = context.configuration.junkProbe,
                let lone = presentable
                    .filter({ asset in
@@ -3207,6 +3208,26 @@ public enum PostCandidateGenerator {
         // Someone present only incidentally while the subject dominates, such as an
         // evening of dog close-ups with a person on the sofa.
         return peopleFrames * 3 <= scored && share >= 0.6
+    }
+
+    /// Whether all somebody did that day was to press again and again for one thing, in one
+    /// sitting and with nobody in it. That is a leaf to ask about or a part to order, and
+    /// its sharpest take is no memory. The phone has to be sure of the thing in every take:
+    /// where it only guesses, it may be the dog asleep among the pillows. A heart says that it
+    /// is a memory, and so does the least sign of somebody, an animal or a flower.
+    static func isOneThingTakenAgain(
+        _ day: [AssetRecord], context: PostGenerationContext
+    ) -> Bool {
+        guard !RuleSwitches.isDisabled("gen.oneThingTakenAgain"),
+              !day.contains(where: \.isFavorite),
+              isSingleSubjectFacelessPool(day, context: context) else { return false }
+        let times = day.map(\.creationDate).sorted()
+        let words = day.map { context.signals[$0.stableID]?.sceneLabels ?? [] }
+        let sure = words.map { Set($0.filter { $0.confidence >= 0.5 }.map(\.label)) }
+        return zip(times, times.dropFirst()).allSatisfy { $1.timeIntervalSince($0) <= sittingChainGap }
+            && !sure.dropFirst().reduce(sure.first ?? []) { $0.intersection($1) }.isEmpty
+            && !words.joined().contains { ["people", "animal", "flower"].contains($0.label.lowercased()) }
+            && !day.contains { context.signals[$0.stableID]?.hasSomebody(filling: 0) == true }
     }
 
     /// A frame with life in it: a person at frame scale, or a recording someone
