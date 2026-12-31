@@ -124,10 +124,26 @@ public enum ReplayGeography {
 /// happens to have today: whoever opens the app on a journey would find their evenings at home
 /// cut in two, the pictures without a place hours away from those with one.
 enum HomeClock {
-    /// Fewer days with a place than these do not say where home is.
-    static let daysThatTell = 10
+    /// Fewer days with a place than these do not say where home is. Nor do days that lie in
+    /// fewer weeks: those are a journey, of somebody whose camera names no place at home.
+    static let daysThatTell = 10, weeksThatTell = 6
     /// People move. What counts is where they lived in the last year.
     static let lately: TimeInterval = 365 * 86_400
+    /// Within these hours of a picture at home nobody is far away.
+    static let onTheWay: TimeInterval = 6 * 3_600
+    /// Between a picture at home and the next one elsewhere they were at home, unless it is
+    /// so long that they may have moved.
+    static let longestGap: TimeInterval = 60 * 86_400
+    /// So many days with a place before and after one say whether that one was a visit.
+    static let daysAround = 10
+
+    /// Where a picture was taken, and which of the library's clocks that place has.
+    private struct Place {
+        var date: Date
+        var zone: String
+        var clock: Int
+        var day: Int { Int((date.timeIntervalSinceReferenceDate / 86_400).rounded(.down)) }
+    }
 
     /// These pictures and the zone they go by where they name none. That is the phone's own
     /// at home and wherever nobody can say where home is.
@@ -135,46 +151,103 @@ enum HomeClock {
         _ assets: [AssetRecord], phone: TimeZone, today: Date
     ) -> (assets: [AssetRecord], zone: TimeZone) {
         guard !RuleSwitches.isDisabled("places.homeClock") else { return (assets, phone) }
-        let places = assets.compactMap { asset -> (date: Date, zone: String)? in
-            guard asset.coordinate.map(ReplayGeography.isValid) == true else { return nil }
-            return (asset.timeZoneIdentifier ?? ReplayMath.placeTimeZoneIdentifier(for: asset))
-                .map { (asset.creationDate, $0) }
+        // The phone's own is the first. Two zones that show the same all year are one clock.
+        func year(_ zone: TimeZone) -> [Int] {
+            (0..<53).map { zone.secondsFromGMT(for: today.addingTimeInterval(-lately * Double($0) / 52)) }
         }
-        guard let home = home(of: places, until: today), !isOneClock(home, phone, today) else {
-            return (assets, phone)
+        var clocks = [year(phone)], known: [String: Int] = [:]
+        func clock(of name: String) -> Int? {
+            if let clock = known[name] { return clock }
+            guard let shown = TimeZone(identifier: name).map(year) else { return nil }
+            let clock = clocks.firstIndex(of: shown) ?? clocks.count
+            if clock == clocks.count { clocks.append(shown) }
+            known[name] = clock
+            return clock
         }
-        // What came since they left is of the journey. Of yesterday the phone knows it itself.
-        let lastAtHome = places.filter { $0.zone == home.identifier }.map(\.date).max()
-        let firstAway = places.filter { $0.date > lastAtHome ?? .distantPast }.map(\.date).min()
-        let left = min(firstAway ?? .distantFuture, today.addingTimeInterval(-86_400))
+        var places: [Place] = [], others: [Date] = []
+        for asset in assets {
+            if asset.coordinate.map(ReplayGeography.isValid) == true,
+               let zone = asset.timeZoneIdentifier ?? ReplayMath.placeTimeZoneIdentifier(for: asset),
+               let clock = clock(of: zone) {
+                places.append(Place(date: asset.creationDate, zone: zone, clock: clock))
+            } else if asset.timeZoneIdentifier == nil {
+                others.append(asset.creationDate)
+            }
+        }
+        guard let home = home(of: places, until: today), home.clock != 0,
+              let zone = TimeZone(identifier: home.zone) else { return (assets, phone) }
+        places.sort { $0.date < $1.date }
+        let left = whenTheyLeft(home.clock, zone, for: phone, places: places, others: others, today: today)
+        guard fits(zone, better: phone, others.filter { $0 < left }) else { return (assets, phone) }
         return (assets.map { asset in
             guard asset.creationDate >= left, asset.timeZoneIdentifier == nil else { return asset }
             var asset = asset
             asset.journeyZone = phone.identifier
             return asset
-        }, home)
+        }, zone)
     }
 
-    /// The zone more than half of the days with a place were spent in.
-    private static func home(of places: [(date: Date, zone: String)], until today: Date) -> TimeZone? {
+    /// Where more than half of the days with a place were spent.
+    private static func home(of places: [Place], until today: Date) -> (zone: String, clock: Int)? {
+        func days(_ places: [Place]) -> Set<Int> { Set(places.map(\.day)) }
         for since in [today.addingTimeInterval(-lately), .distantPast] {
-            var days: [String: Set<Int>] = [:]
-            for place in places where place.date >= since {
-                days[place.zone, default: []]
-                    .insert(Int((place.date.timeIntervalSinceReferenceDate / 86_400).rounded(.down)))
-            }
-            let count = days.values.reduce(0) { $0 + $1.count }
-            guard count >= daysThatTell else { continue }
-            return days.first { $0.value.count * 2 > count }.flatMap { TimeZone(identifier: $0.key) }
+            let byClock = Dictionary(grouping: places.lazy.filter { $0.date >= since }, by: \.clock)
+            let count = byClock.values.reduce(0) { $0 + days($1).count }
+            guard count >= daysThatTell,
+                  let most = byClock.values.first(where: { days($0).count * 2 > count }),
+                  Set(days(most).map { $0 / 7 }).count >= weeksThatTell else { continue }
+            let zones = Dictionary(grouping: most, by: \.zone).mapValues { days($0).count }
+            return zones.max { ($0.value, $1.key) < ($1.value, $0.key) }.map { ($0.key, most[0].clock) }
         }
         return nil
     }
 
-    /// Whether two clocks show the same time, in summer and in winter.
-    private static func isOneClock(_ one: TimeZone, _ other: TimeZone, _ today: Date) -> Bool {
-        [today, today.addingTimeInterval(-lately / 2)].allSatisfy {
-            one.secondsFromGMT(for: $0) == other.secondsFromGMT(for: $0)
+    /// From when on a picture without a place is of the journey the phone is on.
+    private static func whenTheyLeft(
+        _ home: Int, _ zone: TimeZone, for phone: TimeZone, places: [Place], others: [Date], today: Date
+    ) -> Date {
+        // A day at home among many where the phone is now is a visit, or somebody sent its
+        // pictures.
+        var days: [(day: Int, isHome: Bool)] = []
+        for place in places where place.clock == home || place.clock == 0 {
+            if days.last?.day != place.day { days.append((place.day, false)) }
+            if place.clock == home { days[days.count - 1].isHome = true }
         }
+        let lastDay = days.indices.last { at in
+            let near = days[max(0, at - daysAround)...min(days.count - 1, at + daysAround)]
+            return days[at].isHome && near.count(where: \.isHome) * 4 >= near.count
+        }.map { days[$0].day }
+        guard let last = places.last(where: { $0.clock == home && $0.day == lastDay })?.date
+        else { return .distantPast }
+        let away = places.first { $0.date > last && $0.clock != home }?.date
+        // Of yesterday the phone knows it itself.
+        let since = last.addingTimeInterval(onTheWay)
+        let until = min(away ?? .distantFuture, today.addingTimeInterval(-86_400))
+        guard since < until else { return since }
+        if let away, away.timeIntervalSince(last) <= longestGap { return until }
+        // No place tells where they were between the two, and their nights may.
+        let between = others.filter { since <= $0 && $0 < until }
+        return nights(in: between, by: phone) > nights(in: between, by: zone) ? until : since
+    }
+
+    /// Whether these pictures may be of this clock. The places may have come with pictures that
+    /// somebody sent from far away.
+    private static func fits(_ zone: TimeZone, better other: TimeZone, _ pictures: [Date]) -> Bool {
+        // Of clocks that are close nights say little, and little is wrong by them.
+        guard let any = pictures.first,
+              abs(zone.secondsFromGMT(for: any) - other.secondsFromGMT(for: any)) >= 4 * 3_600
+        else { return true }
+        return nights(in: pictures, by: zone) <= 3 + 2 * nights(in: pictures, by: other)
+    }
+
+    /// The days on which one of these was taken between two and six in the morning on this
+    /// clock. On their own clock hardly anybody has many.
+    private static func nights(in pictures: [Date], by zone: TimeZone) -> Int {
+        Set(pictures.lazy.compactMap { date -> Int? in
+            let time = Int(date.timeIntervalSinceReferenceDate) + zone.secondsFromGMT(for: date)
+            let (day, second) = time.quotientAndRemainder(dividingBy: 86_400)
+            return (2 * 3_600..<6 * 3_600).contains(second) ? day : nil
+        }).count
     }
 }
 
