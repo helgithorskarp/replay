@@ -2280,6 +2280,46 @@ extension FeedRanker {
                 if let index { grow(index, by: more) } else { rejoin(spec, with: more) }
             }
         }
+        /// Somebody with their horse is a picture of that somebody. It waited among those of the
+        /// animal, which have few seats, and where it found none the whole occasion was missing.
+        /// Now it is told like a picture of anybody, behind everything that has a place. The dog
+        /// with half a sofa of people behind it stays a picture of the dog: the phone has to be
+        /// as sure of somebody as where one picture carries a post.
+        func tellWhoIsWithTheAnimal() {
+            guard isComplete, !RuleSwitches.isDisabled("full.whoIsWithTheAnimal") else { return }
+            let before = new.count
+            func isOpen(_ id: String) -> Bool { !shown.contains(id) && desk.showsSomebodyWhole(id) }
+            let both = animalsOfTheDay.filter { !closed.contains($0.key) }.mapValues {
+                $0.filter { id in
+                    isOpen(id) && desk.signals[id]?.sceneLabels.contains {
+                        $0.label.lowercased() == "people" && $0.confidence >= 0.6
+                    } == true
+                }
+            }.filter { !$0.value.isEmpty }
+            tellStretches(of: pools.filter { both[$0.key] != nil }.mapValues { $0.filter(isOpen) }
+                .merging(both, uniquingKeysWith: +), told: told)
+            let alone = both.keys.sorted().flatMap { event in
+                (both[event] ?? []).map { (event: event, id: $0) }
+            }.filter { left.carriesAPost($0.id) }.sorted { left.isBetter($0.id, $1.id) }
+            for (event, id) in alone
+            where (seats > 0 || lastSeated.map { left.isBetter(id, $0) } ?? false)
+                && told[event] == nil && !left.isKnown(id, among: shown) {
+                let count = new.count
+                tell(event, [id])
+                seats -= new.count - count
+            }
+            let born = new[before...].map(\.index)
+            for index in born {
+                let more = company(for: prepared[index].spec).filter(desk.showsSomebodyWhole)
+                if !more.isEmpty { grow(index, by: more) }
+            }
+            weave(
+                born, into: &selected,
+                prepared: prepared, assetsByID: assetsByID, context: context,
+                isAboutCompanion: left.isAboutCompanion
+            )
+            outcome.told += born
+        }
         /// Somebody has a dozen photographs, or gave the app a handful to see what it does.
         /// The robin in them is no post beside a hundred others, and better than nothing. Of
         /// what they picked by hand every occasion is told, however much one is like another.
@@ -2311,6 +2351,7 @@ extension FeedRanker {
             tellHappenings()
             tellTheRestOfTheDay()
             tellTheRestOfTheNight()
+            tellWhoIsWithTheAnimal()
             tellTheBestThereIs()
             if let whole = withoutPlacesInVain() { return whole }
             addAnotherMoment()
@@ -2527,6 +2568,7 @@ extension FeedRanker {
         tellHappenings()
         tellTheRestOfTheDay()
         tellTheRestOfTheNight()
+        tellWhoIsWithTheAnimal()
         tellTheBestThereIs()
         if let whole = withoutPlacesInVain() { return whole }
         addAnotherMoment()

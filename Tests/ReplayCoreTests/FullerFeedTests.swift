@@ -2654,6 +2654,42 @@ struct FullerFeedTests {
         #expect(feed([told] + others + [known], leaving: dog + [taken], pets: pets, repeats: ["gone"]) == after)
     }
 
+    /// Every post the dog may have is taken. Two friends out with it are two friends, and an
+    /// hour with somebody and the dog is an hour with somebody. The dog by itself waits.
+    @Test func whoeverIsWithTheirAnimalIsSomebody() {
+        let sofa = (0..<4).map { [Frame(id: "sofa\($0)", day: 130 + 7 * $0, axis: 40, turned: 0.02 * Double($0))] }
+        let before = pairs + sofa, up = before.map { $0.map(\.id) }
+        func new(_ left: [Frame]) -> [[String]] {
+            let pets = Set((sofa.joined() + left).map(\.id))
+            let after = feed(before, leaving: left, pets: pets)
+            #expect(after.filter(up.contains) == up)
+            return after.filter { !up.contains($0) }
+        }
+        let people = [SceneLabel("people", confidence: 0.8)]
+        let friends = Frame(id: "friends", day: 200, axis: 56, worth: 0.8, faces: 2, labels: people)
+        #expect(new([friends]) == [["friends"]])
+        let ride = (0..<2).map {
+            Frame(id: "ride\($0)", day: 210, minute: 30 * Double($0), axis: 58 + 2 * $0, worth: 0.8, labels: people)
+        }
+        #expect(new(ride) == [["ride0", "ride1"]])
+        let dog = (0..<2).map {
+            Frame(id: "dog\($0)", day: 210, minute: 30 * Double($0), axis: 58 + 2 * $0, worth: 0.8, faces: 0)
+        }
+        #expect(new(dog).isEmpty)
+        // Half a head at the edge of the picture is nobody.
+        var cut = friends
+        cut.people = [NormalizedRect(x: 0, y: 0.3, width: 0.15, height: 0.15)]
+        #expect(new([cut]).isEmpty)
+        // Nor are two heads somewhere behind the dog, which the phone is not sure of.
+        var behind = friends
+        behind.labels = [SceneLabel("people", confidence: 0.4)]
+        #expect(new([behind]).isEmpty)
+        // What was put away stays away.
+        #expect(!feed(before, leaving: ride, pets: Set((sofa.joined() + ride).map(\.id)), choices: ReaderChoices(
+            hidden: [HiddenChoice(post: Self.post("ride", ["ride0"], at: nil).spec, hiddenAt: start, isStory: true)]
+        )).joined().contains("ride1"))
+    }
+
     @Test func anAnimalMetOnTheWayIsAPictureLikeAnyOther() {
         #expect(feed([told] + others, leaving: untold, pets: ["x"]).count == 22)
     }
