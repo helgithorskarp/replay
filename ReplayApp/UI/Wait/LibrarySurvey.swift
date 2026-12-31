@@ -76,27 +76,39 @@ struct LibrarySurvey: Sendable {
         let year = 366 * 86_400.0
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
+        func isAlone(_ count: Int) -> Bool { count <= 3 && count * 100 <= dates.count }
         var rest = dates[...]
+        // Old prints of several years are few only if all of them together are.
+        var prints = 0, firstPrint: Date?
         while let first = rest.first,
               let next = rest.indices.dropFirst().first(where: {
                   dates[$0].timeIntervalSince(dates[$0 - 1]) > year
               }) {
             let early = rest[..<next]
-            let isAlone = early.count <= 3 && early.count * 100 <= dates.count
-                && dates[next].timeIntervalSince(dates[next - 1]) > 5 * year
-            guard isAlone || early.allSatisfy({ isWhereClocksBegin($0, in: calendar) })
-            else { return first }
+            let isFar = dates[next].timeIntervalSince(dates[next - 1]) > 5 * year
+            // Whoever does not see that the clock is wrong goes on using the camera.
+            let isLostTime = early.allSatisfy { isSoonAfterClocksBegin($0, days: 2, in: calendar) }
+                || isFar && isSoonAfterClocksBegin(first, days: 2, in: calendar)
+                && early.allSatisfy { isSoonAfterClocksBegin($0, days: 31, in: calendar) }
+            if !isLostTime {
+                guard isFar, isAlone(early.count) else { break }
+                prints += early.count
+                firstPrint = firstPrint ?? first
+            }
             rest = rest[next...]
         }
-        return rest.first
+        return isAlone(prints) ? rest.first : firstPrint
     }
 
-    /// The first of January of these years, and the day on either side, because a camera
-    /// writes no zone.
-    private static func isWhereClocksBegin(_ date: Date, in calendar: Calendar) -> Bool {
-        [-86_400.0, 0, 86_400].contains {
-            let day = calendar.dateComponents([.year, .month, .day], from: date + $0)
-            return day.month == 1 && day.day == 1 && [1980, 1999, 2000, 2001].contains(day.year)
+    /// In the first days after the first of January of these years, or on the day before
+    /// it, because a camera writes no zone.
+    private static func isSoonAfterClocksBegin(
+        _ date: Date, days: Double, in calendar: Calendar
+    ) -> Bool {
+        [1980, 1999, 2000, 2001].contains {
+            guard let start = calendar.date(from: DateComponents(year: $0, month: 1, day: 1))
+            else { return false }
+            return (-86_400 ..< days * 86_400).contains(date.timeIntervalSince(start))
         }
     }
 

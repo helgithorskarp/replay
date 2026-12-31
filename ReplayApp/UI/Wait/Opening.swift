@@ -81,8 +81,10 @@ final class Opening {
     /// Nothing that stands on it or turns it begins before it can be drawn.
     func appear() async {
         // A post opened out of this earth once, and left the hole it came through.
-        // Whoever starts over or takes the photographs away sees the earth again.
-        if isLanded, !isLanding {
+        // Whoever starts over or takes the photographs away sees the earth again, and
+        // without the lights of a wait that ended with no feed.
+        let isLeftOver = shot == nil && !globe.starPositions.isEmpty
+        if !isLanding, isLanded || isLeftOver {
             isLanded = false
             globe.beginAgain()
             globe.show(LibrarySurvey())

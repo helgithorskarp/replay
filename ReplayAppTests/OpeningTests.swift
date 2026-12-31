@@ -103,6 +103,20 @@ struct OpeningTests {
         let many = try taken(2019, 6, 3, 200) + taken(2020, 8, 9, 200)
         #expect(try noun(taken(1962, 7, 7), many) == "photos since 2019")
         #expect(try noun(taken(1962, 7, 7, 12), many) == "photos since 1962")
+        // The same album, a few prints of each year: together they are not alone.
+        let album = try [1962, 1970, 1980, 1992, 2002].flatMap { try taken($0, 7, 7, 3) }
+        #expect(try noun(album, many) == "photos since 1962")
+        #expect(try noun(taken(1962, 7, 7), taken(1980, 7, 7), many) == "photos since 2019")
+        #expect(try noun(taken(1962, 7, 7), taken(1980, 7, 7, 12), many) == "photos since 1980")
+        // The camera was used for days before anybody set its clock, and once more later.
+        let ranOn = try (1...4).flatMap { try taken(2000, 1, $0, 5) }
+        #expect(try noun(ranOn, many) == "photos since 2019")
+        #expect(try noun(taken(1980, 1, 9), taken(1980), ranOn, taken(2001, 1, 3), taken(2001), many)
+            == "photos since 2019")
+        // A January that does not begin where clocks do, and one that was gone on from.
+        #expect(try noun(taken(2000, 1, 9, 20), many) == "photos since 2000")
+        #expect(try noun(ranOn, taken(2000, 2, 20), many) == "photos since 2000")
+        #expect(try noun(ranOn, taken(2002, 6, 6, 9), many) == "photos since 2000")
         // Whoever has only a few pictures has not many others.
         #expect(try noun(taken(1994, 7, 7), taken(2019)) == "photos since 1994")
         // New Year's Day of somebody who took photographs that year.
@@ -176,6 +190,25 @@ struct OpeningTests {
         let before = globe.spinLongitude
         globe.turn(by: CGSize(width: 100, height: 0), stageHeight: 600)
         #expect(globe.spinLongitude != before, "and a finger turns it")
+        model.pendingSaveTask?.cancel()
+    }
+
+    /// A wait can end without a feed, and whoever starts over then meets the same welcome.
+    @Test func afterAWaitWithoutAFeedTheEarthBeginsAgain() async throws {
+        WaitMemory.forget()
+        defer { WaitMemory.forget() }
+        let model = model((0..<9).map { record($0, days: Double($0), at: lisbon) })
+        let opening = Opening(), globe = opening.globe
+        opening.start(for: model, calm: false)
+        try await until { opening.isStatusShown }
+        // Whatever appears during the wait takes no light away.
+        await opening.appear()
+        #expect(globe.starPositions.count == 9 && globe.starsShown == .max)
+        opening.stop(at: .emptyLibrary)
+        #expect(globe.starPositions.count == 9, "the page without a feed goes on with it")
+        await opening.appear()
+        #expect(globe.starPositions.isEmpty && globe.clusters.isEmpty)
+        #expect(globe.starsShown == 0 && globe.isFree && globe.side == nil)
         model.pendingSaveTask?.cancel()
     }
 
