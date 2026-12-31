@@ -100,21 +100,32 @@ enum PlateMatcher {
 
     /// A plate at every zoom, made once and used for every pair it is in.
     final class Ladder: @unchecked Sendable {
-        /// `rough[k]` and `coarse[k]` are the picture at `zooms[k]`.
+        /// `rough[k]` is the picture at `zooms[k]`.
         let rough: [Plane]
-        let coarse: [Plane]
         private let source: GreyPixels
         private let lock = NSLock()
+        private var coarses: [Int: Plane] = [:]
         private var details: [Float: Plane] = [:]
 
         init(_ source: GreyPixels) {
             self.source = source
             rough = zooms.map { plain(source, edge: roughEdge * $0) }
-            coarse = zooms.map { plain(source, edge: coarseEdge * $0) }
         }
 
-        /// Made when a pair asks. Neighbours in one sitting line up at the same
+        /// Both are made when a pair asks. Neighbours in one sitting line up at the same
         /// few zooms, and most plates are never asked at all.
+        func coarse(_ step: Int) -> Plane {
+            lock.lock()
+            let known = coarses[step]
+            lock.unlock()
+            if let known { return known }
+            let made = plain(source, edge: coarseEdge * zooms[step])
+            lock.lock()
+            coarses[step] = made
+            lock.unlock()
+            return made
+        }
+
         func detail(zoom: Float) -> Plane {
             lock.lock()
             let known = details[zoom]
@@ -154,7 +165,7 @@ enum PlateMatcher {
                     first.rough[one], second.rough[two], edge: roughEdge
                 ), landing.score >= coarseGate - 0.2,
                 var found = slide(
-                    first.coarse[one], second.coarse[two], edge: coarseEdge,
+                    first.coarse(one), second.coarse(two), edge: coarseEdge,
                     around: (landing.dx * 2, landing.dy * 2)
                 ) else { continue }
                 found.zoom = zoom
@@ -237,7 +248,7 @@ enum PlateMatcher {
     ) -> Float {
         let ratio = fineEdge / coarseEdge
         let area = coarseEdge * coarseEdge * minimumArea * ratio * ratio
-        let base = first.coarse[0]
+        let base = first.coarse(0)
         // The middle of the first picture stays put while the zoom is nudged.
         let middleX = Float(base.width) / 2, middleY = Float(base.height) / 2
         let reach = 4
