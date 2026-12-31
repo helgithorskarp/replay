@@ -132,13 +132,17 @@ public enum VisitOrder {
                 !seen.contains($0) && (assets[$0]?.creationDate ?? .distantPast) > since
             }
         }
+        // A picture they asked for is not met before it is on the screen, whatever stands beside it.
+        let wanted = (tellingHistory[wantedKey] ?? []).reduce(into: Set<String>()) {
+            $0.formUnion($1.assetIDs)
+        }.subtracting(seen)
         var recent: [PostSpec] = []
         var unread: [PostSpec] = []
         var read: [(offset: Int, date: Date, post: PostSpec)] = []
         for (offset, post) in queue.enumerated() where post.id != anniversary {
             if hasSomethingNew(post) {
                 recent.append(post)
-            } else if let date = readAt[post.id] {
+            } else if let date = readAt[post.id], wanted.isDisjoint(with: post.orderedAssetIDs) {
                 read.append((offset, date, post))
             } else {
                 unread.append(post)
@@ -172,12 +176,17 @@ public enum VisitOrder {
         }
     }
 
+    /// Where the history keeps what somebody asked for. No occasion has this name.
+    private static let wantedKey = "wanted"
+
     /// The same history as if these photographs had never been on the screen, for somebody who
-    /// asks to have them back. What else was shown with them stays read.
+    /// asks to have them back. What else was shown with them stays read, and that these were
+    /// asked for is written down, for the post they come back in.
     public static func wantedBack(
         _ ids: Set<String>, in tellingHistory: [String: [TellingRecord]]
     ) -> [String: [TellingRecord]] {
-        tellingHistory.compactMapValues { records in
+        guard let first = ids.min() else { return tellingHistory }
+        var history = tellingHistory.compactMapValues { records in
             let left = records.compactMap { record -> TellingRecord? in
                 guard record.wasSeen, !ids.isDisjoint(with: record.assetIDs) else { return record }
                 var record = record
@@ -186,6 +195,10 @@ public enum VisitOrder {
             }
             return left.isEmpty ? nil : left
         }
+        history[wantedKey, default: []].append(
+            TellingRecord(seed: 0, openingAssetID: first, headline: "", assetIDs: ids)
+        )
+        return history
     }
 
     /// The post that is about today's date in an earlier year.

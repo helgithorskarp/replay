@@ -50,6 +50,8 @@ struct FullerFeedTests {
         var people: [NormalizedRect]?
         /// It lost to another take of its moment at the duplicate wall.
         var lost = false
+        /// Nobody has looked at it yet: its original still lies in iCloud.
+        var away = false
     }
 
     private let start = Date(timeIntervalSince1970: 1_700_000_000)
@@ -120,6 +122,7 @@ struct FullerFeedTests {
             }
             assets.append(asset)
             worth[f.id] = f.worth
+            if f.away { (signals[f.id], worth[f.id]) = (nil, nil) }
             if f.lost {
                 lost[f.id] = f.plate
                 plates[f.id] = nil
@@ -2228,6 +2231,28 @@ struct FullerFeedTests {
         #expect(full.count == 22 && full.contains(["h"]))
         let both = feed(before, leaving: untold + slips + [plain], limit: 23)
         #expect(both.count == 23 && both.contains(["h"]) && both.contains { Set($0) == ["x", "y"] })
+    }
+
+    /// A heart that nobody has looked at yet, because its original lies in iCloud, may still
+    /// be told. Its place waits for it, also when others are given back.
+    @Test func aHeartThatIsStillAwayKeepsItsPlace() {
+        let slip = Frame(id: "s", day: 150, axis: 60, clip: true, seconds: 0.5, favourite: true)
+        var heart = Frame(id: "h", day: 140, axis: 62, worth: 0.2, favourite: true)
+        heart.away = true
+        let before = [told] + others
+        let waiting = feed(before, leaving: untold + [heart], limit: 22)
+        #expect(waiting == before.map { $0.map(\.id) })
+        // One place is given back and one is not.
+        let one = feed(before, leaving: untold + [heart, slip], limit: 23)
+        #expect(one.count == 22 && one.contains { Set($0) == ["x", "y"] })
+        #expect(feed(before, leaving: untold + [heart, slip], limit: 22).count == 21)
+        // The other heart of that day was looked at and makes no post.
+        var beside = slip
+        beside.day = 140
+        #expect(feed(before, leaving: untold + [heart, beside], limit: 22).count == 21)
+        heart.away = false
+        let there = feed(before, leaving: untold + [heart, slip], limit: 23)
+        #expect(there.count == 23 && there.contains(["h"]))
     }
 
     /// Where no post was made of anything, what is there says itself what is good enough,

@@ -221,7 +221,43 @@ struct VisitOrderTests {
         #expect(VisitOrder.readDates(queue: [lone], tellingHistory: before).count == 1)
         #expect(VisitOrder.readDates(queue: [lone], tellingHistory: after).isEmpty)
         #expect(VisitOrder.readDates(queue: [rest], tellingHistory: after).count == 1)
-        #expect(VisitOrder.wantedBack(["never seen"], in: before) == before)
+        #expect(VisitOrder.wantedBack([], in: before) == before)
+    }
+
+    /// It may come back beside a picture they know, and nobody has read that post either. Once
+    /// it was on the screen again the post is one they have read.
+    @Test
+    func whatIsWantedBackIsMetInWhateverPostItComes() {
+        let old = post("old", assets: ["wanted", "known"]), read = post("read")
+        let (first, last) = (post("first"), post("last"))
+        let before = history([(old, 30), (read, 30)])
+        func order(_ back: PostSpec, _ history: [String: [TellingRecord]]) -> [String] {
+            let queue = [first, back, last, read]
+            return VisitOrder.arrange(
+                queue: queue, assets: records(queue), tellingHistory: history,
+                lastVisitAt: now.addingTimeInterval(-day), now: now, deviceTimeZone: zone
+            ).map(\.id)
+        }
+        let after = VisitOrder.wantedBack(["wanted"], in: before)
+        for pictures in [["wanted"], ["wanted", "known"], ["known", "wanted"]] {
+            let back = post("back", assets: pictures)
+            #expect(order(back, before) == ["first", "last", "back", "read"])
+            #expect(order(back, after) == ["first", "back", "last", "read"])
+            let met = TellingHistory.markSeen(
+                postIDs: ["back"], at: now.addingTimeInterval(-2 * day),
+                in: FeedState(queue: [back], tellingHistory: after)
+            ).tellingHistory
+            #expect(order(back, met) == ["first", "last", "read", "back"])
+            // And with another heart once more.
+            #expect(
+                order(back, VisitOrder.wantedBack(["wanted"], in: met))
+                    == ["first", "back", "last", "read"]
+            )
+        }
+        // What stood beside it is still one they know.
+        #expect(
+            order(post("back", assets: ["known"]), after) == ["first", "last", "back", "read"]
+        )
     }
 
     @Test

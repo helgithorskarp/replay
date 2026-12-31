@@ -1292,15 +1292,20 @@ extension FeedRanker {
             return false
         }
         /// Which hearts make no post is only known at the end. When places are still free then
-        /// that others wanted, all of this is told once more without keeping them.
+        /// that others wanted, all of this is told once more without keeping them. A heart that
+        /// nobody has looked at yet, because it lies in iCloud, can still be told.
         func withoutPlacesInVain() -> FullerFeed? {
-            guard wasTurnedAway, !promised.isEmpty, new.count < free else { return nil }
+            guard wasTurnedAway, new.count < free else { return nil }
+            let givenBack = promised.subtracting(context.assets.lazy.filter {
+                $0.isFavorite && context.signals[$0.stableID] == nil
+            }.compactMap { context.eventOfAsset[$0.stableID] ?? context.loved[$0.stableID] })
+            guard !givenBack.isEmpty else { return nil }
             (selected, prepared, descriptors, candidateAssetSets, candidateRecipes, _) = start
             return tellMore(
                 selected: &selected, prepared: &prepared, descriptors: &descriptors,
                 candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
                 assetsByID: assetsByID, assetSubjectKeys: assetSubjectKeys, looseBar: looseBar,
-                gone: gone, repeats: repeats, inVain: inVain.union(promised), pageLaw: pageLaw,
+                gone: gone, repeats: repeats, inVain: inVain.union(givenBack), pageLaw: pageLaw,
                 context: start.5
             )
         }
