@@ -376,7 +376,7 @@ struct PageSizesTests {
     private func judged(
         _ assets: [AssetRecord], after state: FeedState? = nil, face: Double = 0.3,
         without unavailable: Set<String> = [], copies: [String: String] = [:],
-        new: Set<String> = [], up: Set<String> = []
+        new: Set<String> = [], up: Set<String> = [], anew choices: ReaderChoices? = nil, own: Double = 0.7
     ) -> FeedState {
         // More than any of these libraries has pictures, or two of them would be the same.
         let size = 400
@@ -390,7 +390,7 @@ struct PageSizesTests {
         var signals = looks(of: assets)
         for (number, asset) in assets.sorted(by: { $0.stableID < $1.stableID }).enumerated() {
             var vector = Array(repeating: 0.0, count: size + 1)
-            (vector[0], vector[1 + number % size]) = (0.7, 0.7)
+            (vector[0], vector[1 + number % size]) = (own == 0.7 ? 0.7 : (1 - own * own).squareRoot(), own)
             signals[asset.stableID]?.featureVector = vector
             guard asset.stableID.hasPrefix("child") else { continue }
             signals[asset.stableID]?.faceRects = [.init(x: 0.3, y: 0.3, width: face, height: face)]
@@ -399,6 +399,8 @@ struct PageSizesTests {
             let print = signals[original]?.featureVector ?? []
             signals[copy]?.featureVector = print
         }
+        var fresh = FeedState()
+        fresh.readerChoices = choices ?? ReaderChoices()
         var input = ReplayPipelineInput(
             assets: assets, signals: signals,
             referenceDate: Self.start.addingTimeInterval(400 * 86_400), deviceTimeZone: .gmt,
@@ -406,7 +408,7 @@ struct PageSizesTests {
                 id: "t", filename: "t.m4a", moodTags: ["chill"], bpm: 90,
                 energy: 0.5, valence: 0.5, loopable: true, license: "CC0"
             )],
-            feedState: state ?? FeedState(), configuration: configuration,
+            feedState: state ?? fresh, configuration: configuration,
             visionScoringComplete: true,
             retainedQueueIsLocked: state != nil, retainedQueueIsFinished: state != nil,
             unavailableAssetIDs: unavailable
@@ -455,6 +457,21 @@ struct PageSizesTests {
             #expect(post.orderedAssetIDs.count <= 3)
         }
         #expect(feed.filter { !isGiven($0) }.map(\.orderedAssetIDs) == alone.map(\.orderedAssetIDs))
+    }
+
+    /// The rooms and the faces of a nursery look alike all year.
+    @Test("What was hidden of one day at a nursery takes no loved picture of another day with it")
+    func aHiddenDayAndTheLovedOnes() throws {
+        let all = deliveries(8, of: 2) + ownCamera, given = judged(all, own: 0.45).queue.filter(isGiven)
+        let hidden = try #require(given.first), loved = given.dropFirst().map(\.orderedAssetIDs)
+        try #require(loved.count > 2)
+        let after = judged(all, anew: ReaderChoices(
+            loved: given.dropFirst().map { LovedPost(post: $0, lovedAt: Self.start) },
+            hidden: [HiddenChoice(post: hidden, hiddenAt: Self.start, isStory: true)]
+        ), own: 0.45).queue
+        let shown = Set(after.flatMap(\.orderedAssetIDs))
+        #expect(shown.isSuperset(of: loved.joined()))
+        #expect(shown.isDisjoint(with: hidden.orderedAssetIDs))
     }
 
     @Test("A given picture that stands alone shows somebody, and not from far away")

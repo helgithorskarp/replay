@@ -739,6 +739,13 @@ extension FeedRanker {
             hidden.contains { isSecondLook(id, at: $0) || isOneFilm(id, $0) }
         }
 
+        /// Whether what they loved stays away because of what they hid: that picture, another take
+        /// of it, or one that looks like what they `never` want to see.
+        func isPutAway(_ id: String, hidden: Set<String>, never: Set<String>) -> Bool {
+            hidden.contains(id) || isLikeOne(of: never, id)
+                || hidden.contains { SameShot.isSame(id, $0, in: context.sameShot) }
+        }
+
         /// Two clips of one minute that are as long as each other are one film as well.
         private func areAsLong(_ id: String, _ other: String) -> Bool {
             guard desk.isClip(id), desk.isClip(other), !RuleSwitches.isDisabled("full.oneFilmOnce"),
@@ -1259,8 +1266,7 @@ extension FeedRanker {
         /// What they loved comes back, and not with it what they hid: no such picture, no other
         /// take of one, and nothing that looks like one they never want to see.
         func isPutAway(_ id: String, _ left: Leftovers) -> Bool {
-            hidden.contains(id) || left.isLikeOne(of: never, id)
-                || hidden.contains { SameShot.isSame(id, $0, in: left.context.sameShot) }
+            left.isPutAway(id, hidden: hidden, never: never)
         }
         /// The posts that tell an occasion and may take in more of it. More of a page that is
         /// about none is only a longer page.
@@ -2644,7 +2650,8 @@ extension FeedRanker {
             posts: own.map(\.orderedAssetIDs), everythingIsKnown: true, repeats: []
         )
         let desk = left.desk
-        let hidden = Set(context.feedState.readerChoices.hidden.flatMap(\.assetIDs))
+        let put = context.feedState.readerChoices.hidden, hidden = Set(put.flatMap(\.assetIDs))
+        let never = Set(put.filter { !$0.isStory }.flatMap(\.assetIDs))
         let judge = PostVerdict.Context(
             signals: context.signals, assets: context.assets,
             faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
@@ -2682,9 +2689,12 @@ extension FeedRanker {
             : max(shortFeed - own.count, own.count / postsPerGuest) - told.count
         var born: [PreparedPost] = [], chosen: [PreparedPost] = []
         let waiting = deliveries.map { event in
+            // The rooms and faces of a nursery look alike all year. What was hidden of one day puts
+            // away what they love of another only where it is the same picture.
             let ids = event.assetIDs.filter { !left.isLikeOne(of: hidden, $0) }
-            return (event: event, hers: ids.filter {
-                marked.contains($0) && desk.assetsByID[$0].map(left.isFitWithAHeart) == true
+            return (event: event, hers: event.assetIDs.filter {
+                marked.contains($0) && !left.isPutAway($0, hidden: hidden, never: never)
+                    && desk.assetsByID[$0].map(left.isFitWithAHeart) == true
                     && (!context.heartsAreNotes || left.showsLifeOrAPlace($0))
             }.sorted { (left.merit($1), $0) < (left.merit($0), $1) }, pool: ids.filter {
                 left.isWelcome($0) && desk.assetsByID[$0].map(left.isFit) == true
