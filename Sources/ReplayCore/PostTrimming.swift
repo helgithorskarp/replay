@@ -189,6 +189,11 @@ extension PostSpec {
         inputs.startDate = dates.reduce(inputs.startDate, min)
         inputs.endDate = dates.reduce(inputs.endDate, max)
         inputs.spanSeconds = inputs.endDate.timeIntervalSince(inputs.startDate)
+        // Each goes by its own clock, and one that has none by that of the post.
+        let zone = inputs.startTimeZoneIdentifier ?? inputs.endTimeZoneIdentifier
+        inputs.dayWitness?.zones?.merge(
+            CaptionTimeResolver.zones(of: more, neighborZoneIdentifier: { _ in zone })
+        ) { told, _ in told }
         var post = self
         post.captionInputs = inputs
         return post

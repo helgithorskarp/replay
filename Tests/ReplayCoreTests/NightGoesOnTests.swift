@@ -10,6 +10,8 @@ import Testing
         var name: String
         /// Minutes after nine in the evening. Midnight is 180.
         var minutes: [Double]
+        /// It was on a journey, so many hours west of the phone.
+        var hoursWest = 0
         var testDescription: String { name }
     }
 
@@ -20,7 +22,8 @@ import Testing
         for at in assets.indices { assets[at].creationDate -= 400 * 86_400 }
         for (shot, minute) in party.minutes.enumerated() {
             var asset = AssetRecord(
-                stableID: "party-\(shot)", creationDate: start + minute * 60, timeZoneIdentifier: "UTC"
+                stableID: "party-\(shot)", creationDate: start + minute * 60 + Double(party.hoursWest) * 3_600,
+                timeZoneIdentifier: party.hoursWest == 0 ? "UTC" : "Etc/GMT+\(party.hoursWest)"
             )
             asset.hasCameraMetadata = true
             (asset.pixelWidth, asset.pixelHeight) = (4_032, 3_024)
@@ -78,6 +81,8 @@ import Testing
         Party(name: "two before midnight and six after", minutes: [150, 170, 185, 200, 215, 230, 245, 260]),
         Party(name: "six before midnight and two after", minutes: [60, 80, 100, 120, 140, 160, 190, 215]),
         Party(name: "one before and one after", minutes: [172, 186]),
+        Party(name: "on a journey", minutes: [60, 80, 100, 120, 140, 160, 190, 215], hoursWest: 5),
+        Party(name: "one before and one after on a journey", minutes: [172, 186], hoursWest: 5),
     ], [false, true])
     func allOfItIsTold(_ party: Party, behind standing: Bool) throws {
         let feed = try feed(of: party, behind: standing)
