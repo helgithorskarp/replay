@@ -221,9 +221,10 @@ public final class PlaceNamer: @unchecked Sendable {
     /// frame that stood elsewhere refutes it. A frame without a position goes
     /// by the photograph taken nearest to it in time, whichever post that one
     /// is in, and refutes the name when that was elsewhere. The cover has to
-    /// be placed one way or the other.
+    /// be placed one way or the other, and with `everyOne` each of them has.
     private func isTrue(
         of members: [AssetRecord], coverAsks limit: TimeInterval = speaksForCover,
+        everyOne: Bool = false,
         _ holds: (Coordinate, Bool) -> Bool
     ) -> Bool {
         members.enumerated().allSatisfy { offset, frame in
@@ -234,7 +235,7 @@ public final class PlaceNamer: @unchecked Sendable {
             guard let witness = nearestFix(
                 to: frame.creationDate,
                 within: isCover ? limit : Self.speaksFor
-            ) else { return !isCover }
+            ) else { return !isCover && !everyOne }
             return holds(witness, isCover)
         }
     }
@@ -712,9 +713,13 @@ public final class PlaceNamer: @unchecked Sendable {
         let post = onItsWay(withoutItsLand(post, of: members), of: members)
         guard var inputs = post.captionInputs, inputs.savedIn == nil,
               TimePlaceCaption.heading(inputs: inputs) == nil else { return post }
-        if let city = cityOfTheQuarters(of: members) {
+        // Lone pictures that make a month, or a series of one thing, can each be from anywhere.
+        // With a post of two or three among them it is what a journey or one place left over.
+        let areLone = post.provenance.clusterID.hasPrefix(FeedRanker.gathered)
+            && (post.madeOf ?? []).allSatisfy { $0.orderedAssetIDs.count == 1 }
+        if let city = cityOfTheQuarters(of: members, everyOne: areLone) {
             inputs.placeName = city
-        } else if let land = land(of: members) {
+        } else if let land = land(of: members, everyOne: areLone) {
             // As wide a name as a ground's, and no town.
             inputs.venueName = land
         } else {
@@ -739,7 +744,7 @@ public final class PlaceNamer: @unchecked Sendable {
 
     /// The city, where no town has most of the pictures because they were taken in two of its
     /// quarters, or in one and in the middle.
-    private func cityOfTheQuarters(of members: [AssetRecord]) -> String? {
+    private func cityOfTheQuarters(of members: [AssetRecord], everyOne: Bool) -> String? {
         let located = members.filter { Self.position(of: $0) != nil }
         var (spots, votes) = ([String: Coordinate](), 0)
         for frame in located {
@@ -756,7 +761,7 @@ public final class PlaceNamer: @unchecked Sendable {
                 && spots.allSatisfy {
                     $0.key == city || resolver.town(city, swallows: $0.key, around: $0.value)
                 }
-                && isTrue(of: members) { reaches(city, from: $0, isCover: $1) }
+                && isTrue(of: members, everyOne: everyOne) { reaches(city, from: $0, isCover: $1) }
         }
     }
 
@@ -765,12 +770,12 @@ public final class PlaceNamer: @unchecked Sendable {
     /// Nobody wants the name of the island they live on over every picnic, nor that of a park
     /// 15 km from their house. Where no home is known, somebody may live in any land more than
     /// 25 km across, so its name is only for a stay: 30 days in the year around the post.
-    private func land(of members: [AssetRecord]) -> String? {
+    private func land(of members: [AssetRecord], everyOne: Bool) -> String? {
         let located = members.filter { Self.position(of: $0) != nil }
         guard located.count * 2 >= members.count, let first = located.first.flatMap(Self.position),
               !isAroundHome(located),
               let land = resolver.lands?.all.first(where: { land in
-                  land.holds(first) && isTrue(of: members) { spot, _ in land.holds(spot) }
+                  land.holds(first) && isTrue(of: members, everyOne: everyOne) { spot, _ in land.holds(spot) }
               }),
               !placeIdentity.places.contains(where: { $0.isRegular && land.holds($0.centre) })
         else { return nil }

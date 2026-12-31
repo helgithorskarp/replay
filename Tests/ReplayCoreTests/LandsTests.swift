@@ -68,7 +68,8 @@ struct LandsTests {
     /// The post of these in a library that also holds `elsewhere`.
     private func post(
         _ shots: [Shot], elsewhere: [Shot] = living(at: home), list: String = Self.list,
-        towns: [Fixture.Row] = Self.towns, change: (inout CaptionInputs) -> Void = { _ in }
+        towns: [Fixture.Row] = Self.towns, gatheredOf parts: [Int]? = nil,
+        change: (inout CaptionInputs) -> Void = { _ in }
     ) throws -> PostSpec {
         let members = shots.enumerated().map { asset("m\($0)", $1) }
         let roll = members + elsewhere.enumerated().map { asset("e\($0)", $1) }
@@ -85,12 +86,21 @@ struct LandsTests {
         let named = namer.name(for: members)
         (inputs.placeName, inputs.venueName) = (named.town, named.venue)
         change(&inputs)
-        let spec = PostSpec(
+        var spec = PostSpec(
             id: "p", archetype: .photoDump, orderedAssetIDs: members.map(\.stableID),
             cropRects: [:], headline: "", subhead: "", trackID: "t", seed: 1,
             provenance: PostProvenance(lens: .trip, clusterID: "c", candidateID: "c"),
             cohesionScore: 1
         ).saying(inputs)
+        if let parts {
+            spec.provenance.clusterID = "gathered:m0"
+            var left = spec.orderedAssetIDs[...]
+            spec.madeOf = parts.map { count in
+                var part = spec
+                (part.orderedAssetIDs, left) = (Array(left.prefix(count)), left.dropFirst(count))
+                return part
+            }
+        }
         return namer.withItsJourney(spec, of: members)
     }
 
@@ -164,6 +174,24 @@ struct LandsTests {
         let away = [Shot(at: Self.spot(-45, -5), day: 1 + 2.1 / 24)]
         #expect(try said([park, park, nil], elsewhere: Self.living(at: Self.home) + away) == nil)
         #expect(try said([nil, nil]) == nil)
+    }
+
+    /// Lone pictures of one month can each be from anywhere. What a journey left over is not
+    /// that, nor is a picture with another beside it that knows the place.
+    @Test func ofAMonthEveryPictureHasToKnow() throws {
+        let island = Self.spot(-44, -11.95), (middle, old) = (Self.spot(-34, -16), Self.spot(-34.11, -16))
+        func said(_ spots: [Coordinate?], of parts: [Int]?, beside: [Shot] = []) throws -> String? {
+            let days = spots.enumerated().map { Shot(at: $1, day: 1 + 3 * Double($0)) }
+            return try post(days, elsewhere: Self.living(at: Self.home) + beside, gatheredOf: parts)
+                .caption(for: Locale(identifier: "en_US")).place
+        }
+        let lone = [1, 1, 1, 1]
+        #expect(try said([island, island, island, island], of: lone) == "Small Island")
+        #expect(try said([island, island, nil, nil], of: lone) == nil)
+        #expect(try said([island, island, nil, nil], of: [2, 2]) == "Small Island")
+        #expect(try said([island, island, nil, island], of: lone, beside: [Shot(at: island, day: 7.04)]) == "Small Island")
+        #expect(try said([middle, old, middle, old], of: lone) == "Great Haven")
+        #expect(try said([middle, old, nil, nil], of: lone) == nil)
     }
 
     // MARK: - Where somebody lives

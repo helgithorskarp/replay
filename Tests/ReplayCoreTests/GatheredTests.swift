@@ -447,6 +447,27 @@ struct GatheredTests {
         queue.filter { $0.orderedAssetIDs.contains { $0.hasPrefix("baby") } }
     }
 
+    /// Two of a month were taken on an island, and nobody knows where the others were.
+    @Test(arguments: [(3, "May 2024"), (5, "Small Island")])
+    func aMonthIsOnlyOnAnIslandIfAllOfItIs(_ there: Int, _ heading: String) throws {
+        var input = life(babyDays: 0..<14)
+        let island = Set((0..<there).map { "baby-\($0)" })
+        for at in input.assets.indices where island.contains(input.assets[at].stableID) {
+            input.assets[at].coordinate = Coordinate(latitude: -44, longitude: -12)
+        }
+        input.placeNames = try GazetteerFixture.resolver(
+            [GazetteerFixture.town("Far Town", -30, -20, population: 60_000)],
+            lands: Lands("Small Island|island|XX|-44 -12 10||")
+        )
+        let first = try #require(ofTheBaby(ReplayPipeline.run(input).state.queue).first {
+            $0.orderedAssetIDs.contains("baby-0")
+        })
+        #expect(first.orderedAssetIDs.count == 4)
+        #expect(first.provenance.clusterID.hasPrefix("gathered:") == (there == 3))
+        #expect(island.isSuperset(of: first.orderedAssetIDs) == (there == 5))
+        #expect(first.headline == heading)
+    }
+
     /// What was gathered stays gathered when photographs come in, keeps its place and its
     /// heart, and no picture is shown twice or lost.
     @Test func whatWasGatheredOutlivesTheNextArrangement() throws {
