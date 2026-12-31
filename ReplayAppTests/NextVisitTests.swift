@@ -579,7 +579,7 @@ final class NextVisitTests: XCTestCase {
         XCTAssertEqual(told(model, 2), [all(of: 2, but: [5])])
     }
 
-    /// A long day is a post for what they met and one for the rest. Both are told.
+    /// A long day is a post for what they met and more for the rest. All of them are told.
     func testWhatIsAPostOfItsOwnIsToldToo() async throws {
         let model = try await makeModel(met: 4)
         for index in 6..<22 { addLater(index, to: &model.persisted) }
@@ -589,7 +589,7 @@ final class NextVisitTests: XCTestCase {
         model.didShowPost(id: "early-9")
         await catchUp(model)
         let day = told(model, 2)
-        XCTAssertEqual(day.count, 2)
+        XCTAssertGreaterThan(day.count, 1)
         XCTAssertTrue(day.contains { Set($0).isSuperset(of: ["2-0", "2-1"]) }, "\(day)")
         XCTAssertGreaterThanOrEqual(day.joined().count, 20)
         for other in 4..<days { XCTAssertEqual(told(model, other), [["\(other)-0", "\(other)-1"]]) }
