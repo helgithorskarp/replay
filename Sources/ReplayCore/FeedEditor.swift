@@ -1181,10 +1181,8 @@ extension FeedRanker {
         _ a: String, _ b: String, seated: Int, bars: RepeatBars, desk: EditorDesk
     ) -> Bool {
         guard let left = desk.assetsByID[a], let right = desk.assetsByID[b],
-              let lhs = desk.signals[a]?.featureVector,
-              let rhs = desk.signals[b]?.featureVector,
-              lhs.count >= 16, lhs.count == rhs.count,
-              let distance = ReplayMath.vectorDistance(lhs, rhs)
+              let lhs = desk.signals[a]?.look, let rhs = desk.signals[b]?.look,
+              lhs.count >= 16, lhs.count == rhs.count, let distance = lhs.distance(to: rhs)
         else { return false }
         let near = abs(left.creationDate.timeIntervalSince(right.creationDate))
             <= PostCandidateGenerator.sittingChainGap

@@ -616,10 +616,9 @@ extension FeedRanker {
         }
 
         func distance(_ id: String, _ other: String) -> Double {
-            ReplayMath.vectorDistance(
-                desk.signals[id]?.featureVector ?? [],
-                desk.signals[other]?.featureVector ?? []
-            ) ?? .infinity
+            guard let one = desk.signals[id]?.look, let two = desk.signals[other]?.look
+            else { return .infinity }
+            return one.distance(to: two) ?? .infinity
         }
 
         /// How different two pictures look, in units of what this library calls alike,

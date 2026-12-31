@@ -641,12 +641,16 @@ public final class PlaceNameResolver: @unchecked Sendable {
 
     // MARK: - Words
 
+    /// What a qualifier or a second name begins with: a comma, a bracket or a slash.
+    private static let qualifierStarts = Array(",([/".utf8)
+
     /// The part of a filed name a person would say, or nil for a place the
     /// file itself marks as gone.
     private func spokenName(at index: Int32, isTown: Bool) -> String? {
-        let raw = String(
-            decoding: nameBytes[nameRanges[Int(index)]], as: UTF8.self
-        )
+        let written = nameBytes[nameRanges[Int(index)]]
+        let raw = String(decoding: written, as: UTF8.self)
+        // Nearly every name is one without a qualifier, and that is seen at a glance.
+        guard written.contains(where: { Self.qualifierStarts.contains($0) }) else { return raw }
         guard !raw.contains("(historical)") else { return nil }
         // "Universal Studios, Hollywood", "Zürich (Kreis 1) / Lindenhof",
         // "Biel/Bienne": what follows is a qualifier or a second name. A

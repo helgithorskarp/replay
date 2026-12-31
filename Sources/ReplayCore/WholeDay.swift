@@ -83,9 +83,9 @@ extension FeedRanker {
         }
 
         func look(_ id: String, _ other: String) -> Double {
-            ReplayMath.vectorDistance(
-                context.signals[id]?.featureVector ?? [], context.signals[other]?.featureVector ?? []
-            ) ?? 2
+            guard let one = context.signals[id]?.look, let two = context.signals[other]?.look
+            else { return 2 }
+            return one.distance(to: two) ?? 2
         }
 
         /// The time between two groups of pictures, and how near the nearest two of them look.

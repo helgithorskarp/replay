@@ -145,7 +145,9 @@ public enum SessionClusterer {
     static let otherPhoneMark = "-elsewhere"
     /// The mark in the name of a sitting or an event.
     static func mark(of id: String) -> String {
-        [EventSegmenter.nobodysMark, otherPhoneMark].first(where: id.contains) ?? ""
+        // Both of them end in this, and most have neither.
+        guard ByteScan.firstOffset(of: "where", in: id) != nil else { return "" }
+        return [EventSegmenter.nobodysMark, otherPhoneMark].first(where: id.contains) ?? ""
     }
     /// There and back, with a picture at either end, nobody is as fast as this on land. Whoever
     /// flies does not come back twice before the next pause.
