@@ -679,6 +679,12 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertFalse(model.isLiked(left))
         XCTAssertTrue(model.lovedPosts.isEmpty)
         XCTAssertTrue(model.persisted.feedState.likedPostIDs.isEmpty)
+        // A second tap says that it was a slip, and a heart of days later is on what there is now.
+        model.toggleLike(left)
+        XCTAssertEqual(model.persisted.feedState.readerChoices.loved.map(\.post), [loved])
+        XCTAssertTrue(model.isLiked(left))
+        model.toggleLike(left)
+        model.heartsTakenAway[0].at -= .seconds(120)
         model.toggleLike(left)
         XCTAssertEqual(model.lovedPosts.map(\.id), ["left"])
     }

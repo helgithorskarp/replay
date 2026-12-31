@@ -1293,6 +1293,8 @@ final class ReachTests: XCTestCase {
         let stood = model.persisted.feedState.queue.prefix(above + 1).map(\.id)
         model.didShowPost(id: opening)
         model.didShowPost(id: stood[0], previousID: opening)
+        // The pager writes down the page they are on.
+        UserDefaults.standard.set(stood[0], forKey: AppModel.resumePostIDDefaultsKey)
         model.setSceneActive(false)
         await model.redraftUnread(passGen: model.passGeneration)
         XCTAssertEqual(model.persisted.feedState.queue.prefix(above + 1).map(\.id), stood)
