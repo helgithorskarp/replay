@@ -17,7 +17,16 @@ struct HeartTakenAway {
 extension AppModel {
     func isLiked(_ post: PostSpec) -> Bool {
         _ = persistedStateRevision
-        return persisted.feedState.readerChoices.hasAHeart(post)
+        return persisted.feedState.readerChoices.hasAHeart(post, without: wasDeleted)
+    }
+
+    /// Deleted in Photos, so no post can show it and a heart does not ask for it any more. With
+    /// access to some photographs only nobody knows that, nor while those of an earlier iPhone
+    /// are still arriving on this one.
+    func wasDeleted(_ id: String) -> Bool {
+        photoAuthorization == .authorized && isGone(id)
+            && persisted.checkpoint.libraryFingerprint != Self.chosenLibrary
+            && !persisted.feedState.readerChoices.isStillToArrive(id)
     }
 
     /// The post itself is kept, not its id, so it outlives the queue it came

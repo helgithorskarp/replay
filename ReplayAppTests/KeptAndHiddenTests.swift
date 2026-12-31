@@ -1,4 +1,5 @@
 #if DEBUG
+import Photos
 import ReplayCore
 import SwiftUI
 import UIKit
@@ -646,6 +647,40 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertEqual(Set(model.persisted.feedState.queue.map(\.id)), ["a", "b"])
         model.applyCropHintsAndHardFilters()
         XCTAssertEqual(model.persisted.feedState.queue.count, 2)
+    }
+
+    /// One of the photographs they loved was deleted, and an update tells the others in a post of
+    /// another name. It has its heart and its song, and one tap takes the heart back. Where the
+    /// photograph may only be out of sight, the heart is on no other post.
+    func testAHeartOutlivesADeletedPhotograph() throws {
+        let left = post("left", ["1", "2", "3"]), loved = post("loved", ["1", "2", "gone"])
+        let model = model([left, post("other", ["1", "4"])]) { state in
+            state.feedState.readerChoices.love(loved, at: .now)
+            state.feedState.likedPostIDs = ["loved"]
+        }
+        model.musicLibrary = try MusicLibrary.load()
+        let song = try XCTUnwrap(model.musicLibrary?.tracks.last?.id)
+        model.persisted.preferences.otherSongs["loved"] = [song]
+        for (access, list) in [
+            (PHAuthorizationStatus.limited, AppModel.chosenLibrary), (.authorized, AppModel.chosenLibrary),
+            (.limited, ""),
+        ] {
+            // Now, or when the library was listed last.
+            model.photoAuthorization = access
+            model.persisted.checkpoint.libraryFingerprint = list
+            XCTAssertFalse(model.isLiked(left))
+        }
+        model.photoAuthorization = .authorized
+        XCTAssertTrue(model.isLiked(left))
+        XCTAssertFalse(model.isLiked(model.posts[1]), "one that is still there is not in it")
+        XCTAssertEqual(model.song(for: left)?.id, song)
+        XCTAssertEqual(model.persisted.feedState.readerChoices.loved.map(\.post), [loved], "as it was given")
+        model.toggleLike(left)
+        XCTAssertFalse(model.isLiked(left))
+        XCTAssertTrue(model.lovedPosts.isEmpty)
+        XCTAssertTrue(model.persisted.feedState.likedPostIDs.isEmpty)
+        model.toggleLike(left)
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["left"])
     }
 
     /// Hidden twice, because it had come back under another id: shown again once.

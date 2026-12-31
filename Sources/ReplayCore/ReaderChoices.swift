@@ -42,8 +42,17 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
     /// given to a post whose photographs are all in this one. A remade feed may tell the same
     /// day with more of it around them.
     public func hasAHeart(_ post: PostSpec) -> Bool {
-        loved.contains { post.tellsAll(of: $0.post) }
+        hasAHeart(post, without: { _ in false })
     }
+
+    /// - Parameter isDeleted: what somebody has deleted in Photos can be in no post, and the heart
+    ///   is on the one that shows all the others.
+    public func hasAHeart(_ post: PostSpec, without isDeleted: (String) -> Bool) -> Bool {
+        loved.contains { post.tellsAll(of: $0.post, without: isDeleted) }
+    }
+
+    /// One of an earlier iPhone, of which nobody knows yet whether it comes to this one.
+    public func isStillToArrive(_ id: String) -> Bool { marks[id]?.isSought == true }
 
     public mutating func love(_ post: PostSpec, at date: Date) {
         guard !isLoved(post) else { return }
@@ -221,11 +230,14 @@ extension PostSpec {
         return Set(orderedAssetIDs) == Set(other.orderedAssetIDs)
     }
 
-    /// The same story, or one that shows every photograph of it.
-    public func tellsAll(of other: PostSpec) -> Bool {
-        tellsTheSameStory(as: other)
-            || !other.orderedAssetIDs.isEmpty
-                && other.orderedAssetIDs.allSatisfy(orderedAssetIDs.contains)
+    /// The same story, or one that shows every photograph of it that was not deleted, and at
+    /// least one.
+    public func tellsAll(
+        of other: PostSpec, without isDeleted: (String) -> Bool = { _ in false }
+    ) -> Bool {
+        if tellsTheSameStory(as: other) { return true }
+        let shown = other.orderedAssetIDs.filter(orderedAssetIDs.contains)
+        return !shown.isEmpty && other.orderedAssetIDs.allSatisfy { shown.contains($0) || isDeleted($0) }
     }
 
     /// The post without the photographs that fail the test, or nil when none

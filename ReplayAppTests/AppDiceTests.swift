@@ -457,7 +457,7 @@ final class DiceLife {
         case .unheart:
             guard let post = phone.post, model.isLiked(post) else { break }
             model.toggleLike(post)
-            loved.removeAll { post.tellsAll(of: $0) }
+            loved.removeAll { post.tellsAll(of: $0, without: model.wasDeleted) }
         case .loved:
             // Loved is opened, one heart may be taken away in there, and it is closed.
             guard !posts.isEmpty else { break }
@@ -466,7 +466,7 @@ final class DiceLife {
             if pick % 3 == 0, !shelf.isEmpty {
                 let post = shelf[pick % shelf.count]
                 model.toggleLike(post)
-                loved.removeAll { post.tellsAll(of: $0) }
+                loved.removeAll { post.tellsAll(of: $0, without: model.wasDeleted) }
                 // Its photographs may have left it since the heart was given.
                 loved.removeAll { mine in
                     !model.persisted.feedState.readerChoices.isLoved(mine) && mine.id == post.id

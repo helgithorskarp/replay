@@ -112,7 +112,8 @@ extension AppModel {
     private func names(of post: PostSpec) -> [String] {
         guard !persisted.preferences.otherSongs.isEmpty else { return [] }
         return [post.id] + (post.madeOf ?? []).map(\.id)
-            + persisted.feedState.readerChoices.loved.map(\.post).filter(post.tellsAll).map(\.id)
+            + persisted.feedState.readerChoices.loved.map(\.post)
+                .filter { post.tellsAll(of: $0, without: wasDeleted) }.map(\.id)
     }
 
     /// A feed made anew gives the same pictures another name. The song that was chosen for
@@ -122,7 +123,7 @@ extension AppModel {
         let kept = Set(feed.map(\.id) + persisted.feedState.readerChoices.loved.map(\.id))
         for post in old where !kept.contains(post.id) {
             guard let songs = persisted.preferences.otherSongs[post.id],
-                  let new = feed.first(where: { $0.tellsAll(of: post) }),
+                  let new = feed.first(where: { $0.tellsAll(of: post, without: wasDeleted) }),
                   persisted.preferences.otherSongs[new.id] == nil else { continue }
             persisted.preferences.otherSongs[new.id] = songs
             persisted.preferences.otherSongs[post.id] = nil

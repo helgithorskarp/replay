@@ -2247,7 +2247,7 @@ final class AppModel {
     }
 
     /// The library as it was listed last held only what somebody had picked for the app.
-    private static let chosenLibrary = "chosen"
+    static let chosenLibrary = "chosen"
 
     /// The list as the library gives it now, with what was earned by reading a
     /// file: whether a camera made it, that it came off the web, that Replay made it.
@@ -2833,7 +2833,7 @@ final class AppModel {
             guard !hiddenPhotographs.isEmpty,
                   post.orderedAssetIDs.allSatisfy(hiddenPhotographs.contains) else { return false }
             return hiddenStories.contains { $0.post.tellsTheSameStory(as: post) }
-                || post.id != heldPostID && !choices.hasAHeart(post)
+                || post.id != heldPostID && !choices.hasAHeart(post, without: wasDeleted)
         }
         persisted.feedState.queue = StreamingRevealPolicy.withoutWhatWasHidden(
             in: persisted.feedState.queue, postIDs: hiddenPosts, assetIDs: hiddenAssets,
