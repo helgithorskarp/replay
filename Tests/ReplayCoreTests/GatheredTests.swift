@@ -21,6 +21,7 @@ struct GatheredTests {
         var clip = false
         var favorite = false
         var place: String?
+        var spot: Coordinate?
         var holiday: String?
         var archetype = PostArchetype.heroShot
     }
@@ -76,7 +77,7 @@ struct GatheredTests {
         for (at, one) in (others.joined() + lone + unseen + queued).enumerated() {
             assets.append(AssetRecord(
                 stableID: one.id, creationDate: Self.may.addingTimeInterval((one.day + 0.5) * 86_400),
-                mediaType: LivePhotoTests.media(clip: one.clip), pixelWidth: 3024, pixelHeight: 4032,
+                coordinate: one.spot, mediaType: LivePhotoTests.media(clip: one.clip), pixelWidth: 3024, pixelHeight: 4032,
                 isFavorite: one.favorite
             ))
             var vector = [Double](repeating: 0, count: 512)
@@ -229,6 +230,22 @@ struct GatheredTests {
         }
         #expect(heading([nil, nil, nil]) == ["May 1 to 7, 2024"])
         #expect(heading(["Kyoto", nil, "Kyoto"]) == ["May 1 to 7, 2024"])
+    }
+
+    /// The child at home and the child on a journey are two things to remember, and the journey
+    /// has a place to name. A picture that knows no place says nothing against either.
+    @Test func aChildFarFromHomeIsNoDayOfItsMonth() {
+        func month(_ kilometres: Double?) -> [[String]] {
+            var month = babies([0, 3, 6, 9])
+            for at in month.indices { month[at].spot = Coordinate(latitude: 10, longitude: -30) }
+            month[2].spot = kilometres.map { Coordinate(latitude: 10 + $0 / 111.2, longitude: -30) }
+            return pictures(feed(month, unseen: atHome))
+        }
+        #expect(month(0) == [["d0", "d3", "d6", "d9"]])
+        #expect(month(nil) == [["d0", "d3", "d6", "d9"]])
+        #expect(month(40) == [["d0", "d3", "d6", "d9"]])
+        #expect(month(60) == [["d0", "d3", "d9"], ["d6"]])
+        #expect(month(1_500) == [["d0", "d3", "d9"], ["d6"]])
     }
 
     /// A heading that names a holiday is true of that day only, so such a picture joins no month.

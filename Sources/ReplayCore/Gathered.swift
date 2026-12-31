@@ -98,7 +98,9 @@ extension FeedRanker {
             for (at, post) in queue.enumerated()
             where at >= untouchedPosts && post.provenance.clusterID.hasPrefix(gathered)
                 && !read.contains(post.id) && !isJudged(post) {
-                let more = child.month(from: free, joining: post.orderedAssetIDs)
+                let more = child.inOneRegion(
+                    child.month(from: free, joining: post.orderedAssetIDs), with: post.orderedAssetIDs
+                )
                 guard let first = more.first else { continue }
                 var host = prepared[first.index]
                 host.spec = post
@@ -114,7 +116,9 @@ extension FeedRanker {
                     .sorted { ($0.day, $0.id) < ($1.day, $1.id) }
                 while let first = left.first {
                     var month = child.month(from: left, joining: [])
-                    if month.count >= least { join(month) } else { month = [first] }
+                    let near = child.inOneRegion(month)
+                    if near.count >= least { join(near) }
+                    if month.count < least { month = [first] }
                     left.removeAll { one in month.contains { $0.index == one.index } }
                 }
             }
@@ -513,11 +517,15 @@ extension FeedRanker {
         /// A child that lives here is there on every fourth day with pictures, and on five
         /// days at least, in the three months before and after.
         private static let around = 90, daysAtHome = 5, shareOfDays = 0.25
+        /// Kilometres. Farther apart it is a journey, and each of its pictures has a place to name.
+        private static let oneRegion = 50.0
 
         private let context: RankingContext
         private let day: (String) -> Int?
         private var days: Set<Int> = []
         private var itsDays: Set<Int> = []
+        /// Where its pictures were taken, of those that know it.
+        private var spots: [String: Coordinate] = [:]
 
         /// Nil where none of these pictures shows one, which is so for most people.
         init?(with alone: [String], context: RankingContext, day: @escaping (String) -> Int?) {
@@ -527,7 +535,10 @@ extension FeedRanker {
             for asset in context.assets where context.offered.contains(asset.stableID) {
                 guard let day = day(asset.stableID) else { continue }
                 days.insert(day)
-                if kind(asset.stableID) != nil { itsDays.insert(day) }
+                if kind(asset.stableID) != nil {
+                    itsDays.insert(day)
+                    spots[asset.stableID] = asset.coordinate
+                }
             }
         }
 
@@ -565,6 +576,22 @@ extension FeedRanker {
                 month.append(one)
             }
             return month
+        }
+
+        /// Those of a month that were taken where most of it was, and of two places the one where
+        /// the child is photographed more often. Who knows no place stays. What was far away
+        /// keeps its own post, and the months after it stay as they are.
+        func inOneRegion(_ month: [Lone], with own: [String] = []) -> [Lone] {
+            func isNear(_ one: Coordinate, _ two: Coordinate) -> Bool {
+                ReplayGeography.distanceKilometers(from: one, to: two) <= Self.oneRegion
+            }
+            let its = (own.isEmpty ? month.map(\.id) : own).compactMap { spots[$0] }
+            let most = its.map { spot in
+                (spot: spot, here: its.count { isNear($0, spot) },
+                 ever: spots.values.count { isNear($0, spot) })
+            }.max { ($0.here, $0.ever) < ($1.here, $1.ever) }
+            guard let most, !RuleSwitches.isDisabled("rank.childInOneRegion") else { return month }
+            return month.filter { spots[$0.id].map { isNear($0, most.spot) } ?? true }
         }
 
         private func isOneMonth(_ ids: [String]) -> Bool {
