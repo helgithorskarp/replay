@@ -2096,22 +2096,49 @@ final class AppModel {
         timesFilesWereHeard += 1
         // Only the ones there is news of: this runs under the reader's thumb, and
         // building the list and its index again takes longer the more there are.
-        for at in persisted.assets.indices {
-            let id = persisted.assets[at].stableID
-            let header = updates[id]
-            let origin = stagedOrigins[id]
+        for (id, at) in placesOfNews(in: updates) {
             // Whichever list the file was heard for: the scan and the reading ahead of the
             // reader each have one, and whoever is done first applies what both were told.
-            let clock = stagedClocks[id]
-            guard header != nil || origin != nil || clock != nil else { continue }
-            if let header { persisted.assets[at].hasCameraMetadata = header }
-            if let origin { persisted.assets[at].sourceHints.insert(origin) }
-            persisted.assets[at].hear(clock: clock)
+            if let header = updates[id] { persisted.assets[at].hasCameraMetadata = header }
+            if let origin = stagedOrigins[id] {
+                persisted.assets[at].sourceHints.insert(origin)
+            }
+            persisted.assets[at].hear(clock: stagedClocks[id])
             assetsByStableID[id] = persisted.assets[at]
         }
         updates.removeAll()
         stagedOrigins.removeAll()
         stagedClocks.removeAll()
+    }
+
+    /// Where the photographs stand in the list that a file has said something about.
+    ///
+    /// Two posts are read at a time, and sixty thousand records were walked for the one or
+    /// two of them. The library gives its list by date, so a few are looked up by theirs.
+    /// For many, or in a list that is in no order, one walk is quicker.
+    private func placesOfNews(in updates: [String: Bool]) -> [(id: String, at: Int)] {
+        let news = Set(updates.keys).union(stagedOrigins.keys).union(stagedClocks.keys)
+        if news.count * 16 < persisted.assets.count {
+            // One that has left the library since is in neither the list nor its index.
+            let known = news.filter { assetsByStableID[$0] != nil }
+            let places = known.compactMap { id in placeByDate(of: id).map { (id, $0) } }
+            if places.count == known.count { return places }
+        }
+        return persisted.assets.indices.compactMap { at in
+            let id = persisted.assets[at].stableID
+            return news.contains(id) ? (id, at) : nil
+        }
+    }
+
+    private func placeByDate(of id: String) -> Int? {
+        guard let date = assetsByStableID[id]?.creationDate else { return nil }
+        var low = 0, high = persisted.assets.count
+        while low < high {
+            let middle = (low + high) / 2
+            if persisted.assets[middle].creationDate < date { low = middle + 1 } else { high = middle }
+        }
+        return persisted.assets[low...].prefix { $0.creationDate == date }
+            .firstIndex { $0.stableID == id }
     }
 
     func reconcile(with assets: [AssetRecord]) async {

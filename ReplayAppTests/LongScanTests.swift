@@ -310,5 +310,55 @@ final class LongScanTests: XCTestCase {
             XCTAssertEqual(aside.unavailableAssetIDs, expected)
         }
     }
+
+    func testOneHeaderDoesNotWalkTheLibrary() {
+        let model = scanning()
+        model.persisted.assets = (0..<60_000).map { Self.record($0) }
+        model.rebuildAssetIndex()
+        let before = spent()
+        for number in 0..<100 {
+            var headers = ["photo-\(number * 599)": number.isMultiple(of: 2)]
+            model.stagedOrigins["photo-\(number * 599 + 1)"] = .savedFromWeb
+            model.applyCameraMetadataUpdates(&headers)
+        }
+        XCTAssertLessThan(spent() - before, 0.1)
+        for number in 0..<100 {
+            let at = number * 599
+            XCTAssertEqual(
+                model.persisted.assets[at].hasCameraMetadata, number.isMultiple(of: 2)
+            )
+            XCTAssertEqual(model.persisted.assets[at + 1].sourceHints, [.savedFromWeb])
+            XCTAssertEqual(model.assetsByStableID["photo-\(at)"], model.persisted.assets[at])
+        }
+        XCTAssertEqual(model.persisted.assets.count { $0.hasCameraMetadata != nil }, 100)
+    }
+
+    /// Several of one moment, one that has left the library, and a list in no order.
+    func testAHeaderFindsItsPhotograph() {
+        let model = scanning()
+        let burst = (0..<5).map { Self.record(50, id: "burst-\($0)") }
+        let sorted = (0..<50).map { Self.record($0) } + burst + (51..<100).map { Self.record($0) }
+        for list in [sorted, sorted.reversed()] {
+            model.persisted.assets = list
+            model.rebuildAssetIndex()
+            var headers = ["burst-3": true, "gone": true]
+            model.stagedClocks = ["photo-99": 540]
+            model.applyCameraMetadataUpdates(&headers)
+            XCTAssertTrue(headers.isEmpty)
+            XCTAssertEqual(
+                model.persisted.assets.filter { $0.hasCameraMetadata == true }.map(\.id),
+                ["burst-3"]
+            )
+            XCTAssertEqual(
+                model.persisted.assets.filter { $0.headerClock != nil }.map(\.id), ["photo-99"]
+            )
+            // Many at once.
+            headers = Dictionary(uniqueKeysWithValues: list.map { ($0.id, false) })
+            model.applyCameraMetadataUpdates(&headers)
+            for all in [model.persisted.assets, Array(model.assetsByStableID.values)] {
+                XCTAssertTrue(all.allSatisfy { $0.hasCameraMetadata == false })
+            }
+        }
+    }
 }
 #endif
