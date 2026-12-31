@@ -65,6 +65,9 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     var changedAssetIDs: Set<String>?
     /// When iCloud was asked for a photograph in vain. It is asked again a day later.
     var didNotComeAt: [String: Date]?
+    /// The same while nothing came at all, so that nobody knows whose fault it was
+    /// (`PicturesNobodyGot`). A new program asks for them once a day as well.
+    var nobodyGotAt: [String: Date]?
     /// Somebody has tapped "Fetch over Wi-Fi", and it is not done yet.
     var isAskedToFetch: Bool?
 
@@ -122,6 +125,7 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         neverLookedAt = try container.decodeIfPresent(Int.self, forKey: .neverLookedAt)
         changedAssetIDs = try container.decodeIfPresent(Set<String>.self, forKey: .changedAssetIDs)
         didNotComeAt = try container.decodeIfPresent([String: Date].self, forKey: .didNotComeAt)
+        nobodyGotAt = try container.decodeIfPresent([String: Date].self, forKey: .nobodyGotAt)
         isAskedToFetch = try container.decodeIfPresent(Bool.self, forKey: .isAskedToFetch)
     }
 }

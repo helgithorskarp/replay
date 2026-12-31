@@ -1643,6 +1643,17 @@ final class PassTests: XCTestCase {
         XCTAssertFalse(nobody.noteAnswer(over: 3).again)
         nobody.beginPass()
         XCTAssertFalse(nobody.noteFailure(of: "c", over: 2, at: now))
+        // The next program counts its connections anew, and its first is no other one.
+        var next = PicturesNobodyGot(askedAt: nobody.askedAt)
+        XCTAssertEqual(next.askedAt, ["c": now])
+        XCTAssertTrue(next.isInDoubt("c", over: 0, at: now))
+        next.noteFirstConnection(7)
+        next.noteFirstConnection(8)
+        XCTAssertTrue(next.isInDoubt("c", over: 7, at: now))
+        XCTAssertFalse(next.isInDoubt("c", over: 7, at: tomorrow))
+        XCTAssertFalse(next.isInDoubt("c", over: 8, at: now))
+        XCTAssertTrue(next.noteFailure(of: "c", over: 8, at: now))
+        XCTAssertNil(next.askedAt)
     }
 
     /// Wi-Fi without internet, and an hour later one that works. All of them are asked for again,
@@ -1768,6 +1779,114 @@ final class PassTests: XCTestCase {
         model.storageIsFull = false
         XCTAssertEqual(model.whoAsks, .fetchWaiting, "their wish holds until it is done")
         model.passRunningReason = nil
+    }
+
+    // MARK: Asked once a day, and answered by iCloud only
+
+    /// One photograph is all that waits, and it never comes. The app is opened five times on one
+    /// day, each time as a new program, over the same Wi-Fi.
+    func testWhatNeverComesIsAskedForOnceADayHoweverOftenTheAppIsOpened() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (first, phone, ids) = try await libraryModel(2)
+        first.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+        first.persisted.checkpoint.copies = [ids[1]]
+        first.persisted.signals[ids[1]]?.textReadLongestSide = nil
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        /// The app is opened, and everything it begins by itself is done.
+        func open(_ model: AppModel) async {
+            model.persistence = AppPersistence(root: phone.folder)
+            model.photoAuthorization = .authorized
+            // With their prints, or whoever waits would be looked at again for them.
+            for id in ids {
+                try? await model.persistence.appendEmbedding(assetID: id, vector: [1, 0])
+            }
+            model.picturesToRead.photograph = { id, mayFetch in
+                guard id == ids[1] else {
+                    return VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: false) }
+                }
+                if mayFetch { asked.withLock { $0 += 1 } }
+                return nil
+            }
+            model.checkLibrary()
+            await model.libraryCheck?.value
+            await model.indexTask?.value
+        }
+        var model = first
+        await open(model)
+        XCTAssertEqual(asked.withLock { $0 }, 1)
+        for _ in 0..<4 {
+            model = try await reopened(model)
+            XCTAssertFalse(model.hasDeferredFetchWork, "no night is asked for it either")
+            await open(model)
+            XCTAssertEqual(model.passesEnteredThisProcess, 0)
+        }
+        XCTAssertEqual(asked.withLock { $0 }, 1)
+        XCTAssertEqual(model.deferredAssetCount, 1, "Settings says that it is in iCloud")
+        // Over the next Wi-Fi once more, and then not before tomorrow.
+        for _ in 0..<2 {
+            DeferredFetchGate.shared.pretended = Self.underground
+            DeferredFetchGate.shared.pretended = Self.home
+            await open(model)
+            XCTAssertEqual(asked.withLock { $0 }, 2)
+            model = try await reopened(model)
+        }
+        model = try await reopened(model) {
+            $0.checkpoint.didNotComeAt?[ids[1]] = .now.addingTimeInterval(-90_000)
+        }
+        await open(model)
+        XCTAssertEqual(asked.withLock { $0 }, 3)
+    }
+
+    /// Three photographs wait beside one that was cropped, and iCloud is silent. The crop is
+    /// looked at on the phone, and that is no answer of iCloud. An hour later the Wi-Fi works.
+    func testWhatIsOnThePhoneDoesNotSayThatICloudAnswers() async throws {
+        for isCropped in [false, true] {
+            DeferredFetchGate.shared.pretended = Self.underground
+            let (model, _, ids) = try await libraryModel(6) {
+                if isCropped { $0[1].pixelWidth += 300 }
+            }
+            let away = Set(ids[1...4])
+            model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+            model.persisted.checkpoint.copies = away
+            for id in ids[2...4] { model.persisted.signals[id]?.textReadLongestSide = nil }
+            model.picturesToRead.photograph = { id, _ in
+                away.contains(id) ? nil
+                    : VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: false) }
+            }
+            await model.indexLibrary(reason: .libraryChange)
+            await model.indexTask?.value
+            DeferredFetchGate.shared.pretended = Self.home
+            await model.indexLibrary(reason: .libraryChange)
+            await model.indexTask?.value
+            XCTAssertNil(model.persisted.checkpoint.didNotComeAt, "cropped: \(isCropped)")
+
+            DeferredFetchGate.shared.pretended = Self.underground
+            DeferredFetchGate.shared.pretended = Self.home
+            model.picturesToRead = Self.pictures(away: away)
+            await model.indexLibrary(reason: .libraryChange)
+            await model.indexTask?.value
+            XCTAssertEqual(ids.filter(model.needsWords), [], "cropped: \(isCropped)")
+        }
+    }
+
+    /// The cropped picture comes out of iCloud and is somebody's passport. The other three of its
+    /// post stay up.
+    func testACropThatMayNotBeShownTakesOnlyItselfAway() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, _, ids) = try await libraryModel(4) { $0[1].pixelWidth += 300 }
+        model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+        model.persisted.feedState.queue = [Self.post(of: ids)]
+        model.picturesToRead = Self.pictures(away: [ids[1]])
+        model.vision = VisionAdapter(reader: WordReader { _, _ in
+            ["PASSPORT", "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
+             "L898902C36UTO7408122F1204159ZE184226B<<<<<10"].map {
+                RecognizedTextLine(text: $0, confidence: 1)
+            }
+        }, isInBackground: { false })
+        await model.indexLibrary(reason: .libraryChange)
+        await model.indexTask?.value
+        XCTAssertTrue(model.wasRefused(ids[1]))
+        XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [[ids[0], ids[2], ids[3]]])
     }
 }
 #endif

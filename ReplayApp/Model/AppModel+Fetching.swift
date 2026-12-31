@@ -200,6 +200,7 @@ extension AppModel {
         if picturesNobodyGot.noteFailure(of: id, over: DeferredFetchGate.shared.changes) {
             putOffForADay(id)
         }
+        persisted.checkpoint.nobodyGotAt = picturesNobodyGot.askedAt
     }
 
     func putOffForADay(_ id: String) {

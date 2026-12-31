@@ -153,7 +153,7 @@ extension AppModel {
                 if let origin = result.origin {
                     stagedOrigins[result.assetID] = origin
                 }
-                // Every one that was waiting has kept its reason until now.
+                // One that was found on the phone says nothing about iCloud.
                 if result.failureReason == Self.failedFetchReason,
                    assetsByStableID[result.assetID].map(Self.isTooLongToFetch) != true {
                     if wasJustAsleep || !mayStillFetch() {
@@ -161,8 +161,7 @@ extension AppModel {
                     } else {
                         noteFetch(of: result.assetID, came: false)
                     }
-                } else if result.signals != nil,
-                          persisted.ioFailureReasons[result.assetID] == Self.deferredFetchReason {
+                } else if result.wasFetched {
                     noteFetch(of: result.assetID, came: true)
                 }
                 if let clock = result.clock { stagedClocks[result.assetID] = clock }

@@ -25,6 +25,10 @@ extension AppModel {
             // The running pass goes on with the list it began with, for minutes.
             if differs, isIndexing { await takeOutWhatWentWhileReading() }
             var isOwed = differs || isBehind
+            if !picturesNobodyGot.ids.isEmpty {
+                _ = await DeferredFetchGate.shared.reading()
+                picturesNobodyGot.noteFirstConnection(DeferredFetchGate.shared.changes)
+            }
             // Over the network there is, iCloud was asked already.
             if !isOwed, hasDeferredFetchWork,
                askedICloudAtChange != DeferredFetchGate.shared.changes {
@@ -309,6 +313,8 @@ extension AppModel {
         persisted.checkpoint.changedAssetIDs = left.isEmpty ? nil : left
         clearedAssetIDs.subtract(changed)
         enforceHardExclusions()
+        // One that may not be shown leaves its post, and not the post the feed.
+        if !changed.isEmpty { await readTheRestOfTheFeed(passGen: passGen) }
     }
 
     // MARK: Reading them

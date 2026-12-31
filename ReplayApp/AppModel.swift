@@ -625,6 +625,7 @@ final class AppModel {
         // one through may have moved on already.
         guard !stateLoaded else { return }
         persisted = state
+        picturesNobodyGot = PicturesNobodyGot(askedAt: state.checkpoint.nobodyGotAt)
         indexNeedsSaving = false
         feedLength = persisted.feedState.queue.count
         // Tens of megabytes that only grouping reads. The feed does not wait
@@ -918,6 +919,7 @@ final class AppModel {
         // Pictures to read words off are another matter (`mayFetchToRead`). They go by
         // what was heard last, so every pass waits here until something was.
         let reading = await DeferredFetchGate.shared.reading()
+        picturesNobodyGot.noteFirstConnection(DeferredFetchGate.shared.changes)
         indexingAllowsNetworkFetch = Self.passMayFetch(
             reason: whoAsks ?? reason,
             waiting: awaitedAssetCount,
@@ -1924,6 +1926,8 @@ final class AppModel {
         let visionDuration: Duration
         /// Only a small copy of it is on the phone, or of a clip its poster.
         var isCopy = false
+        /// It has just come out of iCloud.
+        var wasFetched = false
     }
 
     /// Whether looking at this photograph should also find out if a camera
@@ -1970,7 +1974,8 @@ final class AppModel {
             failureReason: String? = nil,
             wasCancelled: Bool = false,
             visionDuration: Duration,
-            isCopy: Bool = false
+            isCopy: Bool = false,
+            wasFetched: Bool = false
         ) -> ScoredAsset {
             ScoredAsset(
                 sequence: sequence,
@@ -1985,13 +1990,15 @@ final class AppModel {
                 origin: origin,
                 clock: clock,
                 visionDuration: visionDuration,
-                isCopy: isCopy
+                isCopy: isCopy,
+                wasFetched: wasFetched
             )
         }
         let visionStart = ContinuousClock.now
         do {
             let analysis: VisionAnalysis
             let isCopy: Bool
+            var wasFetched = false
             if record.mediaType == .video {
                 // No film is downloaded to be judged: its poster will do, and one film can
                 // outweigh a hundred photographs. One that is too long will never be
@@ -2011,6 +2018,7 @@ final class AppModel {
                         assetID: assetID, image: poster.picture
                     )
                     isCopy = true
+                    wasFetched = poster.way == .network
                 } else {
                     throw LocalMediaError.notAvailable
                 }
@@ -2037,6 +2045,7 @@ final class AppModel {
                     assetID: assetID, image: fetched.picture
                 )
                 isCopy = fetched.isCopy
+                wasFetched = fetched.way == .network
             }
             return outcome(
                 signals: analysis.signals,
@@ -2044,7 +2053,7 @@ final class AppModel {
                 fullFeatureVector: analysis.fullFeatureVector,
                 plate: analysis.plate,
                 visionDuration: visionStart.duration(to: .now),
-                isCopy: isCopy
+                isCopy: isCopy, wasFetched: wasFetched
             )
         } catch is CancellationError {
             return outcome(
@@ -2974,6 +2983,7 @@ final class AppModel {
     func replacePersistedStateForTesting(_ state: PersistedReplayState) {
         holdsTestState = true
         persisted = state
+        picturesNobodyGot = PicturesNobodyGot(askedAt: state.checkpoint.nobodyGotAt)
         clearedAssetIDs = []
         rebuildAssetIndex()
         keepShowingWhatWasNeverMeasured()

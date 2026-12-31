@@ -263,6 +263,7 @@ extension AppModel {
         let (atFault, again) = picturesNobodyGot
             .noteAnswer(over: DeferredFetchGate.shared.changes)
         atFault.forEach(putOffForADay)
+        if persisted.checkpoint.nobodyGotAt != nil { persisted.checkpoint.nobodyGotAt = nil }
         if again { askedICloudAtChange = nil }
     }
 }
@@ -274,7 +275,8 @@ extension AppModel {
 /// or when it did not come the second time either: over another one, or a day later.
 struct PicturesNobodyGot {
     private struct Try {
-        var connection: Int
+        /// Nil is that of an earlier program, until this one has heard of its first.
+        var connection: Int?
         var at: Date
         var isOfThisPass = true
     }
@@ -285,6 +287,19 @@ struct PicturesNobodyGot {
     private var inDoubt: [String: Try] = [:]
 
     var ids: Set<String> { Set(inDoubt.keys) }
+
+    /// When each was asked for. That is what the next program knows of them.
+    var askedAt: [String: Date]? { inDoubt.isEmpty ? nil : inDoubt.mapValues(\.at) }
+
+    init(askedAt: [String: Date]? = nil) {
+        inDoubt = (askedAt ?? [:]).mapValues { Try(at: $0, isOfThisPass: false) }
+    }
+
+    /// Nobody can tell whether it is the one an earlier program asked over. It counts as that
+    /// one, or every start of the app would ask again.
+    mutating func noteFirstConnection(_ connection: Int) {
+        for id in ids where inDoubt[id]?.connection == nil { inDoubt[id]?.connection = connection }
+    }
 
     mutating func beginPass() {
         isAnswered = false
@@ -318,7 +333,7 @@ struct PicturesNobodyGot {
     /// Asking for it again now would tell nobody anything.
     func isInDoubt(_ id: String, over connection: Int, at now: Date = .now) -> Bool {
         inDoubt[id].map {
-            $0.connection == connection && now.timeIntervalSince($0.at) < 86_400
+            ($0.connection ?? connection) == connection && now.timeIntervalSince($0.at) < 86_400
         } == true
     }
 }
