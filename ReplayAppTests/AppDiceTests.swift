@@ -480,9 +480,11 @@ final class DiceLife {
             broughtBack.remove(post.id)
             putAway += 1
         case .undo:
-            guard let id = model.justHidden?.postID else { break }
+            guard let hidden = model.justHidden?.slot.post else { break }
+            let id = hidden.id
             model.undoHide()
             hiddenStories.removeAll { $0.id == id }
+            nothingElseHides(hidden.orderedAssetIDs)
             broughtBack.insert(id)
         case .never:
             guard let post = phone.post else { break }
@@ -500,6 +502,7 @@ final class DiceLife {
             } else {
                 mayBeShown(item)
             }
+            nothingElseHides(item.assetIDs)
             broughtBack.formUnion(Set(phone.posts.map(\.id)).subtracting(orderBefore))
         case .unhideAll:
             // What is not in the list, or from before the year, stays where it is.
@@ -510,6 +513,7 @@ final class DiceLife {
             model.showAllHiddenAgain()
             hiddenStories.removeAll { ids.contains("story:" + $0.id) }
             items.filter { !$0.isStory }.forEach(mayBeShown)
+            for item in items { nothingElseHides(item.assetIDs) }
             broughtBack.formUnion(Set(phone.posts.map(\.id)).subtracting(orderBefore))
         case .photo: arrive(1, pick: pick, today: true)
         case .photos: arrive(2 + pick % 12, pick: pick, today: pick % 2 == 0)
@@ -593,6 +597,12 @@ final class DiceLife {
             guard !own || "photos:" + post.id == line else { return post }
             return post.keepingOnly { !item.assetIDs.contains($0) }
         }
+    }
+
+    /// What was asked for is in the feed, also when other hidden posts had all of it.
+    private func nothingElseHides(_ back: [String]) {
+        guard Set(back).isSubset(of: hiddenStories.flatMap(\.orderedAssetIDs)) else { return }
+        hiddenStories = hiddenStories.compactMap { $0.keepingOnly { !back.contains($0) } }
     }
 
     private func forgetTheReader() {

@@ -628,6 +628,56 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertFalse(model.indexNeedsSaving, "nothing changed")
     }
 
+    /// The app was ended right after a story was hidden, and comes back with the feed of a
+    /// moment earlier, in which one of the hidden photographs stood alone.
+    func testAPhotographOfAHiddenStoryDoesNotStandAloneAfterwards() {
+        let story = post("story", ["1", "2", "3"]), other = post("other", ["4", "5"])
+        let feed = [post("alone", ["1"]), post("two", ["5", "2"]), post("half", ["3", "6"]), post("b", ["7"])]
+        func left(_ edit: (inout PersistedReplayState) -> Void = { _ in }) -> AppModel {
+            let model = model(feed) { state in
+                for hidden in [story, other] {
+                    state.preferences.hiddenPostIDs.insert(hidden.id)
+                    state.feedState.readerChoices.hide(
+                        HiddenChoice(post: hidden, hiddenAt: .now, isStory: true)
+                    )
+                }
+                edit(&state)
+            }
+            model.leaveOutWhatWasHidden()
+            return model
+        }
+        XCTAssertEqual(left().persisted.feedState.queue.map(\.id), ["half", "b"])
+        let loved = left { $0.feedState.readerChoices.love(feed[0], at: .now) }
+        XCTAssertEqual(loved.persisted.feedState.queue.map(\.id), ["alone", "half", "b"])
+
+        // Nothing goes from under somebody's eyes.
+        let reader = model(feed)
+        reader.didShowPost(id: "alone")
+        reader.persisted.feedState.readerChoices.hide(
+            HiddenChoice(post: story, hiddenAt: .now, isStory: true)
+        )
+        reader.applyCropHintsAndHardFilters()
+        XCTAssertEqual(reader.persisted.feedState.queue.map(\.id), feed.map(\.id))
+    }
+
+    /// Part of another hidden story, and asked for by name.
+    func testWhatIsShownAgainStaysBesideAHiddenStoryThatHadIt() throws {
+        let one = post("one", ["1"]), story = post("story", ["1", "2"])
+        for isUndone in [false, true] {
+            let model = model([one, story, post("b", ["3"])])
+            model.hide(post: story)
+            model.hide(post: one)
+            if isUndone {
+                model.undoHide()
+            } else {
+                model.showAgain(try XCTUnwrap(model.hiddenItems.first { $0.id == "story:one" }))
+            }
+            model.applyCropHintsAndHardFilters()
+            XCTAssertEqual(Set(model.persisted.feedState.queue.map(\.id)), ["one", "b"])
+            XCTAssertEqual(model.hiddenItems.map(\.assetIDs), [["2"]], "and what is left of it is still hidden")
+        }
+    }
+
     /// A feed that is still being made. Somebody has turned to these posts of it. The pass
     /// has begun, and stands still.
     private func making(_ posts: [PostSpec], shown: [String]) async -> AppModel {
@@ -818,6 +868,75 @@ final class KeptAndHiddenTests: XCTestCase {
             XCTAssertTrue(model.persisted.feedState.hiddenAssetIDs.isEmpty)
             XCTAssertEqual(Set(model.persisted.feedState.queue.flatMap(\.orderedAssetIDs)), ["1", "2", "3"])
         }
+    }
+
+    /// Every post is hidden, and the hearts are where they always are.
+    func testAnEmptyFeedLeadsToTheLovedPosts() async throws {
+        let only = post("only", ["1", "2"])
+        let model = model([only])
+        let size = ReplayStyle.glass
+        /// The middle dot of the menu, at the end of the line with the name of the app.
+        func menu() async throws -> Double {
+            let page = try await PageSnapshot.of(
+                EmptyFeedView(showSettings: {}).environment(model),
+                size: CGSize(width: size.width, height: size.height)
+            )
+            let glass = 2 * ReplayStyle.button - ReplayStyle.capsule.width
+            return page.colour(
+                x: size.width - ReplayStyle.margin - ReplayStyle.button / 2 + glass / 2,
+                y: ReplayStyle.wordmarkCentre
+            ).green
+        }
+        model.hide(post: only)
+        let without = try await menu()
+        XCTAssertLessThan(without, 0.5, "nothing is loved")
+        model.persisted.feedState.readerChoices.love(only, at: .now)
+        model.publishPersistedState()
+        let with = try await menu()
+        XCTAssertGreaterThan(with, 0.7)
+    }
+
+    /// A post that was put together from others, or took pictures in, goes by its parts. The
+    /// photograph that is out of reach is in one of them, and stays hidden.
+    func testAJoinedPostComesBackWithoutThePhotographOutOfReach() throws {
+        for parts in [[["1", "2"], ["3"]], [["1", "2"]], [["1", "2", "3"]]] {
+            var joined = post("a", ["1", "2", "3"])
+            joined.madeOf = parts.enumerated().map { post("p\($0)", $1) }
+            let model = model([joined, post("b", ["9"])])
+            model.neverShowMedia(in: joined)
+            model.persisted.assets.removeAll { $0.stableID == "2" }
+            model.rebuildAssetIndex()
+            model.showAgain(try XCTUnwrap(model.hiddenItems.first))
+            XCTAssertEqual(
+                Set(model.persisted.feedState.queue.flatMap(\.orderedAssetIDs)), ["1", "3", "9"], "\(parts)"
+            )
+            XCTAssertEqual(model.persisted.feedState.hiddenAssetIDs, ["2"])
+        }
+    }
+
+    /// In the feed such a post goes. In Loved it stays, and says when its photograph was taken.
+    func testALovedPostSaysWhenWhatIsLeftOfItWasTaken() throws {
+        func day(_ year: Int) -> Date {
+            Calendar.current.date(from: DateComponents(year: year, month: 6, day: 15, hour: 12))!
+        }
+        var story = post("a", ["1", "2"])
+        story.archetype = .thenAndNow
+        story.captionInputs = CaptionInputs(startDate: day(2015), endDate: day(2024), season: .summer, assetCount: 2)
+        let model = model([story, post("b", ["3"])]) { state in
+            state.assets[0].creationDate = day(2015)
+            state.assets[1].creationDate = day(2024)
+        }
+        model.toggleLike(story)
+        model.persisted.feedState.queue.removeAll { $0.id == "a" }
+        model.publishPersistedState()
+        XCTAssertTrue(try XCTUnwrap(model.lovedPosts.first).caption().date.contains("2015"))
+        model.persisted.assets.removeAll { $0.stableID == "1" }
+        model.rebuildAssetIndex()
+        model.publishPersistedState()
+        let left = try XCTUnwrap(model.lovedPosts.first)
+        XCTAssertEqual(left.orderedAssetIDs, ["2"])
+        XCTAssertFalse(left.caption().date.contains("2015"), left.caption().date)
+        XCTAssertTrue(left.caption().date.contains("2024"), left.caption().date)
     }
 
     func testPhotosHiddenByAnEarlierVersionAreListed() throws {

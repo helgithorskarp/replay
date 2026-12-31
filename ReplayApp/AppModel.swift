@@ -2798,16 +2798,18 @@ final class AppModel {
         let ranges = persisted.feedState.excludedDateRanges
         let hiddenPosts = persisted.preferences.hiddenPostIDs
         // A pass that began before a story was hidden can bring it back under another
-        // id. Found by one of its photographs: there can be thousands of posts and
-        // hundreds of hidden ones.
-        let hiddenStories = Dictionary(
-            grouping: persisted.feedState.readerChoices.hidden.filter(\.isStory).map(\.post)
-        ) { $0.orderedAssetIDs.min() }
+        // id, and an app that was ended before the feed was written has an older one, where
+        // a part of the story can be a post of its own. Asked by photograph first: there
+        // can be thousands of posts and hundreds of hidden ones.
+        let choices = persisted.feedState.readerChoices
+        let hiddenStories = choices.hidden.filter(\.isStory)
+        let hiddenPhotographs = Set(hiddenStories.flatMap(\.assetIDs))
         func isHidden(_ post: PostSpec) -> Bool {
             if hiddenPosts.contains(post.id) { return true }
-            guard !hiddenStories.isEmpty else { return false }
-            return hiddenStories[post.orderedAssetIDs.min()]?
-                .contains { $0.tellsTheSameStory(as: post) } == true
+            guard !hiddenPhotographs.isEmpty,
+                  post.orderedAssetIDs.allSatisfy(hiddenPhotographs.contains) else { return false }
+            return hiddenStories.contains { $0.post.tellsTheSameStory(as: post) }
+                || post.id != heldPostID && !choices.hasAHeart(post)
         }
         persisted.feedState.queue = StreamingRevealPolicy.withoutWhatWasHidden(
             in: persisted.feedState.queue, postIDs: hiddenPosts, assetIDs: hiddenAssets,

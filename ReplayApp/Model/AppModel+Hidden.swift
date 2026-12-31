@@ -66,6 +66,7 @@ extension AppModel {
         guard let hidden = justHidden else { return }
         justHidden = nil
         forgetHiding(postID: hidden.postID)
+        takeOutOfHiddenStories(hidden.slot.post)
         persisted.feedState.restore(hidden.slot)
         if persisted.feedState.streamingReveal?.revealedPostIDs
             .contains(hidden.postID) == true {
@@ -117,6 +118,25 @@ extension AppModel {
         persisted.feedState.readerChoices.hidden.removeAll {
             $0.isStory && ids.contains($0.id)
         }
+    }
+
+    /// A post that shows only what other hidden stories have is hidden with them. Once it is
+    /// asked for they have it no longer.
+    private func takeOutOfHiddenStories(_ post: PostSpec) {
+        let choices = persisted.feedState.readerChoices.hidden, back = Set(post.orderedAssetIDs)
+        guard back.isSubset(of: choices.filter(\.isStory).flatMap(\.assetIDs)) else { return }
+        persisted.feedState.readerChoices.hidden = choices.compactMap { choice in
+            guard choice.isStory, !back.isDisjoint(with: choice.assetIDs) else { return choice }
+            var choice = choice
+            guard let left = choice.post.telling(
+                only: { !back.contains($0) }, assets: assetsByStableID, deviceTimeZone: .current
+            ) else { return nil }
+            choice.post = left
+            return choice
+        }
+        let gone = Set(choices.map(\.id))
+            .subtracting(persisted.feedState.readerChoices.hidden.map(\.id))
+        persisted.preferences.hiddenPostIDs.subtract(gone)
     }
 
     /// The feed as the pipeline should see it. While a hidden story can still
@@ -275,6 +295,7 @@ extension AppModel {
             }, assets: assetsByStableID, deviceTimeZone: .current),
                 !queue.contains(where: { $0.tellsTheSameStory(as: post) })
             else { continue }
+            takeOutOfHiddenStories(post)
             persisted.feedState.insert(post, after: predecessor)
             if let promised {
                 if promised.isEmpty, predecessor == nil {

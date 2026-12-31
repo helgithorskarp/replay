@@ -70,6 +70,7 @@ private extension MessageScreen.Words {
 /// Why there is no feed, and what can be done about it.
 struct EmptyFeedView: View {
     @Environment(AppModel.self) private var model
+    @Environment(FeedLook.self) private var look: FeedLook?
     let showSettings: () -> Void
     /// Nil until the first answer, so neither version of the iCloud page
     /// shows for a moment and is taken back.
@@ -80,7 +81,31 @@ struct EmptyFeedView: View {
             // There is no header here, and the name of the app stays where it is
             // on every other screen.
             .overlay(alignment: .topLeading) { Wordmark() }
+            .overlay { if !model.lovedPosts.isEmpty { menu.pinnedAsHeader() } }
+            .accessibilityHidden(model.lovedShelf != nil)
             .task(id: model.emptyFeed) { await followWiFi() }
+    }
+
+    /// The menu of the feed in its place, for as long as there is something in Loved.
+    private var menu: some View {
+        ControlCapsule {
+            Menu {
+                Button("Loved", systemImage: "heart", action: showLoved)
+                Button("Settings", systemImage: "gearshape", action: showSettings)
+            } label: {
+                ControlSign(systemImage: "ellipsis")
+            }
+            .menuOrder(.fixed)
+            .accessibilityLabel("Menu")
+            .accessibilityShowsLargeContentViewer { Label("Menu", systemImage: "ellipsis") }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    private func showLoved() {
+        // The way out stands up there.
+        look?.showTop()
+        withAnimation(ReplayStyle.reducedMotion) { model.lovedShelf = model.lovedPosts }
     }
 
     /// The post that was just hidden was the only one. Its message would stand on

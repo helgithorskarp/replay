@@ -68,6 +68,10 @@ extension PostSpec {
             whole.captionInputs = facts(
                 for: madeOf.filter { !Set(kept).isDisjoint(with: $0.orderedAssetIDs) }, of: madeOf
             )
+            // Whoever asks later what it was made of gets nothing back that is not shown.
+            left.madeOf = madeOf.compactMap {
+                $0.telling(only: kept.contains, assets: assets, deviceTimeZone: deviceTimeZone)
+            }
         }
         return whole.telling(left, assets: assets, deviceTimeZone: deviceTimeZone)
     }

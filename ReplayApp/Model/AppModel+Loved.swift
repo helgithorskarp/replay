@@ -36,8 +36,10 @@ extension AppModel {
         // The feed's own copy of a post it still has, so its pages look the
         // same in both places.
         let current = Dictionary(posts.map { ($0.id, $0) }) { first, _ in first }
-        return persisted.feedState.readerChoices.readableLoved {
-            assetsByStableID[$0] != nil && !hidden.contains($0)
+        return persisted.feedState.readerChoices.loved.compactMap {
+            $0.post.telling(only: {
+                assetsByStableID[$0] != nil && !hidden.contains($0)
+            }, assets: assetsByStableID, deviceTimeZone: .current)
         }.map { post in
             guard let shown = current[post.id],
                   shown.orderedAssetIDs == post.orderedAssetIDs else { return post }
