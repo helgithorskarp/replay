@@ -187,11 +187,16 @@ extension AppModel {
     func shareName(for items: [ShareItem], of post: PostSpec) -> String {
         guard post.captionInputs?.savedIn == nil, let id = items.first?.assetIDs.first,
               let record = assetRecord(for: id) else { return ReplayMark.software }
-        let day = post.spokenDate(of: record).formatted(
+        let day = toldDate(of: record, in: post).formatted(
             Date.ISO8601FormatStyle(timeZone: post.spokenTimeZone(of: record))
                 .year().month().day()
         )
         return "\(ReplayMark.software) \(day)"
+    }
+
+    /// On the day the page says: a party that went on past midnight is of the day it began.
+    private func toldDate(of record: AssetRecord, in post: PostSpec) -> Date {
+        min(post.spokenDate(of: record), post.endOfItsEvening ?? .distantFuture)
     }
 
     /// "5 July 2025", or "5 photos, 5 July 2025": the head of the share sheet. Never
@@ -199,7 +204,7 @@ extension AppModel {
     /// 2026".
     func shareTitle(for items: [ShareItem], of post: PostSpec) -> String {
         let records = items.flatMap(\.assetIDs).compactMap { assetRecord(for: $0) }
-        let days = records.map(post.spokenDate(of:))
+        let days = records.map { toldDate(of: $0, in: post) }
         guard let first = days.min(), let last = days.max() else { return ReplayMark.software }
         let isSaved = post.captionInputs?.savedIn != nil
         var date = isSaved ? post.caption().date : SpokenDate.span(

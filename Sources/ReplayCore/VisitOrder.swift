@@ -189,6 +189,7 @@ public enum VisitOrder {
         for post in queue {
             var days: Set<Date> = []
             var hasThisDay = false
+            let evening = post.endOfItsEvening ?? .distantFuture
             var year: Int?
             for assetID in post.orderedAssetIDs {
                 guard let record = assets[assetID] else {
@@ -200,7 +201,9 @@ public enum VisitOrder {
                     ? ReplayMath.timeZone(for: record, fallback: deviceTimeZone)
                     : post.spokenTimeZone(of: record)
                 let day = ReplayMath.calendar(timeZone: zone)
-                    .dateComponents([.year, .month, .day], from: post.spokenDate(of: record))
+                    .dateComponents(
+                        [.year, .month, .day], from: min(post.spokenDate(of: record), evening)
+                    )
                 guard let captured = day.year, captured < (today.year ?? 0),
                       year == nil || year == captured
                 else {

@@ -428,6 +428,28 @@ struct VisitOrderTests {
         #expect(order.first?.id == (isToday ? name : "other"))
     }
 
+    /// A party from ten to twenty past midnight is of New Year's Eve, and of no other day.
+    @Test(arguments: [("the last of December", 0.0, true), ("the first of January", 1.0, false)])
+    func anEveningPastMidnightIsOfTheDayItBegan(name: String, daysLater: Double, isToday: Bool) {
+        let noon = Date(timeIntervalSince1970: 1_704_024_000 + daysLater * day)
+        let start = Date(timeIntervalSince1970: 1_672_524_000), end = start + 140 * 60
+        var told = post("party")
+        told.captionInputs = CaptionInputs(
+            startDate: start, endDate: end, season: .winter, startTimeZoneIdentifier: "UTC",
+            endTimeZoneIdentifier: "UTC", deviceTimeZoneIdentifier: "UTC", assetCount: 2,
+            dayWitness: DayWitness(keepsChristmas: false, shown: [], clocks: [], isOneNight: true)
+        )
+        let posts = [post("other"), told]
+        var assets = records(posts, daysAgo: ["other": 700])
+        assets["party-a"]?.creationDate = start
+        assets["party-b"]?.creationDate = end
+        let order = VisitOrder.arrange(
+            queue: posts, assets: assets, tellingHistory: [:], lastVisitAt: noon, now: noon,
+            deviceTimeZone: .gmt
+        )
+        #expect(order.first?.id == (isToday ? "party" : "other"))
+    }
+
     // MARK: During a visit
 
     private func slipped(

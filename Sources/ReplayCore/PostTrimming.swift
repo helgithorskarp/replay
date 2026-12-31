@@ -116,6 +116,10 @@ extension PostSpec {
     /// sent, also where its camera ran on another zone's clock.
     public func spokenDate(of asset: AssetRecord) -> Date { onItsOwnClock(asset).creationDate }
 
+    /// An evening that went on past midnight is told with the day it began, and so is every
+    /// picture of it. This is the last second of that day, and nil for every other post.
+    public var endOfItsEvening: Date? { captionInputs.flatMap(OneNight.evening(of:))?.endDate }
+
     private var zoneOfThePhoneThen: TimeZone {
         captionInputs?.deviceTimeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
     }

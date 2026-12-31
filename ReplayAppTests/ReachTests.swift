@@ -222,6 +222,34 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.shareTitle(for: [.photo(assetID: "a")], of: post), post.caption().date)
     }
 
+    /// A party that went on past midnight is of the evening on which it began, and so is what is
+    /// sent of it.
+    @MainActor
+    func testWhatIsSentOfANightSaysTheDayOfItsEvening() throws {
+        let model = makeModel(["a", "b"], copies: [], cloud: Cloud())
+        var here = Calendar(identifier: .gregorian)
+        here.timeZone = .current
+        let evening = try XCTUnwrap(here.date(from: DateComponents(year: 2024, month: 12, day: 31, hour: 22)))
+        let night = evening.addingTimeInterval(3 * 3_600)
+        model.persisted.assets[0].creationDate = evening
+        model.persisted.assets[1].creationDate = night
+        model.rebuildAssetIndex()
+        var post = Self.post(of: "a")
+        post.orderedAssetIDs = ["a", "b"]
+        post.captionInputs = CaptionInputs(
+            startDate: evening, endDate: night, season: .winter,
+            deviceTimeZoneIdentifier: TimeZone.current.identifier, assetCount: 2
+        )
+        post.captionInputs?.dayWitness = try JSONDecoder().decode(
+            DayWitness.self,
+            from: Data(#"{"keepsChristmas":false,"shown":[],"clocks":[],"isOneNight":true}"#.utf8)
+        )
+        let sent: [ShareItem] = [.photo(assetID: "a"), .photo(assetID: "b")]
+        XCTAssertEqual(model.shareTitle(for: [sent[1]], of: post), SpokenDate.day(evening))
+        XCTAssertEqual(model.shareTitle(for: sent, of: post), "2 photos, \(SpokenDate.day(evening))")
+        XCTAssertEqual(model.shareName(for: [sent[1]], of: post), "Manstu 2024-12-31")
+    }
+
     /// Then and now have a day for each page, and somebody has read those too.
     @MainActor
     func testThenAndNowKeepTheirDaysWhenTheirFilesAreReadLater() async throws {
