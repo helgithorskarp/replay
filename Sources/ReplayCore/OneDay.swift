@@ -22,11 +22,15 @@ extension FeedRanker {
         candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
         assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
     ) -> [Int] {
+        var gone = leaveOutTheNightTheyHid(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            assetsByID: assetsByID, context: context
+        )
         // The door of a first feed counts its posts, and waits until every word in the first
         // ones is read. One picture more among them, and it opened a second later. What
         // nobody has reached by then is told together in the pass that comes right after.
-        guard !context.isFirstChapter else { return [] }
-        var gone: [Int] = []
+        guard !context.isFirstChapter else { return gone }
         let state = context.feedState, choices = state.readerChoices
         // Somebody gave a heart to a day told in one post, and this feed cuts it in two again.
         // The posts that show nothing but what it held are that post, with its id, its opener
@@ -440,6 +444,48 @@ extension FeedRanker {
         return gone
     }
 
+    /// Whoever hid an evening hid the night that was told with it. To the calendar that is the
+    /// next day, and nobody hid that one: it is told without it. Returns the days that are
+    /// nothing without it.
+    private static func leaveOutTheNightTheyHid(
+        selected: inout [Int], prepared: inout [PreparedPost],
+        descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
+        assetsByID: [String: AssetRecord], context: RankingContext
+    ) -> [Int] {
+        let choices = context.feedState.readerChoices
+        // Of an evening that went on past midnight, its pictures and their other takes.
+        let hidden = choices.hidden.reduce(into: Set<String>()) { hidden, choice in
+            guard choice.isStory, choice.post.endOfItsEvening != nil else { return }
+            hidden.formUnion(choice.otherTakes.union(choice.assetIDs))
+        }
+        guard !hidden.isEmpty, !RuleSwitches.isDisabled("rank.aNightHasOnePost") else { return [] }
+        lazy var desk = EditorDesk(context: context, assetsByID: assetsByID)
+        var gone: [Int] = []
+        for index in selected {
+            let spec = prepared[index].spec, back = spec.orderedAssetIDs.filter(hidden.contains)
+            // What is mostly that evening goes whole, as any other telling of it.
+            guard !back.isEmpty, isAboutADay(spec), !choices.isLoved(spec),
+                  !context.feedState.likedPostIDs.contains(spec.id),
+                  !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs) else { continue }
+            guard let day = cut(
+                back, outOf: prepared[index], mayBeOneMoment: true, desk: desk,
+                assetsByID: assetsByID, context: context
+            )?.rest else {
+                selected.removeAll { $0 == index }
+                gone.append(index)
+                continue
+            }
+            prepared[index] = day
+            reseat(
+                day.spec.orderedAssetIDs, at: index, prepared: &prepared,
+                descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
+                candidateRecipes: &candidateRecipes, assetsByID: assetsByID, context: context
+            )
+        }
+        return gone
+    }
+
     /// What a post that begins after midnight shows of that night.
     static func smallHours(
         of spec: PostSpec, assetsByID: [String: AssetRecord], context: RankingContext
@@ -472,7 +518,8 @@ extension FeedRanker {
 
     /// These pictures of a post, and the post without them, or nil where that is none.
     static func cut(
-        _ ids: [String], outOf post: PreparedPost, desk: @autoclosure () -> EditorDesk,
+        _ ids: [String], outOf post: PreparedPost, mayBeOneMoment: Bool = false,
+        desk: @autoclosure () -> EditorDesk,
         assetsByID: [String: AssetRecord], context: RankingContext
     ) -> (part: PreparedPost, rest: PreparedPost)? {
         let state = context.feedState, choices = state.readerChoices
@@ -489,14 +536,41 @@ extension FeedRanker {
         }
         if rest.count == 1 { day.spec.archetype = .heroShot }
         show(rest, in: &day, assetsByID: assetsByID, context: context)
+        day.spec.madeOf = partsLeft(of: post.spec, showing: rest, assetsByID: assetsByID, context: context)
         day.candidate.archetype = day.spec.archetype
-        guard case .publish = PostVerdict.assess(
+        switch PostVerdict.assess(
             post: day, signals: context.signals, context: PostVerdict.Context(
                 signals: context.measured, assets: context.assets,
                 faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
             ), configuration: context.configuration
-        ) else { return nil }
-        return (part, day)
+        ) {
+        case .publish: return (part, day)
+        case .decline(check: "singleMomentPost") where mayBeOneMoment,
+             .trim(dropping: _, check: "singleMomentPost") where mayBeOneMoment: return (part, day)
+        default: return nil
+        }
+    }
+
+    /// The posts a day was made of, with no more in them than it still shows. When somebody
+    /// hides what went, the day does not go with it.
+    private static func partsLeft(
+        of spec: PostSpec, showing rest: [String], assetsByID: [String: AssetRecord],
+        context: RankingContext
+    ) -> [PostSpec]? {
+        let left = (spec.madeOf ?? []).compactMap { part -> PostSpec? in
+            var whole = part
+            // However little of it is left, it is that post.
+            (whole.madeOf, whole.archetype) = (nil, .heroShot)
+            let gone = Set(part.orderedAssetIDs).subtracting(rest)
+            guard !gone.isEmpty else { return part }
+            guard var now = whole.removing(
+                gone, assets: assetsByID, deviceTimeZone: context.deviceTimeZone,
+                configuration: context.configuration
+            ) else { return nil }
+            now.archetype = now.orderedAssetIDs.count == 1 ? .heroShot : part.archetype
+            return now
+        }
+        return left.isEmpty || left.count == 1 && left[0].orderedAssetIDs.count == rest.count ? nil : left
     }
 
     /// Whether both together are told with the date of the evening one of them tells.

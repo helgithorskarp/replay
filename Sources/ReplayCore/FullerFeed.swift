@@ -2040,13 +2040,22 @@ extension FeedRanker {
                 return held > 0 && tellsADay(prepared[index].spec) ? (index, held) : nil
             }
         }
+        /// Whether this is the day behind the night they loved. It gives that back to the evening,
+        /// and takes nothing of it.
+        func isTheDayAfter(_ its: Set<String>, _ index: Int) -> Bool {
+            let own = prepared[index].spec
+            let night = smallHours(of: own, assetsByID: assetsByID, context: context)
+            return night.count < own.orderedAssetIDs.count && !its.isDisjoint(with: night)
+                && its.isDisjoint(with: Set(own.orderedAssetIDs).subtracting(night))
+        }
         /// They loved one post. Where the new feed tells it in two, the one with most of it takes
         /// the rest: out of a post that has two pictures without them, and else all of that one.
         func keepWhatTheyLovedInOnePost(beside born: [Int]) {
             guard !RuleSwitches.isDisabled("heart.keepsItsPost") else { return }
             for ids in Set(chosen.values).sorted(by: { $0.lexicographicallyPrecedes($1) }) {
                 let its = tellers(of: Set(ids), beside: born)
-                guard let host = its.max(by: { ($0.held, $1.index) < ($1.held, $0.index) })?.index
+                guard let host = its.filter({ !isTheDayAfter(Set(ids), $0.index) })
+                    .max(by: { ($0.held, $1.index) < ($1.held, $0.index) })?.index
                 else { continue }
                 for (donor, _) in its where donor != host && selected.contains(donor) {
                     let own = prepared[donor].spec
@@ -2443,6 +2452,7 @@ extension FeedRanker {
         }
         func tellers(of its: Set<String>) -> [(index: Int, held: Int)] {
             tellers(of: its, beside: new[before...].map(\.index))
+                .filter { !isTheDayAfter(its, $0.index) }
         }
         let waitingAbove = Set((context.feedState.queue + outcome.rejoined).flatMap(\.orderedAssetIDs))
         for ids in returning.compactMap({ chosen[$0] })

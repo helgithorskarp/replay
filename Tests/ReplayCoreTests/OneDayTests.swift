@@ -1042,9 +1042,11 @@ struct OneDayTests {
     }
 
     /// Evenings that go on past midnight, each with an afternoon behind it. The last pass of the
-    /// feed asks how much a picture is worth, and does nothing where nobody can say it.
+    /// feed asks how much a picture is worth, and does nothing where nobody can say it. Those of
+    /// one `scene` have something in common.
     private func nights(
-        _ hours: [Double] = [20, 21, 22.5, 24.5, 25, 38, 39.5], withLastPass isWhole: Bool = false
+        _ hours: [Double] = [20, 21, 22.5, 24.5, 25, 38, 39.5], scenes: [Int]? = nil,
+        withLastPass isWhole: Bool = false
     ) -> ReplayPipelineInput {
         var (assets, signals) = InventedRoll.days(10, framesPerDay: hours.count)
         for at in assets.indices {
@@ -1053,6 +1055,10 @@ struct OneDayTests {
                 .addingTimeInterval((Double(day) * 96 + hours[shot]) * 3_600)
             var vector = [Double](repeating: 0, count: 160)
             vector[at] = 1
+            if let scenes {
+                vector[at] = 0.51.squareRoot()
+                vector[assets.count + 3 * day + scenes[shot]] = 0.7
+            }
             signals[assets[at].stableID]?.featureVector = vector
             signals[assets[at].stableID]?.aestheticScore = 0.8
         }
@@ -1109,6 +1115,88 @@ struct OneDayTests {
             #expect(pictures(all) == pictures(first))
             #expect(Set(all.map(\.id)).isSuperset(of: moved.map(\.id)))
         }
+    }
+
+    /// The evening was put together from pictures that stood alone, and the day behind the night
+    /// holds more of what was loved than any of them. It is not the loved post for that.
+    @Test func theNextDayTakesNothingOfALovedEvening() {
+        func feed(loving loved: PostSpec? = nil) -> [PostSpec] {
+            var input = nights(
+                [20.07, 21.93, 24.62, 25.07, 38.31], scenes: [0, 0, 1, 1, 2], withLastPass: true
+            )
+            if let loved {
+                input.feedState.readerChoices.love(loved, at: Self.midnight)
+                input.feedState.likedPostIDs = [loved.id]
+            }
+            return ReplayPipeline.run(input).state.queue
+        }
+        func shown(_ feed: [PostSpec]) -> Set<Set<String>> { Set(feed.map { Set($0.orderedAssetIDs) }) }
+        let first = feed(), evenings = first.filter { $0.endOfItsEvening != nil }
+        #expect(evenings.count == 10)
+        for evening in evenings {
+            let anew = feed(loving: evening)
+            #expect(shown(anew) == shown(first))
+            #expect(anew.first { $0.id == evening.id }.map { Set($0.orderedAssetIDs) }
+                == Set(evening.orderedAssetIDs))
+        }
+    }
+
+    /// Whoever hides an evening hides the night that was told with it, and not the day behind.
+    @Test(arguments: [
+        ([20.34, 22.56, 24.35, 25.18, 34.15, 35.64], [0, 0, 1, 1, 2, 2]),
+        ([20.05, 21.58, 22.23, 24.41, 25.09, 35.72, 37.65, 37.66, 38.67], [0, 0, 0, 1, 1, 2, 2, 2, 2]),
+    ], [false, true])
+    func aHiddenEveningStaysAwayWithItsNight(
+        _ day: (hours: [Double], scenes: [Int]), isFirstChapter: Bool
+    ) {
+        func feed(without hidden: PostSpec? = nil) -> [PostSpec] {
+            var input = nights(day.hours, scenes: day.scenes, withLastPass: true)
+            if let hidden {
+                input.isFirstChapter = isFirstChapter
+                input.feedState.readerChoices.hide(
+                    HiddenChoice(post: hidden, hiddenAt: Self.midnight, isStory: true)
+                )
+                input.feedState.hiddenPostIDs = [hidden.id]
+            }
+            return ReplayPipeline.run(input).state.queue
+        }
+        let first = feed(), evenings = first.filter { $0.endOfItsEvening != nil }
+        #expect(evenings.count > 5)
+        for evening in evenings {
+            let shown = Set(feed(without: evening).flatMap(\.orderedAssetIDs))
+            #expect(shown.isDisjoint(with: evening.orderedAssetIDs))
+            guard !isFirstChapter else { continue }
+            #expect(shown == Set(first.flatMap(\.orderedAssetIDs)).subtracting(evening.orderedAssetIDs))
+        }
+    }
+
+    /// The day that gave up its night was made of two posts. When the evening is hidden, or a
+    /// picture of the night, nothing of that day goes with it.
+    @Test func theDayForgetsTheNightItGaveAway() throws {
+        func post(_ id: String, _ hours: [Double], _ axis: Int, _ off: Double = 0) -> Post {
+            Post(name: id, pictures: hours.enumerated().map { at, hour in
+                Picture(id: "\(id)\(at)", hour: hour, axis: axis + at, turned: Self.off(off))
+            })
+        }
+        let told = try feed([
+            post("evening", [20, 22, 23.5], 0), post("next", [24.5, 25.5, 38, 39], 4),
+            post("sand", [38.01], 6, 0.7),
+        ])
+        #expect(pictures(told)
+            == [["evening0", "evening1", "evening2", "next0", "next1"], ["next2", "sand0", "next3"]])
+        let day = try #require(told.last)
+        #expect(day.madeOf?.map(\.orderedAssetIDs) == [["next2", "next3"], ["sand0"]])
+        #expect(day.madeOf?.first?.captionInputs?.assetCount == 2)
+        func left(hiding evening: PostSpec?, never ids: Set<String> = []) -> [PostSpec] {
+            StreamingRevealPolicy.withoutWhatWasHidden(
+                in: [day], postIDs: Set([evening?.id].compactMap(\.self)), assetIDs: ids,
+                choices: ReaderChoices(hidden: [evening].compactMap(\.self).map {
+                    HiddenChoice(post: $0, hiddenAt: Self.midnight, isStory: true)
+                })
+            )
+        }
+        #expect(left(hiding: told[0]) == [day])
+        #expect(left(hiding: nil, never: ["next0"]) == [day])
     }
 
     /// The night moved to its evening while somebody read that evening, or put it away. It
