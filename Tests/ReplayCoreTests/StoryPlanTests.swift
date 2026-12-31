@@ -121,13 +121,26 @@ struct StoryPlanTests {
         #expect(plan.stories == [morning, evening, other].map { $0.map(\.stableID) })
         let looked = Set(plan.order(looked: [], ahead: ["evening0"]).prefix(380))
         #expect(plan.ready(looked: looked, told: []) == Set(evening.map(\.stableID)))
-        // Five before breakfast do not stand for the day.
+        // Five before breakfast do not stand for the day, and are not left for last either.
         let early = Self.shots("early", from: 6, count: 5), long = Self.shots("day", from: 9, count: 100)
             + Self.crowd("night", from: 19, count: 497)
         let day = Self.plan(early + long + other)
         #expect(day.stories.map(\.count) == [5, 597, 4])
         #expect(day.order(looked: []).first == "day0")
-        #expect(day.order(looked: []).suffix(5) == early.map(\.stableID)[...])
+        #expect(day.order(looked: []).prefix(602).suffix(5) == early.map(\.stableID)[...])
+    }
+
+    /// Thirty here and there while they got ready, and the wedding in one go. It is the wedding
+    /// that waits for nobody.
+    @Test func theLongestPartStandsForTheDay() {
+        let ready = Self.shots("ready", from: 7, count: 30), wedding = Self.crowd("wedding", from: 14, count: 590)
+        let late = Self.shots("late", from: 21, count: 45)
+        let others = (0..<40).flatMap { Self.shots("other\($0)x", from: 24 * Double(20 + $0) + 12, count: 12) }
+        for day in [ready + wedding, wedding + late, ready + wedding + late] {
+            let order = Self.plan(day + others).order(looked: [])
+            #expect(order.prefix(590) == wedding.map(\.stableID)[...])
+            #expect(order.prefix(day.count + 48).filter { !$0.hasPrefix("other") }.count == day.count)
+        }
     }
 
     /// What the reader comes to next, in that order, and each to its end. Nothing twice, and all.

@@ -11,6 +11,8 @@ public struct StoryPlan: Sendable {
     /// A journey with more photographs than this is looked at day by day, and a day with more
     /// of them part by part.
     static let longest = 600
+    /// So few are looked at in a few seconds and keep nobody waiting.
+    private static let few = 60
     /// Somebody who is still up at four belongs to the evening before.
     static let morning = 5 * 3_600.0
     /// The feed is arranged again when so many posts ahead of the reader have more to tell.
@@ -61,14 +63,17 @@ public struct StoryPlan: Sendable {
         for key in members.keys.sorted() {
             let its = members[key]!.map { occasions[$0] }
             let parts = isTooLong(key) ? Self.parts(of: its.flatMap(\.self)[...]).map { [Array($0)] } : [its]
-            let scores = parts.map { $0.map(roll.score).max() ?? 0 }
-            let best = scores.indices.max { scores[$0] < scores[$1] }
+            let scores = parts.map { $0.map(roll.score).max() ?? 0 }, counts = parts.map { $0.joined().count }
+            let main = counts.indices.max { counts[$0] < counts[$1] }
             for (at, story) in parts.enumerated() {
                 for asset in story.joined() { storyOf[asset.stableID] = stories.count }
                 stories.append(story.joined().map(\.stableID))
-                // Each part of a wedding is worth as much as the best days there are. The best one
-                // stands for the day, and the others come when there is nothing else.
-                worth.append(at == best ? scores[at] : 0)
+                // Each part of a wedding is worth as much as the best days there are. The longest
+                // stands for the day and comes first, a few pictures from its morning go by their
+                // own worth, and the others come when there is nothing else.
+                worth.append(
+                    at == main ? scores.max()!.nextUp : counts[at] <= Self.few ? scores[at] : 0
+                )
                 halfYears.append(OpeningScanPlan.halfYear(story[0][0]))
             }
         }
