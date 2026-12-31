@@ -2,6 +2,13 @@ import Foundation
 
 // MARK: - Library inputs
 
+/// What several copies of a value have in common. Nobody changes it: whoever wants another
+/// one makes another one.
+final class Shared<Fields: Sendable>: Sendable {
+    let fields: Fields
+    init(_ fields: Fields) { self.fields = fields }
+}
+
 public struct Coordinate: Codable, Hashable, Sendable {
     public var latitude: Double
     public var longitude: Double
@@ -28,69 +35,193 @@ public enum SourceHint: String, Codable, CaseIterable, Sendable {
 }
 
 public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
+    /// Its copies share what they say until one of them says something else. A feed is made
+    /// with dozens of lists of all photographs, and each would hold a quarter of a kilobyte
+    /// for every one.
+    private var all: Shared<Fields>
+
+    struct Fields: Codable, Hashable, Sendable {
+        var stableID: String
+        var creationDate: Date
+        var coordinate: Coordinate?
+        /// An IANA identifier read from capture metadata when available. Core falls
+        /// back to the configured device timezone and never performs geocoding.
+        var timeZoneIdentifier: String?
+        var mediaType: MediaType
+        var duration: TimeInterval
+        var pixelWidth: Int
+        var pixelHeight: Int
+        var isFavorite: Bool
+        var isScreenshot: Bool
+        var burstID: String?
+        var sourceHints: Set<SourceHint>
+        /// Whether the file's own header names the camera that shot it (EXIF Make for
+        /// stills, the QuickTime make and model keys for video). A strong junk signal,
+        /// since most headerless files are saves and re-encodes, but evidence only:
+        /// AirDropped and messaged photographs from friends lose their headers too.
+        /// `nil` means not yet read; treat it as unknown, not as absent.
+        var hasCameraMetadata: Bool?
+        /// The clock the header names, in minutes east of Greenwich, where a camera wrote no
+        /// place. Only the words of a post read it (`ReplayMath.captionTimeZoneIdentifier`):
+        /// what is told together and where it stands does not depend on which files were read.
+        var headerClock: Int?
+        /// Whether Photos says that a chat app edited it last: a caption, a sticker, a pasted
+        /// head. It comes with the library's own list and is only half a sign
+        /// (`ProvenanceVerdict.Evidence.putOnTop`). `nil` where nothing says so.
+        var wasEditedInAChatApp: Bool?
+        /// The zone of a place close by, for a picture without one. Filled once per pass
+        /// (`HeaderClock.besidePlaces`) and, like `cameraHeaderLikelihood`, never saved.
+        var zoneOfPlaceBeside: String?
+        var awayFromPlace: TimeInterval = .infinity
+        /// The zone they are travelling in, for a picture of this journey that has no place
+        /// (`HomeClock`). Filled once per pass and never saved either.
+        var journeyZone: String?
+        /// P(the original names a camera), estimated from what the Photos database can
+        /// answer without the original (see `CameraHeaderPrior`). Filled once per pass
+        /// for unread headers, and for the missing ones a library loses from its own
+        /// pictures (see `LostHeaders`), which it turns back into a question.
+        ///
+        /// Not persisted (absent from `CodingKeys`): it is a derivation from this
+        /// pass's inputs. It is never promoted into `hasCameraMetadata`, so every rule
+        /// that convicts on a missing header keeps reading `nil`.
+        var cameraHeaderLikelihood: Double?
+
+        /// Explicit so `cameraHeaderLikelihood` and `zoneOfPlaceBeside` stay out of the
+        /// persisted index.
+        /// Every other stored property is listed; adding one without listing it
+        /// here silently drops it from the checkpoint.
+        private enum CodingKeys: String, CodingKey {
+            case stableID, creationDate, coordinate, timeZoneIdentifier, mediaType
+            case duration, pixelWidth, pixelHeight, isFavorite, isScreenshot
+            case burstID, sourceHints, hasCameraMetadata
+            case headerClock = "clock"
+            case wasEditedInAChatApp = "chatEdit"
+        }
+    }
+
+    private mutating func change(_ edit: (inout Fields) -> Void) {
+        var fields = all.fields
+        edit(&fields)
+        all = Shared(fields)
+    }
+
+    public init(from decoder: Decoder) throws { all = Shared(try Fields(from: decoder)) }
+    public func encode(to encoder: Encoder) throws { try all.fields.encode(to: encoder) }
+    public func hash(into hasher: inout Hasher) { hasher.combine(all.fields) }
+    public static func == (one: Self, other: Self) -> Bool {
+        one.all === other.all || one.all.fields == other.all.fields
+    }
+
+    public var stableID: String {
+        get { all.fields.stableID } set { change { $0.stableID = newValue } }
+    }
+    public var creationDate: Date {
+        get { all.fields.creationDate } set { change { $0.creationDate = newValue } }
+    }
+    public var coordinate: Coordinate? {
+        get { all.fields.coordinate } set { change { $0.coordinate = newValue } }
+    }
+    public var timeZoneIdentifier: String? {
+        get { all.fields.timeZoneIdentifier } set { change { $0.timeZoneIdentifier = newValue } }
+    }
+    public var mediaType: MediaType {
+        get { all.fields.mediaType } set { change { $0.mediaType = newValue } }
+    }
+    public var duration: TimeInterval {
+        get { all.fields.duration } set { change { $0.duration = newValue } }
+    }
+    public var pixelWidth: Int {
+        get { all.fields.pixelWidth } set { change { $0.pixelWidth = newValue } }
+    }
+    public var pixelHeight: Int {
+        get { all.fields.pixelHeight } set { change { $0.pixelHeight = newValue } }
+    }
+    public var isFavorite: Bool {
+        get { all.fields.isFavorite } set { change { $0.isFavorite = newValue } }
+    }
+    public var isScreenshot: Bool {
+        get { all.fields.isScreenshot } set { change { $0.isScreenshot = newValue } }
+    }
+    public var burstID: String? {
+        get { all.fields.burstID } set { change { $0.burstID = newValue } }
+    }
+    public var sourceHints: Set<SourceHint> {
+        get { all.fields.sourceHints } set { change { $0.sourceHints = newValue } }
+    }
+    public var hasCameraMetadata: Bool? {
+        get { all.fields.hasCameraMetadata } set { change { $0.hasCameraMetadata = newValue } }
+    }
+    public var headerClock: Int? {
+        get { all.fields.headerClock } set { change { $0.headerClock = newValue } }
+    }
+    public var wasEditedInAChatApp: Bool? {
+        get { all.fields.wasEditedInAChatApp } set { change { $0.wasEditedInAChatApp = newValue } }
+    }
+    var zoneOfPlaceBeside: String? {
+        get { all.fields.zoneOfPlaceBeside } set { change { $0.zoneOfPlaceBeside = newValue } }
+    }
+    var awayFromPlace: TimeInterval {
+        get { all.fields.awayFromPlace } set { change { $0.awayFromPlace = newValue } }
+    }
+    var journeyZone: String? {
+        get { all.fields.journeyZone } set { change { $0.journeyZone = newValue } }
+    }
+    public var cameraHeaderLikelihood: Double? {
+        get { all.fields.cameraHeaderLikelihood }
+        set { change { $0.cameraHeaderLikelihood = newValue } }
+    }
+
     public var id: String { stableID }
-    public var stableID: String
-    public var creationDate: Date
-    public var coordinate: Coordinate?
-    /// An IANA identifier read from capture metadata when available. Core falls
-    /// back to the configured device timezone and never performs geocoding.
-    public var timeZoneIdentifier: String?
-    public var mediaType: MediaType
-    public var duration: TimeInterval
-    public var pixelWidth: Int
-    public var pixelHeight: Int
-    public var isFavorite: Bool
-    public var isScreenshot: Bool
-    public var burstID: String?
-    public var sourceHints: Set<SourceHint>
-    /// Whether the file's own header names the camera that shot it (EXIF Make for
-    /// stills, the QuickTime make and model keys for video). A strong junk signal,
-    /// since most headerless files are saves and re-encodes, but evidence only:
-    /// AirDropped and messaged photographs from friends lose their headers too.
-    /// `nil` means not yet read; treat it as unknown, not as absent.
-    public var hasCameraMetadata: Bool?
-    /// The clock the header names, in minutes east of Greenwich, where a camera wrote no
-    /// place. Only the words of a post read it (`ReplayMath.captionTimeZoneIdentifier`):
-    /// what is told together and where it stands does not depend on which files were read.
-    public var headerClock: Int?
-    /// Whether Photos says that a chat app edited it last: a caption, a sticker, a pasted
-    /// head. It comes with the library's own list and is only half a sign
-    /// (`ProvenanceVerdict.Evidence.putOnTop`). `nil` where nothing says so.
-    public var wasEditedInAChatApp: Bool?
-    /// The zone of a place close by, for a picture without one. Filled once per pass
-    /// (`HeaderClock.besidePlaces`) and, like `cameraHeaderLikelihood`, never saved.
-    var zoneOfPlaceBeside: String?
-    var awayFromPlace: TimeInterval = .infinity
-    /// The zone they are travelling in, for a picture of this journey that has no place
-    /// (`HomeClock`). Filled once per pass and never saved either.
-    var journeyZone: String?
     /// The clock its day is said by, on every page and in every file it leaves in: where it
     /// was taken, or as the camera's own clock stood. Nil is the phone's.
     public var spokenTimeZone: TimeZone? {
         ReplayMath.captionTimeZoneIdentifier(for: self).flatMap(TimeZone.init(identifier:))
     }
-    /// P(the original names a camera), estimated from what the Photos database can
-    /// answer without the original (see `CameraHeaderPrior`). Filled once per pass
-    /// for unread headers, and for the missing ones a library loses from its own
-    /// pictures (see `LostHeaders`), which it turns back into a question.
-    ///
-    /// Not persisted (absent from `CodingKeys`): it is a derivation from this
-    /// pass's inputs. It is never promoted into `hasCameraMetadata`, so every rule
-    /// that convicts on a missing header keeps reading `nil`.
-    public var cameraHeaderLikelihood: Double?
 
-    /// Explicit so `cameraHeaderLikelihood` and `zoneOfPlaceBeside` stay out of the
-    /// persisted index.
-    /// Every other stored property is listed; adding one without listing it
-    /// here silently drops it from the checkpoint.
-    private enum CodingKeys: String, CodingKey {
-        case stableID, creationDate, coordinate, timeZoneIdentifier, mediaType
-        case duration, pixelWidth, pixelHeight, isFavorite, isScreenshot
-        case burstID, sourceHints, hasCameraMetadata
-        case headerClock = "clock"
-        case wasEditedInAChatApp = "chatEdit"
+    public init(
+        stableID: String,
+        creationDate: Date,
+        coordinate: Coordinate? = nil,
+        timeZoneIdentifier: String? = nil,
+        mediaType: MediaType = .photo,
+        duration: TimeInterval = 0,
+        pixelWidth: Int = 3024,
+        pixelHeight: Int = 4032,
+        isFavorite: Bool = false,
+        isScreenshot: Bool = false,
+        burstID: String? = nil,
+        sourceHints: Set<SourceHint> = [],
+        hasCameraMetadata: Bool? = nil
+    ) {
+        // What is not a number ends the app where it is counted with, and the whole
+        // index can no longer be saved: JSON has no word for it. A broken position
+        // tag is a photograph without one, a broken length a clip that cannot play.
+        all = Shared(Fields(
+            stableID: stableID,
+            creationDate: creationDate,
+            coordinate: coordinate.flatMap {
+                $0.latitude.isFinite && $0.longitude.isFinite ? $0 : nil
+            },
+            timeZoneIdentifier: timeZoneIdentifier,
+            mediaType: mediaType,
+            duration: duration.isFinite ? duration : 0,
+            pixelWidth: pixelWidth,
+            pixelHeight: pixelHeight,
+            isFavorite: isFavorite,
+            isScreenshot: isScreenshot,
+            burstID: burstID,
+            sourceHints: sourceHints,
+            hasCameraMetadata: hasCameraMetadata
+        ))
     }
 
+    public var pixelArea: Int {
+        let result = pixelWidth.multipliedReportingOverflow(by: pixelHeight)
+        return result.overflow ? .max : max(0, result.partialValue)
+    }
+}
+
+extension AssetRecord.Fields {
     /// A field added here must never cost a user their index.
     ///
     /// The synthesized decoder throws on a missing key, so one non-optional
@@ -100,7 +231,7 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
     /// identity and moment are required. A present key of the wrong type still
     /// throws, which is corruption and belongs in the recovery path. See
     /// `PersistedReplayState.init(from:)`.
-    public init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         stableID = try container.decode(String.self, forKey: .stableID)
         creationDate = try container.decode(Date.self, forKey: .creationDate)
@@ -141,47 +272,6 @@ public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {
         )
         // Never persisted; see the property's own note.
         cameraHeaderLikelihood = nil
-    }
-
-    public init(
-        stableID: String,
-        creationDate: Date,
-        coordinate: Coordinate? = nil,
-        timeZoneIdentifier: String? = nil,
-        mediaType: MediaType = .photo,
-        duration: TimeInterval = 0,
-        pixelWidth: Int = 3024,
-        pixelHeight: Int = 4032,
-        isFavorite: Bool = false,
-        isScreenshot: Bool = false,
-        burstID: String? = nil,
-        sourceHints: Set<SourceHint> = [],
-        hasCameraMetadata: Bool? = nil
-    ) {
-        self.stableID = stableID
-        self.creationDate = creationDate
-        // What is not a number ends the app where it is counted with, and the whole
-        // index can no longer be saved: JSON has no word for it. A broken position
-        // tag is a photograph without one, a broken length a clip that cannot play.
-        self.coordinate = coordinate.flatMap {
-            $0.latitude.isFinite && $0.longitude.isFinite ? $0 : nil
-        }
-        self.timeZoneIdentifier = timeZoneIdentifier
-        self.mediaType = mediaType
-        self.duration = duration.isFinite ? duration : 0
-        self.pixelWidth = pixelWidth
-        self.pixelHeight = pixelHeight
-        self.isFavorite = isFavorite
-        self.isScreenshot = isScreenshot
-        self.burstID = burstID
-        self.sourceHints = sourceHints
-        self.hasCameraMetadata = hasCameraMetadata
-        self.cameraHeaderLikelihood = nil
-    }
-
-    public var pixelArea: Int {
-        let result = pixelWidth.multipliedReportingOverflow(by: pixelHeight)
-        return result.overflow ? .max : max(0, result.partialValue)
     }
 }
 
@@ -300,91 +390,219 @@ public struct RecognizedTextLine: Codable, Hashable, Sendable {
 }
 
 public struct VisionSignals: Codable, Hashable, Sendable {
-    public var assetID: String
-    /// Normalized to 0...1 by the App adapter.
-    public var aestheticScore: Double
-    public var isUtility: Bool
-    public var faceRects: [NormalizedRect]
-    public var sceneLabels: [SceneLabel]
+    /// As in `AssetRecord`: copies share it.
+    private var all: Shared<Fields>
+
+    struct Fields: Codable, Hashable, Sendable {
+        var assetID: String
+        /// Normalized to 0...1 by the App adapter.
+        var aestheticScore: Double
+        var isUtility: Bool
+        var faceRects: [NormalizedRect]
+        var sceneLabels: [SceneLabel]
+        /// Its whole print from the file beside the index stands in for the short one
+        /// while a feed is made.
+        var look: Look
+        var videoFrames: [VideoFrameSignal]
+        /// Bounding-box statistics from Vision text detection: geometry only, to tell a
+        /// small real-world sign from a screen, document or text-heavy meme.
+        var textRegionCount: Int?
+        var textRegionCoverage: Double?
+        /// The text `VNRecognizeTextRequest` read in this frame at index time.
+        ///
+        /// Unlike the geometry above this stores words. They stay on the device and
+        /// this package makes no network calls. They are evidence, not copy: no caption
+        /// may print a line from here. `RecognizedTextGate` admits a phrase only when
+        /// several independent reads agree, because full-confidence misreadings happen.
+        ///
+        /// `nil` means the frame was never read: an older index, or a frame the
+        /// provenance gate refused.
+        var recognizedText: [RecognizedTextLine]?
+        /// The longest side, in pixels, of the image `recognizedText` was read from.
+        ///
+        /// The same photograph reads differently at different resolutions, and a small
+        /// derivative loses many lines, so this records which was asked and tells a
+        /// later pass which frames are still owed a full read. `nil` means an older
+        /// index or a frame never read.
+        var textReadLongestSide: Double?
+        /// The colour the whole frame averages to, in linear light: three channels,
+        /// 0...1, from a 16x16 box downsample.
+        ///
+        /// Used for the plate behind a multi-photograph page (`PlateColor.derived`),
+        /// where working in linear light rather than HSV matters at very low
+        /// luminance. `nil` means an older index or a frame never scored from pixels,
+        /// and the plate falls back to neutral.
+        var meanLinearRGB: [Double]?
+        /// What a crop may not lose, measured only for photographs a finished feed
+        /// shows. `nil` means not measured, and the photograph is then drawn whole.
+        var framing: PhotoFraming?
+        /// How well the people in this picture came out: `FaceQuality.of` over the
+        /// faces it is of. `nil` means nobody in it, a clip, or an older index, and
+        /// then no take is called the better one on account of its faces.
+        var faceQuality: Double?
+        /// Who smiles in it. Asked only of takes a finished feed chooses between, so
+        /// `nil` means nobody asked, and nothing is chosen by it.
+        var expression: FaceExpression?
+        /// True for a clip of which one moment was looked at, while somebody was
+        /// waiting for their first feed. It still has its other moments coming: before
+        /// it is shown, or behind the reader.
+        var isGlance: Bool?
+        /// 1 where somebody stands in for the faces of a library whose faces do not show
+        /// (`FacesThatDoNotShow`). It lives as long as one arrangement and is in no file.
+        var peopleWithoutAFace = 0
+
+        private enum CodingKeys: String, CodingKey {
+            case assetID, aestheticScore, isUtility, faceRects, sceneLabels
+            case look = "featureVector"
+            case videoFrames, textRegionCount, textRegionCoverage, recognizedText
+            case textReadLongestSide, meanLinearRGB, framing, faceQuality, expression
+            case isGlance
+        }
+    }
+
+    private mutating func change(_ edit: (inout Fields) -> Void) {
+        var fields = all.fields
+        edit(&fields)
+        all = Shared(fields)
+    }
+
+    public init(from decoder: Decoder) throws { all = Shared(try Fields(from: decoder)) }
+    public func encode(to encoder: Encoder) throws { try all.fields.encode(to: encoder) }
+    public func hash(into hasher: inout Hasher) { hasher.combine(all.fields) }
+    public static func == (one: Self, other: Self) -> Bool {
+        one.all === other.all || one.all.fields == other.all.fields
+    }
+
+    public var assetID: String {
+        get { all.fields.assetID } set { change { $0.assetID = newValue } }
+    }
+    public var aestheticScore: Double {
+        get { all.fields.aestheticScore } set { change { $0.aestheticScore = newValue } }
+    }
+    public var isUtility: Bool {
+        get { all.fields.isUtility } set { change { $0.isUtility = newValue } }
+    }
+    public var faceRects: [NormalizedRect] {
+        get { all.fields.faceRects } set { change { $0.faceRects = newValue } }
+    }
+    public var sceneLabels: [SceneLabel] {
+        get { all.fields.sceneLabels } set { change { $0.sceneLabels = newValue } }
+    }
+    var look: Look {
+        get { all.fields.look } set { change { $0.look = newValue } }
+    }
+    public var videoFrames: [VideoFrameSignal] {
+        get { all.fields.videoFrames } set { change { $0.videoFrames = newValue } }
+    }
+    public var textRegionCount: Int? {
+        get { all.fields.textRegionCount } set { change { $0.textRegionCount = newValue } }
+    }
+    public var textRegionCoverage: Double? {
+        get { all.fields.textRegionCoverage } set { change { $0.textRegionCoverage = newValue } }
+    }
+    public var recognizedText: [RecognizedTextLine]? {
+        get { all.fields.recognizedText } set { change { $0.recognizedText = newValue } }
+    }
+    public var textReadLongestSide: Double? {
+        get { all.fields.textReadLongestSide } set { change { $0.textReadLongestSide = newValue } }
+    }
+    public var meanLinearRGB: [Double]? {
+        get { all.fields.meanLinearRGB } set { change { $0.meanLinearRGB = newValue } }
+    }
+    public var framing: PhotoFraming? {
+        get { all.fields.framing } set { change { $0.framing = newValue } }
+    }
+    public var faceQuality: Double? {
+        get { all.fields.faceQuality } set { change { $0.faceQuality = newValue } }
+    }
+    public var expression: FaceExpression? {
+        get { all.fields.expression } set { change { $0.expression = newValue } }
+    }
+    public var isGlance: Bool? {
+        get { all.fields.isGlance } set { change { $0.isGlance = newValue } }
+    }
+    var peopleWithoutAFace: Int {
+        get { all.fields.peopleWithoutAFace } set { change { $0.peopleWithoutAFace = newValue } }
+    }
+
     /// A normalized synthetic or Vision-derived vector used only for distance.
     public var featureVector: [Double] {
         get { look.values }
         set { look = .short(newValue) }
     }
-    /// Its whole print from the file beside the index stands in for the short one
-    /// while a feed is made.
-    var look: Look
-    public var videoFrames: [VideoFrameSignal]
-    /// Bounding-box statistics from Vision text detection: geometry only, to tell a
-    /// small real-world sign from a screen, document or text-heavy meme.
-    public var textRegionCount: Int?
-    public var textRegionCoverage: Double?
 
-    /// The text `VNRecognizeTextRequest` read in this frame at index time.
-    ///
-    /// Unlike the geometry above this stores words. They stay on the device and
-    /// this package makes no network calls. They are evidence, not copy: no caption
-    /// may print a line from here. `RecognizedTextGate` admits a phrase only when
-    /// several independent reads agree, because full-confidence misreadings happen.
-    ///
-    /// `nil` means the frame was never read: an older index, or a frame the
-    /// provenance gate refused.
-    public var recognizedText: [RecognizedTextLine]?
-
-    /// The longest side, in pixels, of the image `recognizedText` was read from.
-    ///
-    /// The same photograph reads differently at different resolutions, and a small
-    /// derivative loses many lines, so this records which was asked and tells a
-    /// later pass which frames are still owed a full read. `nil` means an older
-    /// index or a frame never read.
-    public var textReadLongestSide: Double?
-
-    /// The colour the whole frame averages to, in linear light: three channels,
-    /// 0...1, from a 16x16 box downsample.
-    ///
-    /// Used for the plate behind a multi-photograph page (`PlateColor.derived`),
-    /// where working in linear light rather than HSV matters at very low
-    /// luminance. `nil` means an older index or a frame never scored from pixels,
-    /// and the plate falls back to neutral.
-    public var meanLinearRGB: [Double]?
-
-    /// What a crop may not lose, measured only for photographs a finished feed
-    /// shows. `nil` means not measured, and the photograph is then drawn whole.
-    public var framing: PhotoFraming?
-
-    /// How well the people in this picture came out: `FaceQuality.of` over the
-    /// faces it is of. `nil` means nobody in it, a clip, or an older index, and
-    /// then no take is called the better one on account of its faces.
-    public var faceQuality: Double?
-
-    /// Who smiles in it. Asked only of takes a finished feed chooses between, so
-    /// `nil` means nobody asked, and nothing is chosen by it.
-    public var expression: FaceExpression?
-
-    /// True for a clip of which one moment was looked at, while somebody was
-    /// waiting for their first feed. It still has its other moments coming: before
-    /// it is shown, or behind the reader.
-    public var isGlance: Bool?
-
-    /// 1 where somebody stands in for the faces of a library whose faces do not show
-    /// (`FacesThatDoNotShow`). It lives as long as one arrangement and is in no file.
-    var peopleWithoutAFace = 0
-
-    private enum CodingKeys: String, CodingKey {
-        case assetID, aestheticScore, isUtility, faceRects, sceneLabels
-        case look = "featureVector"
-        case videoFrames, textRegionCount, textRegionCoverage, recognizedText
-        case textReadLongestSide, meanLinearRGB, framing, faceQuality, expression
-        case isGlance
+    public init(
+        assetID: String,
+        aestheticScore: Double,
+        isUtility: Bool = false,
+        faceRects: [NormalizedRect] = [],
+        sceneLabels: [SceneLabel] = [],
+        featureVector: [Double] = [],
+        videoFrames: [VideoFrameSignal] = [],
+        textRegionCount: Int? = nil,
+        textRegionCoverage: Double? = nil,
+        recognizedText: [RecognizedTextLine]? = nil,
+        textReadLongestSide: Double? = nil,
+        meanLinearRGB: [Double]? = nil,
+        framing: PhotoFraming? = nil,
+        faceQuality: Double? = nil
+    ) {
+        all = Shared(Fields(
+            assetID: assetID,
+            aestheticScore: min(1, max(0, aestheticScore)),
+            isUtility: isUtility,
+            faceRects: faceRects.filter(\.isFinite),
+            sceneLabels: Array(sceneLabels.sorted { $0.confidence > $1.confidence }.prefix(10)),
+            look: .short(featureVector.ifFinite),
+            videoFrames: videoFrames,
+            textRegionCount: textRegionCount.map { max(0, $0) },
+            textRegionCoverage: textRegionCoverage.map { min(1, max(0, $0)) },
+            recognizedText: recognizedText,
+            textReadLongestSide: textReadLongestSide.map { max(0, $0) },
+            meanLinearRGB: meanLinearRGB.flatMap {
+                $0.count == 3 && $0.allSatisfy(\.isFinite)
+                    ? $0.map { min(1, max(0, $0)) } : nil
+            },
+            framing: framing,
+            faceQuality: faceQuality.flatMap { $0.isFinite ? $0 : nil }
+        ))
     }
 
+    /// How many people it shows, as far as faces tell. Whoever asks where a face is,
+    /// how large, or whether two pictures show the same faces, asks `faceRects`.
+    public var faceCount: Int {
+        faceRects.isEmpty ? peopleWithoutAFace : faceRects.count
+    }
+
+    /// Somebody whose face fills this share of the frame, or who shows none in a library
+    /// where nobody does: how near they are, nobody can say.
+    func hasSomebody(filling area: Double) -> Bool {
+        peopleWithoutAFace > 0
+            || faceRects.contains { $0.width * $0.height >= area }
+    }
+
+    /// The fraction of the frame a face has to fill to count as someone in the room
+    /// rather than a face that happens to be in the picture. An area and not a
+    /// count, so a page of small card portraits does not qualify.
+    /// `EventSegmenter.isDocumentationScene` and `M2VisionPolicy` use it too.
+    public static let bigFaceMinimumArea = 0.018
+
+    /// True when at least one face fills `bigFaceMinimumArea` of the frame. This is
+    /// the one content signal the junk rules treat as provenance-grade: screenshots
+    /// and receipts do not have a face that large.
+    public var hasBigFace: Bool {
+        faceRects.contains { $0.width * $0.height >= Self.bigFaceMinimumArea }
+    }
+}
+
+extension VisionSignals.Fields {
     /// A field added here must never cost a user their library's signals.
     ///
     /// Recomputing them means running Vision over every asset again. A non-optional
     /// addition would make every stored signal undecodable and force that, so new
     /// fields are read with `decodeIfPresent` and filled as assets are rescored.
     /// `assetID` stays required: a signal about nothing cannot be keyed.
-    public init(from decoder: Decoder) throws {
+    init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         assetID = try container.decode(String.self, forKey: .assetID)
         aestheticScore = try container.decodeIfPresent(
@@ -430,69 +648,6 @@ public struct VisionSignals: Codable, Hashable, Sendable {
             FaceExpression.self, forKey: .expression
         )
         isGlance = try container.decodeIfPresent(Bool.self, forKey: .isGlance)
-    }
-
-    public init(
-        assetID: String,
-        aestheticScore: Double,
-        isUtility: Bool = false,
-        faceRects: [NormalizedRect] = [],
-        sceneLabels: [SceneLabel] = [],
-        featureVector: [Double] = [],
-        videoFrames: [VideoFrameSignal] = [],
-        textRegionCount: Int? = nil,
-        textRegionCoverage: Double? = nil,
-        recognizedText: [RecognizedTextLine]? = nil,
-        textReadLongestSide: Double? = nil,
-        meanLinearRGB: [Double]? = nil,
-        framing: PhotoFraming? = nil,
-        faceQuality: Double? = nil
-    ) {
-        self.assetID = assetID
-        self.aestheticScore = min(1, max(0, aestheticScore))
-        self.isUtility = isUtility
-        self.faceRects = faceRects.filter(\.isFinite)
-        self.sceneLabels = Array(sceneLabels.sorted { $0.confidence > $1.confidence }.prefix(10))
-        look = .short(featureVector.ifFinite)
-        self.videoFrames = videoFrames
-        self.textRegionCount = textRegionCount.map { max(0, $0) }
-        self.textRegionCoverage = textRegionCoverage.map {
-            min(1, max(0, $0))
-        }
-        self.recognizedText = recognizedText
-        self.textReadLongestSide = textReadLongestSide.map { max(0, $0) }
-        self.meanLinearRGB = meanLinearRGB.flatMap {
-            $0.count == 3 && $0.allSatisfy(\.isFinite)
-                ? $0.map { min(1, max(0, $0)) } : nil
-        }
-        self.framing = framing
-        self.faceQuality = faceQuality.flatMap { $0.isFinite ? $0 : nil }
-    }
-
-    /// How many people it shows, as far as faces tell. Whoever asks where a face is,
-    /// how large, or whether two pictures show the same faces, asks `faceRects`.
-    public var faceCount: Int {
-        faceRects.isEmpty ? peopleWithoutAFace : faceRects.count
-    }
-
-    /// Somebody whose face fills this share of the frame, or who shows none in a library
-    /// where nobody does: how near they are, nobody can say.
-    func hasSomebody(filling area: Double) -> Bool {
-        peopleWithoutAFace > 0
-            || faceRects.contains { $0.width * $0.height >= area }
-    }
-
-    /// The fraction of the frame a face has to fill to count as someone in the room
-    /// rather than a face that happens to be in the picture. An area and not a
-    /// count, so a page of small card portraits does not qualify.
-    /// `EventSegmenter.isDocumentationScene` and `M2VisionPolicy` use it too.
-    public static let bigFaceMinimumArea = 0.018
-
-    /// True when at least one face fills `bigFaceMinimumArea` of the frame. This is
-    /// the one content signal the junk rules treat as provenance-grade: screenshots
-    /// and receipts do not have a face that large.
-    public var hasBigFace: Bool {
-        faceRects.contains { $0.width * $0.height >= Self.bigFaceMinimumArea }
     }
 }
 
