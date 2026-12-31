@@ -115,6 +115,7 @@ extension AppModel {
     /// The app is coming back from the background, before it is drawn.
     func returnToFeed() {
         guard started, stateLoaded else { return }
+        lookForSongsAgain()
         let status = photoLibrary.authorizationStatus
         if status != photoAuthorization {
             photoAuthorization = status

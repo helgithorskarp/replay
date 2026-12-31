@@ -110,6 +110,82 @@ final class SongOfAPostTests: XCTestCase {
         XCTAssertEqual(heardNextDay(posts, in: model), heard)
     }
 
+    /// Songs of these names, as if somebody had exchanged all they had.
+    @MainActor
+    private func exchangeSongs(in model: AppModel, for names: [String]) {
+        model.musicLibrary?.personalTracks = names.map {
+            PersonalMusicTrack(
+                id: "personal:\($0).mp3", url: URL(filePath: "/songs/\($0).mp3"), displayName: $0
+            )
+        }
+    }
+
+    /// The song a heart kept is gone. What plays from then on stays, whatever order the
+    /// feed has another day.
+    @MainActor
+    func testAHeartWhoseSongIsGoneKeepsTheOneThatPlaysInstead() async throws {
+        let model = try modelWithOwnSongs()
+        let loved = model.posts.filter { $0.seed.isMultiple(of: 3) }
+        loved.forEach { model.toggleLike($0) }
+        let kept = loved.map { model.song(for: $0)?.id }
+
+        // One of six: only the posts that had it get another.
+        let gone = try XCTUnwrap(kept[0])
+        model.musicLibrary?.personalTracks.removeAll { $0.id == gone }
+        model.photoLibrary.pretendedStatus = .notDetermined
+        model.stateLoaded = true
+        await model.start()
+        let next = loved.map { model.song(for: $0)?.id }
+        XCTAssertFalse(next.contains(gone))
+        XCTAssertTrue(kept.contains { $0 != gone })
+        for (old, new) in zip(kept, next) where old != gone { XCTAssertEqual(new, old) }
+        for _ in 0..<2 { XCTAssertEqual(heardNextDay(loved, in: model), next) }
+        for (post, song) in zip(loved, next) {
+            XCTAssertEqual(
+                model.persisted.preferences.otherSongs[post.id], [try XCTUnwrap(song)], "nobody sent it away"
+            )
+        }
+
+        // All of them, and the page is turned to before the app is opened anew.
+        exchangeSongs(in: model, for: (0..<14).map { "new \($0)" })
+        forget(model)
+        let heard = try loved.map { try open($0, model) }
+        XCTAssertGreaterThan(Set(heard).count, 1)
+        for _ in 0..<2 { XCTAssertEqual(heardNextDay(loved, in: model), heard) }
+    }
+
+    /// The file is there and nothing can play it.
+    @MainActor
+    func testAHeartWithADamagedSongKeepsTheOneThatPlaysInstead() async throws {
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let own = (0..<4).map { index in
+            PersonalMusicTrack(
+                id: "personal:\(index).wav", url: folder.appending(path: "\(index).wav"),
+                displayName: "\(index)"
+            )
+        }
+        try Data("x".utf8).write(to: own[0].url)
+        for song in own[1...] { try SongLoudnessTests.write(0.0001, to: song.url) }
+        let model = try model()
+        model.musicLibrary?.personalTracks = own
+        let post = model.posts[2]
+        model.dealtSongs[post.id] = own[0].id
+        model.toggleLike(post)
+        model.playback.enter()
+        defer { model.playback.stop() }
+        XCTAssertEqual(try open(post, model), own[0].id)
+        for _ in 0..<200 where model.playback.songHeard == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        let heard = try XCTUnwrap(model.songHeard?.id)
+        XCTAssertNotEqual(heard, own[0].id)
+        XCTAssertEqual(model.persisted.preferences.otherSongs[post.id], [heard])
+        XCTAssertEqual(heardNextDay([post], in: model), [heard])
+        XCTAssertEqual(heardNextDay([post], in: model), [heard])
+    }
+
     /// Their own songs, once they are there, are the only ones that play.
     @MainActor
     func testOwnSongsGoRoundTheWholeFeed() throws {
@@ -582,6 +658,68 @@ final class SongOfAPostTests: XCTestCase {
         XCTAssertEqual(model.playback.songWanted, other.url)
         model.removePersonalSong(other)
         XCTAssertEqual(model.playback.songWanted, given)
+    }
+
+    /// Songs that come and go in the Files app while this one waits behind it.
+    @MainActor
+    func testSongsChangedInFilesAreNoticedOnReturn() async throws {
+        let folder = try XCTUnwrap(MusicLibrary.personalMusicDirectory())
+        let names = (0..<14).map { "files-\($0).m4a" }
+        func files() -> [URL] {
+            ((try? FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: nil
+            )) ?? []).filter { $0.lastPathComponent.hasPrefix("files-") }
+        }
+        func removeAll() { for file in files() { try? FileManager.default.removeItem(at: file) } }
+        removeAll()
+        defer { removeAll() }
+        let model = try model(posts: 60)
+        model.photoLibrary.pretendedStatus = .notDetermined
+        model.started = true
+        model.stateLoaded = true
+        func comeBack() async throws {
+            model.returnToFeed()
+            let there = Set(files().map { "personal:" + $0.lastPathComponent })
+            for _ in 0..<100 where Set(model.musicLibrary?.personalTracks.map(\.id) ?? []) != there {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(Set(model.musicLibrary?.personalTracks.map(\.id) ?? []), there)
+        }
+        func plays() -> String? {
+            model.playback.songWanted.flatMap { model.musicLibrary?.song(at: $0)?.id }
+        }
+        let given = try open(model.posts[2], model)
+        for name in names { try Data("x".utf8).write(to: folder.appending(path: name)) }
+        try await comeBack()
+        XCTAssertEqual(plays(), given, "the song of this page plays on")
+        XCTAssertTrue(MusicLibrary.isOwn(try open(model.posts[3], model)))
+
+        // Nothing new there, nothing new here.
+        let (dealt, playing) = (model.dealtSongs, try XCTUnwrap(plays()))
+        model.returnToFeed()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(model.dealtSongs, dealt)
+        XCTAssertEqual(plays(), playing)
+
+        // Another one is taken away, and then the one that plays gets another name.
+        let other = try XCTUnwrap(files().first { "personal:" + $0.lastPathComponent != playing })
+        try FileManager.default.removeItem(at: other)
+        try await comeBack()
+        XCTAssertEqual(plays(), playing)
+        try FileManager.default.moveItem(
+            at: folder.appending(path: String(playing.dropFirst("personal:".count))),
+            to: folder.appending(path: "files-renamed.m4a")
+        )
+        try await comeBack()
+        let after = try XCTUnwrap(plays())
+        XCTAssertNotEqual(after, playing)
+        XCTAssertTrue(MusicLibrary.isOwn(after))
+
+        // All of them are gone: passed over at once, and not tried one after the other.
+        removeAll()
+        try await comeBack()
+        XCTAssertEqual(plays(), model.posts[3].trackID)
+        XCTAssertTrue(model.playback.unplayableSongs.isEmpty)
     }
 
     /// One file is gone and one is damaged: the next song they brought steps in, and one

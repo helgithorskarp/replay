@@ -45,6 +45,9 @@ struct OwnSongsView: View {
         .onChange(of: adding.isAdding) { _, isAdding in
             if !isAdding { withAnimation { songs = model.refreshPersonalSongs() } }
         }
+        .onChange(of: adding.changesInFiles) {
+            withAnimation { songs = model.musicLibrary?.personalTracks ?? [] }
+        }
         .fileImporter(
             isPresented: $isPicking,
             allowedContentTypes: MusicLibrary.personalAudioTypes,

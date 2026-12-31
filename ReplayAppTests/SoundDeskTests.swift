@@ -485,7 +485,7 @@ final class SoundDeskTests: XCTestCase {
         XCTAssertGreaterThan(desk.gain(of: .clip("next")), 0, "it moves, so it is heard")
         run(&desk, 0.4)
         XCTAssertEqual(desk.gain(of: .clip("next")), 1)
-        XCTAssertEqual(desk.held, .ambient)
+        XCTAssertEqual(desk.held, .playback)
 
         desk = tapped(muted: false)
         desk.showClip(nil)
@@ -502,7 +502,7 @@ final class SoundDeskTests: XCTestCase {
         desk.clipLoaded("clip", hasSound: true)
         desk.interrupt()
         XCTAssertTrue(desk.voices.isEmpty)
-        XCTAssertFalse(desk.shouldMove("clip"))
+        XCTAssertTrue(desk.shouldMove("clip"), "it made no sound, so there is nothing to stop")
         run(&desk, 2)
         XCTAssertTrue(desk.voices.isEmpty)
         XCTAssertTrue(desk.isSettled)
@@ -591,7 +591,7 @@ final class SoundDeskTests: XCTestCase {
         _ = pulledOut {
             $0.interrupt()
             $0.headphonesRemoved()
-            XCTAssertFalse($0.shouldMove("clip"), "the call stops it")
+            XCTAssertTrue($0.shouldMove("clip"), "nor does the call stop it")
             $0.interruptionEnded(mayResume: true)
         }
         _ = pulledOut {
@@ -732,8 +732,9 @@ final class SoundDeskTests: XCTestCase {
         }
     }
 
-    /// They asked for a clip, not for a loud feed.
-    func testOnTheNextPageTheSideSwitchCountsAgain() {
+    /// They asked for clips, not for a loud feed: the songs between them go by the side
+    /// switch, and every clip is heard over it, until a tap says no.
+    func testAfterATapEveryClipIsHeardAndTheSongsGoByTheSideSwitch() {
         var desk = tapped(muted: false)
         XCTAssertEqual(desk.held, .playback)
         desk.showClip(nil)
@@ -746,11 +747,129 @@ final class SoundDeskTests: XCTestCase {
         desk.clipLoaded("next", hasSound: true)
         run(&desk, 1)
         XCTAssertEqual(desk.gain(of: .clip("next")), 1, "later clips stay on")
-        XCTAssertEqual(desk.held, .ambient)
+        XCTAssertEqual(desk.held, .playback)
         desk.tapClip()
         run(&desk, 4)
-        XCTAssertFalse(desk.isClipHeard)
+        XCTAssertFalse(desk.isClipHeard, "one tap, and it is silent")
+        XCTAssertEqual(desk.held, .ambient)
         XCTAssertEqual(desk.gain(of: .song(second)), 1)
+
+        desk.showClip("third")
+        desk.clipLoaded("third", hasSound: true)
+        run(&desk, 1)
+        XCTAssertFalse(desk.isClipHeard, "and so are those after it")
+        desk.tapClip()
+        run(&desk, 1)
+        XCTAssertEqual(desk.held, .playback, "one tap, and it is heard")
+        XCTAssertEqual(desk.gain(of: .clip("third")), 1)
+    }
+
+    /// On a silent phone the song of the page before may not be heard for a moment only
+    /// because the next page has a clip.
+    func testASongIsGoneBeforeAClipIsHeardOverTheSideSwitch() {
+        var desk = tapped(muted: false)
+        desk.showClip(nil)
+        desk.showSong(second)
+        run(&desk, 4)
+        XCTAssertEqual(desk.gain(of: .song(second)), 1)
+        desk.showClip("next")
+        desk.clipLoaded("next", hasSound: true)
+        for _ in 0..<50 {
+            run(&desk, 0.02)
+            if desk.held == .playback {
+                XCTAssertEqual(desk.gain(of: .song(second)), 0)
+            }
+        }
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1)
+
+        // Turned up here, it is the clip that is turned up.
+        desk.volumeWentUp()
+        desk.showClip(nil)
+        run(&desk, 4)
+        XCTAssertEqual(desk.held, .ambient)
+    }
+
+    func testMusicThatBeginsAfterATappedClipIsLeftAlone() {
+        // From Control Center: the app is never really left.
+        func start(_ desk: inout SoundDesk) {
+            desk.glance()
+            desk.anotherApp(isPlaying: true)
+            desk.enter(awayFor: 0, anotherAppIsPlaying: false)
+        }
+        var desk = tapped(muted: false)
+        desk.showClip(nil)
+        desk.showSong(second)
+        run(&desk, 2)
+        start(&desk)
+        run(&desk, 1)
+        desk.showClip("next")
+        desk.clipLoaded("next", hasSound: true)
+        run(&desk, 2)
+        XCTAssertFalse(desk.isClipHeard)
+        XCTAssertTrue(desk.voices.isEmpty)
+        XCTAssertEqual(desk.held, .ambient, "nobody is turned down")
+        desk.tapClip()
+        run(&desk, 1)
+        XCTAssertEqual(desk.held, .overOthers, "until somebody asks")
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1)
+
+        // The clip that is being heard goes on.
+        desk = tapped(muted: false)
+        start(&desk)
+        run(&desk, 2)
+        XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
+        XCTAssertEqual(desk.held, .overOthers)
+    }
+
+    /// A podcast that stopped for the clip and goes on after it is not one that begins.
+    func testAnAppThatComesBackAfterAClipDoesNotTurnTheNextOneOff() {
+        var desk = tapped(muted: false, busy: true)
+        desk.anotherApp(isPlaying: false)
+        run(&desk, 1)
+        desk.showClip(nil)
+        run(&desk, 0.6)
+        XCTAssertEqual(desk.held, .none)
+        desk.anotherApp(isPlaying: true)
+        run(&desk, 2)
+        desk.showClip("next")
+        desk.clipLoaded("next", hasSound: true)
+        run(&desk, 1)
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1)
+    }
+
+    /// A call, an alarm, their own music: only what was heard has to stop.
+    func testAnInterruptionStopsOnlyAClipThatWasHeard() {
+        func interrupted(_ desk: SoundDesk) -> SoundDesk {
+            var desk = desk
+            desk.glance()
+            desk.interrupt()
+            desk.anotherApp(isPlaying: true)
+            desk.enter(awayFor: 0, anotherAppIsPlaying: false)
+            run(&desk, 1)
+            XCTAssertTrue(desk.voices.isEmpty)
+            return desk
+        }
+        var loud = onClip(over: first)
+        loud.turnOn()
+        run(&loud, 1)
+        XCTAssertEqual(loud.held, .playback)
+        XCTAssertFalse(loud.isClipHeard)
+        XCTAssertTrue(interrupted(loud).shouldMove("clip"))
+        // Muted after it was tapped, it is silent as well.
+        var muted = tapped(muted: false)
+        muted.mute()
+        XCTAssertTrue(interrupted(muted).shouldMove("clip"))
+
+        for isMuted in [true, false] {
+            var heard = interrupted(tapped(muted: isMuted))
+            XCTAssertFalse(heard.shouldMove("clip"))
+            heard.interrupt()
+            XCTAssertFalse(heard.shouldMove("clip"), "told twice")
+            heard.tapClip()
+            run(&heard, 1)
+            XCTAssertTrue(heard.shouldMove("clip"))
+            XCTAssertEqual(heard.gain(of: .clip("clip")), 1)
+        }
     }
 
     func testTheSpeakerStaysLoudFromClipToClip() {

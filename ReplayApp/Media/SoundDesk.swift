@@ -110,6 +110,8 @@ struct SoundDesk {
     /// Another app was playing when the reader asked for sound, and has not been
     /// given the audio back yet.
     private var hasInterrupted = false
+    /// It has been given back, and going on again it is not an app that begins.
+    private var isGivenBack = false
     private var handoverLeft: Float = 0
 
     private(set) var clipID: String?
@@ -164,6 +166,12 @@ struct SoundDesk {
         wantsClipSound && clipHasSound && !isClipWaiting
     }
 
+    /// A clip that is heard because an earlier one was tapped is heard as that one was,
+    /// and leaves the songs around it to the side switch.
+    private var isHeardOverTheSwitch: Bool {
+        choices.isLoud || (isClipSoundOn && beforeClipTap == nil)
+    }
+
     var clipHasSound: Bool {
         clipID.flatMap { clipSoundtracks[$0] } ?? false
     }
@@ -208,7 +216,7 @@ struct SoundDesk {
         if isAnotherAppPlaying, !choices.takesOver {
             return isClipHeard ? .overOthers : .ambient
         }
-        return choices.isLoud ? .playback : .ambient
+        return isHeardOverTheSwitch ? .playback : .ambient
     }
 
     /// Going up is done before a sound starts, going down only once everything
@@ -217,6 +225,9 @@ struct SoundDesk {
         let wanted = wantedSession
         guard wanted != held else { return nil }
         switch (held, wanted) {
+        case (.ambient, .playback) where !choices.isLoud:
+            // Nobody has asked for the song that is still on its way out.
+            return voices.isEmpty ? .take(wanted) : nil
         case (.ambient, .overOthers), (.ambient, .playback), (.overOthers, .playback):
             return .take(wanted)
         default: break
@@ -318,7 +329,8 @@ struct SoundDesk {
     }
 
     /// A tap asked for the clip that is left here. In a muted feed that was all; in
-    /// any other the clips after it stay on, but the side switch counts again.
+    /// any other the clips after it are heard too, and the songs between them go by the
+    /// side switch again.
     mutating func showClip(_ id: String?) {
         guard id != clipID else { return }
         clipID = id
@@ -452,7 +464,7 @@ struct SoundDesk {
     /// turned up while another app plays, during a call or in a muted feed is not this.
     mutating func volumeWentUp() {
         guard presence != .gone, !isMuted, !choices.waitsForTap, !isInterrupted,
-              !isAnotherAppPlaying, song != nil || isClipHeard
+              !isAnotherAppPlaying, !isHeardOverTheSwitch, song != nil || isClipHeard
         else { return }
         choices.isLoud = true
     }
@@ -462,8 +474,10 @@ struct SoundDesk {
     mutating func sessionBecame(_ session: Session) {
         if hasInterrupted, held == .playback || held == .overOthers, session == .none {
             hasInterrupted = false
+            isGivenBack = true
             handoverLeft = Timing.handover
         }
+        if session != .none { isGivenBack = false }
         held = session
     }
 
@@ -474,7 +488,12 @@ struct SoundDesk {
         songWasRefused()
     }
 
+    /// Music that begins after a clip was tapped goes before the clips that follow. The
+    /// one that is being heard goes on.
     mutating func anotherApp(isPlaying: Bool) {
+        if isPlaying, !isAnotherAppPlaying, !isClipSoundOn, !isGivenBack {
+            wantsClipSound = false
+        }
         let played = isAnotherAppPlaying || isPlaying
         isAnotherAppPlaying = isPlaying
         // It may stop for this app before the session has even been granted.
@@ -484,11 +503,11 @@ struct SoundDesk {
     }
 
     /// The system has already stopped the sound and taken the session. A clip that
-    /// a muted reader listened to is over with it.
+    /// a muted reader listened to is over with it. One that was not heard moves on.
     mutating func interrupt() {
+        if isClipSoundOn, !isMuted, !choices.waitsForTap, !isInterrupted { isClipPaused = true }
         if staysMuted { takeBackClipTap() }
         isInterrupted = true
-        isClipPaused = true
         held = .none
         voices.removeAll()
     }

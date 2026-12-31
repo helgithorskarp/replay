@@ -27,6 +27,7 @@ extension AppModel {
     func song(for post: PostSpec, in row: [PostSpec]) -> FeedSong? {
         measureOwnSongs()
         let song = song(of: post, among: row)
+        if let song { keepInstead(song, for: post) }
         playback.songAskedFor = song.map { (post.id, $0) }
         playback.songOfThePage = { [weak self] in self?.songAgain(for: post, in: row)?.url }
         return song
@@ -45,6 +46,7 @@ extension AppModel {
         let before = ledger.chosen[post.id]
         guard let song = ledger.again(in: near).flatMap({ library.song(id: $0) }) else { return nil }
         if let songs = ledger.chosen[post.id], songs != before { write(songs, for: post) }
+        keepInstead(song, for: post)
         playback.ledger = ledger
         playback.songAskedFor = (post.id, song)
         return song
@@ -131,9 +133,27 @@ extension AppModel {
     /// the app starts, and the day after a heart it was another one.
     func keepSongs(of loved: [PostSpec]) {
         guard let library = songs, !library.ownSongs.isEmpty else { return }
-        for post in loved where chosen(for: post, in: library).isEmpty {
-            if let song = song(of: post, among: posts) { write([song.id], for: post) }
+        for post in loved where !hasItsSong(post, in: library) {
+            if let song = song(of: post, among: posts) { keep(song, for: post) }
         }
+    }
+
+    /// The song a heart kept is gone or would not open. It keeps the one that plays now.
+    private func keepInstead(_ song: FeedSong, for post: PostSpec) {
+        guard MusicLibrary.isOwn(song.id), isLiked(post), let library = songs,
+              !chosen(for: post, in: library).isEmpty, !hasItsSong(post, in: library)
+        else { return }
+        keep(song, for: post)
+    }
+
+    private func hasItsSong(_ post: PostSpec, in library: MusicLibrary) -> Bool {
+        chosen(for: post, in: library).last.map(library.playable.contains) == true
+    }
+
+    /// What was sent away from this post still is. The song that is gone was not.
+    private func keep(_ song: FeedSong, for post: PostSpec) {
+        let sentAway = chosen(under: post.id, areOwn: true).dropLast().filter { $0 != song.id }
+        write(sentAway + [song.id], for: post)
     }
 
     /// The songs the reader brought are dealt over the whole feed. A post keeps the
@@ -199,18 +219,42 @@ extension AppModel {
     /// them would keep the few songs there were.
     @discardableResult
     func refreshPersonalSongs() -> [PersonalMusicTrack] {
-        let known = Set(musicLibrary?.personalTracks.map(\.id) ?? [])
-        musicLibrary?.personalTracks = MusicLibrary.loadPersonalTracks()
-        let songs = musicLibrary?.personalTracks ?? []
+        songsAre(MusicLibrary.loadPersonalTracks())
+        return musicLibrary?.personalTracks ?? []
+    }
+
+    /// Songs come and go in the Files app too. Asked once whenever the app comes back, away
+    /// from the main thread. The song of the page in front goes on unless its file is gone.
+    func lookForSongsAgain() {
+        guard let known = musicLibrary?.personalTracks else { return }
+        Task {
+            let songs = await Task.detached { MusicLibrary.loadPersonalTracks() }.value
+            // Settings may have looked meanwhile, and later than this.
+            guard musicLibrary?.personalTracks == known, songs != known else { return }
+            let isGone = known.contains { old in
+                old.url == playback.songWanted && !songs.contains { $0.id == old.id }
+            }
+            songsAre(songs, asksAgain: isGone)
+            SongsBeingAdded.shared.changesInFiles += 1
+        }
+    }
+
+    private func songsAre(_ songs: [PersonalMusicTrack], asksAgain: Bool = true) {
+        let old = musicLibrary?.personalTracks ?? []
+        let known = Set(old.map(\.id))
+        musicLibrary?.personalTracks = songs
         let new = songs.filter { !known.contains($0.id) }
+        let sizes = Dictionary(old.map { ($0.id, $0.size) }) { first, _ in first }
+        let exchanged = songs.filter { known.contains($0.id) && sizes[$0.id] != $0.size }
         if !new.isEmpty {
             let here = posts.firstIndex { $0.id == onScreenPostID }
             let read = Set(posts.prefix(here.map { $0 + 1 } ?? 0).map(\.id))
             dealtSongs = dealtSongs.filter { read.contains($0.key) }
         }
         measureOwnSongs()
-        if !new.isEmpty || songs.count != known.count { playback.songsHaveChanged(new: new.map(\.url)) }
-        return songs
+        if !new.isEmpty || !exchanged.isEmpty || songs.count != known.count {
+            playback.songsHaveChanged(new: (new + exchanged).map(\.url), asksAgain: asksAgain)
+        }
     }
 
     /// Asked whenever a page wants its song, so that what a hot phone put off goes on.
@@ -245,6 +289,8 @@ extension AppModel {
 final class SongsBeingAdded {
     static let shared = SongsBeingAdded()
     fileprivate(set) var isAdding = false
+    /// Counts how often the Files app had changed them.
+    fileprivate(set) var changesInFiles = 0
     var trouble: SongTrouble?
 }
 

@@ -17,10 +17,12 @@ enum MusicLibraryError: Error {
 /// folder with the Files app or the Finder. Personal tracks are a playback-only concern: Core keeps matching
 /// and persisting licensed bundled tracks, and exports never embed these files,
 /// so the redistribution/sync licensing firewall stays intact.
-struct PersonalMusicTrack: Sendable, Identifiable {
+struct PersonalMusicTrack: Sendable, Identifiable, Equatable {
     let id: String
     let url: URL
     let displayName: String
+    /// Another size is another song under the same name.
+    var size: Int?
 }
 
 /// A song by the name it goes by.
@@ -74,7 +76,7 @@ struct MusicLibrary: Sendable {
         guard let directory = personalMusicDirectory(fileManager: fileManager),
               let contents = try? fileManager.contentsOfDirectory(
                   at: directory,
-                  includingPropertiesForKeys: nil,
+                  includingPropertiesForKeys: [.fileSizeKey],
                   options: [.skipsHiddenFiles]
               )
         else { return [] }
@@ -84,7 +86,8 @@ struct MusicLibrary: Sendable {
                 PersonalMusicTrack(
                     id: "personal:\(url.lastPathComponent)",
                     url: url,
-                    displayName: url.deletingPathExtension().lastPathComponent
+                    displayName: url.deletingPathExtension().lastPathComponent,
+                    size: try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
                 )
             }
             // The order the Files app shows them in, and always the same one.

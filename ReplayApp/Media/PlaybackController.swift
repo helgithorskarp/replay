@@ -55,6 +55,9 @@ final class PlaybackController {
     @ObservationIgnored private var songPositions: [URL: TimeInterval] = [:]
 
     @ObservationIgnored private let photoLibrary: PhotoLibraryAdapter
+    /// The system has taken a session that was loud. Until its category is a quiet one
+    /// again, a clip that starts would stop whatever took it.
+    @ObservationIgnored private var isPuttingSessionDown = false
     @ObservationIgnored private var clips: [String: ClipSoundtrack] = [:] {
         didSet {
             for case let screen as any ClipScreen in screens.allObjects { refresh(screen) }
@@ -143,10 +146,11 @@ final class PlaybackController {
     /// Songs whose file would not open. Each is tried again when the app has come back.
     var unplayableSongs: Set<URL> { desk.unplayableSongs }
 
-    /// The reader's own songs are others now.
-    func songsHaveChanged(new: [URL]) {
+    /// The reader's own songs are others now. The page in front may be left with its song.
+    func songsHaveChanged(new: [URL], asksAgain: Bool = true) {
+        new.forEach { songPositions[$0] = nil }
         change { desk in new.forEach { desk.songIsThereAgain($0) } }
-        askForTheSongAgain()
+        if asksAgain { askForTheSongAgain() }
     }
 
     /// A file may be back. Until it opens nobody is offered its song.
@@ -275,8 +279,14 @@ final class PlaybackController {
             if reason == AVAudioSession.InterruptionReason.routeDisconnected.rawValue {
                 change { $0.headphonesRemoved() }
             } else {
-                Task { await session.wasTakenAway() }
+                isPuttingSessionDown = true
                 change { $0.interrupt() }
+                Task {
+                    await session.wasTakenAway()
+                    await session.prepareForSilentPlayback()
+                    isPuttingSessionDown = false
+                    apply()
+                }
             }
         case AVAudioSession.InterruptionType.ended.rawValue:
             let options = AVAudioSession.InterruptionOptions(
@@ -422,7 +432,9 @@ final class PlaybackController {
         for (id, clip) in clips {
             clip.gain = desk.gain(of: .clip(id))
             if desk.shouldMove(id) {
-                if clip.player.timeControlStatus == .paused { clip.player.play() }
+                if clip.player.timeControlStatus == .paused, !isPuttingSessionDown {
+                    clip.player.play()
+                }
             } else {
                 if clip.player.timeControlStatus != .paused { clip.player.pause() }
                 if !keptClipIDs.contains(id) {

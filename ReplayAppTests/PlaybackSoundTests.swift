@@ -611,6 +611,50 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertEqual(player.timeControlStatus, .paused)
     }
 
+    /// A call or an alarm: the film goes on, and it may not take the sound back for that.
+    func testASilentClipGoesOnThroughAnInterruption() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await ShareExportTests.makeClip(at: url)
+        let playback = makeController()
+        let player = AVPlayer(url: url)
+        player.actionAtItemEnd = .none
+        await playback.putClipForTesting(player, id: "clip")
+        try await until { self.soundtracks(of: player) == [false] }
+        playback.setMuted(false)
+        playback.transitionMusic(to: first)
+        try await until { self.opened.last?.song.isPlaying == true }
+
+        // The system stops every player before it says so.
+        player.pause()
+        post(AVAudioSession.interruptionNotification, [
+            AVAudioSessionInterruptionTypeKey:
+                AVAudioSession.InterruptionType.began.rawValue,
+        ])
+        XCTAssertEqual(opened.last?.song.isPlaying, false)
+        XCTAssertEqual(
+            player.timeControlStatus, .paused, "not while the session is still a loud one"
+        )
+        try await until { player.timeControlStatus != .paused }
+        let log = await session.log
+        XCTAssertEqual(log.suffix(2), ["lost", "quiet"])
+        XCTAssertFalse(playback.isClipWaiting)
+    }
+
+    /// Another song has the name of the one that was playing.
+    func testAnExchangedSongBeginsAtItsStart() async throws {
+        let playback = makeController()
+        playback.transitionMusic(to: first)
+        try await until { self.opened.last?.song.isPlaying == true }
+        opened[0].song.currentTime = 31
+        playback.leave()
+        playback.songsHaveChanged(new: [first])
+        await wait(200)
+        playback.enter()
+        try await until { self.opened.count == 2 && self.opened[1].song.isPlaying }
+        XCTAssertEqual(opened[1].song.currentTime, 0)
+    }
+
     /// A page that comes back must not show the player it left with.
     func testALayerFollowsItsClipFromPlayerToPlayer() async {
         let playback = makeController()
