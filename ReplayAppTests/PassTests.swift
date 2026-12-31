@@ -1531,6 +1531,8 @@ final class PassTests: XCTestCase {
     func testBrokenOriginalsKeepNobodyElseWaiting() async throws {
         DeferredFetchGate.shared.pretended = Self.home
         let (model, _, ids) = try await libraryModel(16, read: false)
+        // With their prints, or whoever waits would be looked at again for them.
+        for id in ids { try? await model.persistence.appendEmbedding(assetID: id, vector: [1, 0]) }
         model.persisted.checkpoint.copies = Set(ids)
         let broken = Set(ids[4..<12])
         let asked = OSAllocatedUnfairLock(initialState: [String]())
