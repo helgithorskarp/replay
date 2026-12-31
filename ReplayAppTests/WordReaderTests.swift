@@ -11,13 +11,16 @@ final class WordReaderTests: XCTestCase {
     private actor Readers {
         var careful: [String]?
         var quick: [String]?
+        /// What it says that finds out the language by itself.
+        var anyScript: [String]? = []
         private(set) var asked = 0
         /// Asked in the way that a stuck careful reader holds up.
         private(set) var askedBehindIt = 0
 
-        init(careful: [String]?, quick: [String]?) {
+        init(careful: [String]?, quick: [String]?, anyScript: [String]? = []) {
             self.careful = careful
             self.quick = quick
+            self.anyScript = anyScript
         }
 
         func speakAgain(_ words: [String]) { careful = words }
@@ -26,7 +29,12 @@ final class WordReaderTests: XCTestCase {
         func answer(_ reader: TextReader) async -> [RecognizedTextLine] {
             if reader == .careful { asked += 1 }
             if reader == .quick { askedBehindIt += 1 }
-            guard let words = reader == .careful ? careful : quick else {
+            let said = switch reader {
+            case .careful: careful
+            case .anyScript: anyScript
+            case .quick, .apart: quick
+            }
+            guard let words = said else {
                 await Task.detached { try? await Task.sleep(for: .seconds(600)) }.value
                 return []
             }
@@ -250,6 +258,28 @@ final class WordReaderTests: XCTestCase {
         let street = reader(Readers(careful: ["Harbour Street"], quick: ["HARB0UR"]))
         let streetWords = try await street.words(in: picture)
         XCTAssertEqual(streetWords?.map(\.text), ["Harbour Street"])
+    }
+
+    /// A drawing of a card of nobody, as Vision reads it with the language given and without.
+    func testACardIsKnownInAScriptTheOthersDoNotRead() async throws {
+        let id = ["居民身份证", "姓名 李海", "出生1990年3月7日", "住址 幸福路十八号"]
+        let card = reader(Readers(careful: ["1990 €8"], quick: ["1990"], anyScript: id))
+        let words = try await card.words(in: picture)
+        XCTAssertEqual(words?.map(\.text), ["1990 €8"] + id)
+        let signals = VisionSignals(
+            assetID: "card", aestheticScore: 0.6, recognizedText: words, textReadLongestSide: 1_600
+        )
+        XCTAssertFalse(ReadBeforeShow.isCleared(signals))
+
+        // Of everything else the words stay those that every other rule was made with.
+        let street = reader(Readers(
+            careful: ["2024"], quick: ["2024"], anyScript: ["幸福路", "2024年3月7日", "茶", "米"]
+        ))
+        let streetWords = try await street.words(in: picture)
+        XCTAssertEqual(streetWords?.map(\.text), ["2024"])
+        let silent = reader(Readers(careful: ["2024"], quick: [], anyScript: nil))
+        let ordinaryWords = try await silent.words(in: picture)
+        XCTAssertEqual(ordinaryWords?.map(\.text), ["2024"])
     }
 
     /// Black on black loads nothing.

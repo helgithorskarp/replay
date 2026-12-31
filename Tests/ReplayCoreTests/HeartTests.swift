@@ -72,6 +72,34 @@ struct HeartTests {
         }
     }
 
+    /// What Vision says of a drawing with a name on it that lies on a wooden table: of use,
+    /// and paper, and most of all a drawing.
+    @Test func aDrawingWithANameOnItComesBack() {
+        let drawing = [("art", 0.64), ("illustrations", 0.64), ("structure", 0.51),
+                       ("wood_processed", 0.51), ("document", 0.27), ("handwriting", 0.27)]
+        for loved in [false, true] {
+            #expect(fate(loved: loved, labels: drawing, utility: true, words: ["NOVA"])
+                == (.junk(reason: .semanticUtility), loved))
+        }
+        // Before it is shown nobody refuses it a second time.
+        let seen = VisionSignals(
+            assetID: "it", aestheticScore: 0.6, isUtility: true,
+            sceneLabels: drawing.map { SceneLabel($0.0, confidence: $0.1) },
+            recognizedText: [RecognizedTextLine(text: "NOVA", confidence: 1)],
+            textReadLongestSide: 1_600
+        )
+        #expect(ReadBeforeShow.isCleared(seen))
+        // A paper with a picture on it stays one, and so does whatever was read on it.
+        let paper = (.junk(reason: .semanticUtility), false) as (AssetDisposition?, Bool)
+        let printed = [("document", 0.55), ("printed_page", 0.54), ("art", 0.4)]
+        #expect(fate(loved: true, labels: printed, utility: true) == paper)
+        #expect(fate(loved: true, labels: drawing, utility: true, faces: 1) == paper)
+        #expect(fate(loved: true, labels: drawing, utility: true,
+                     words: ["4242 4242 4242 4242"]) == paper)
+        #expect(fate(loved: true, labels: drawing, utility: true, words: ["PIN card 4921"])
+            == paper)
+    }
+
     @Test func aHeartBringsBackNoPapersNoScreensAndNothingOffAPage() {
         let title = ["DRIVING LICENCE", "MARTIN", "04.07.1988"]
         #expect(fate(loved: true, faces: 1, words: title)

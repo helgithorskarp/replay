@@ -968,8 +968,11 @@ public enum CoreDedupePolicy {
             }
             // Checked before anything below is allowed to vouch. See `PersonalDocument`.
             if !RuleSwitches.isDisabled("wall.personalDocument"),
-               PersonalDocument.isPresent(in: signal) {
+               PersonalDocument.isPresent(in: signal)
+                || PersonalDocument.isADrawingLikeAPaper(signal) {
                 dispositions[asset.stableID] = .junk(reason: .semanticUtility)
+                if Self.isMarked(asset, signal: signal), !PersonalDocument.isPresent(in: signal),
+                   !offAPageButForAHeart.contains(asset.stableID) { marked.append(asset.stableID) }
                 continue
             }
             // So is this: a stranger's portrait looks as much like a memory as a friend's.
@@ -1095,6 +1098,9 @@ public enum CoreDedupePolicy {
                 && signal.hasBigFace
                 && !Self.hasDefinitiveUtilityLabel(signal)
                 && textCoverage < Self.bigFaceGuardTextCoverageCeiling
+            if !bigFaceSpared, isOneOfTwoSubjects(signal), !EventWorthiness.countsPeople(signal) {
+                unsureAssetIDs.insert(asset.stableID)
+            }
             if recordsAScreen(signal) {
                 // Ahead of the big-face guard on purpose: the face in this clip is on the
                 // screen it recorded. See `recordsAScreen`.
@@ -1631,6 +1637,17 @@ public enum CoreDedupePolicy {
         return value
     }()
 
+    /// Whether Vision is as sure of a train as of the machine it calls it too. Then the
+    /// alphabet put the machine first, and that is a suspicion and no verdict.
+    static func isOneOfTwoSubjects(_ signal: VisionSignals) -> Bool {
+        guard let top = signal.sceneLabels.first, top.confidence >= definiteUtilityTopConfidence,
+              EventWorthiness.utilitySubjects.contains(top.label),
+              !RuleSwitches.isDisabled("wall.aTieConvictsNobody") else { return false }
+        return signal.sceneLabels.prefix { $0.confidence == top.confidence }.contains {
+            !EventWorthiness.utilitySubjects.contains($0.label)
+        }
+    }
+
     /// A top label that is a utility subject at high confidence, with no real
     /// person, marks an appliance or errand photo whatever event it was in. The bar
     /// is high because a weak "machine" only means the scene contains machinery.
@@ -1638,7 +1655,7 @@ public enum CoreDedupePolicy {
         if let top = signal.sceneLabels.first,
            top.confidence >= definiteUtilityTopConfidence,
            EventWorthiness.utilitySubjects.contains(top.label),
-           !EventWorthiness.countsPeople(signal) {
+           !EventWorthiness.countsPeople(signal), !isOneOfTwoSubjects(signal) {
             return true
         }
         // The documentation arm does not convict at intake: it caught too many real

@@ -9,8 +9,7 @@ extension PersonalDocument {
     static func isTitled(_ lines: [RecognizedTextLine]) -> Bool {
         guard !RuleSwitches.isDisabled("papers.titles") else { return false }
         // Most of what is written somewhere has no number in it, and is not looked at twice.
-        let numbered = lines.map(\.text).filter { $0.utf8.contains { (48...57).contains($0) } }
-            .map(words)
+        let numbered = lines.map(\.text).filter(hasADigit).map(words)
         if numbered.contains(where: holdsACitizensNumber) || hasALicencesFields(numbered) {
             return true
         }
@@ -75,52 +74,84 @@ extension PersonalDocument {
         name.unicodeScalars.allSatisfy { $0.value < 0x0E00 }
     }
 
-    /// Words and numbers, in small letters without accents.
+    /// Words and numbers, in small letters without accents and in our digits.
     private static func words(of text: String) -> [String] {
-        (text.utf8.allSatisfy { $0 < 128 } ? text.lowercased() : text.folding(
-            options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil
-        ))
-        .split { !($0.isLetter || $0.isNumber) }.map(String.init)
+        var spaced = "", hadSpaces = true
+        if text.utf8.allSatisfy({ $0 < 128 }) { spaced = text.lowercased() } else {
+            for character in text.folding(
+                options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil
+            ) {
+                // Where words have no spaces between them, there is none beside a number.
+                if hasSpaces(String(character)) != hadSpaces { spaced += " "; hadSpaces.toggle() }
+                spaced += digit(character.unicodeScalars.first!).map(String.init) ?? String(character)
+            }
+        }
+        return spaced.split { !($0.isLetter || $0.isNumber) }.map(String.init)
+    }
+
+    private static func hasADigit(_ text: String) -> Bool {
+        text.utf8.contains { (48...57).contains($0) }
+            || text.unicodeScalars.contains { $0.value > 127 && digit($0) != nil }
+    }
+
+    /// ٧ and ๗ are a 7.
+    private static func digit(_ scalar: Unicode.Scalar) -> Int? {
+        guard scalar.properties.generalCategory == .decimalNumber else { return nil }
+        return scalar.properties.numericValue.map(Int.init)
     }
 
     private static func number(_ word: String, in range: ClosedRange<Int>) -> Bool {
         word.count <= 4 && Int(word).map(range.contains) ?? false
     }
 
-    /// 04.07.1988, 1988-07-04, 4 JUL 1988, 04 JUL / JUIL 88, 1988年7月4日.
+    /// 04.07.1988, 1988-07-04, 4 JUL 1988, 04 JUL / JUIL 88, 1988年7月4日. In Thailand
+    /// 1988 is 2531, and 昭和63年 in Japan.
     private static func holdsADate(_ line: [String]) -> Bool {
-        let line = line.flatMap { $0.split { "年月日년월일".contains($0) }.map(String.init) }
+        if line.indices.contains(where: { at in
+            let next = Array(line[at...].prefix(5))
+            return next.count == 5 && number(next[0], in: 1...2_100)
+                && "年년".contains(next[1].prefix(1)) && number(next[2], in: 1...12)
+                && "月월".contains(next[3].prefix(1)) && number(next[4], in: 1...31)
+        }) { return true }
         return line.indices.contains { at in
             let next = Array(line[at...].prefix(4))
             guard next.count >= 3 else { return false }
-            let years = 1_900...2_100
-            if number(next[0], in: years) {
+            func isAYear(_ word: String) -> Bool {
+                number(word, in: 1_900...2_100) || number(word, in: 2_443...2_643)
+            }
+            if isAYear(next[0]) {
                 return number(next[1], in: 1...12) && number(next[2], in: 1...31)
             }
             func isAMonth(_ word: String) -> Bool {
                 (3...10).contains(word.count) && word.allSatisfy(\.isLetter)
             }
             guard number(next[0], in: 1...31) else { return false }
-            if number(next[1], in: 1...31) { return number(next[2], in: years) }
-            return isAMonth(next[1]) && (number(next[2], in: years) || next.count == 4
+            if number(next[1], in: 1...31) { return isAYear(next[2]) }
+            return isAMonth(next[1]) && (isAYear(next[2]) || next.count == 4
                 && isAMonth(next[2]) && next[3].count >= 2 && number(next[3], in: 0...2_100))
         }
     }
 
-    /// L898902C3, 104882716, 1234 5678 9012, 078-05-1120. Not a telephone number, which
-    /// begins with a nought, and none with fewer digits.
+    /// L898902C3, 104882716, 1234 5678 9012, 078-05-1120, 1 1037 02071 81 1. Not a telephone
+    /// number, which begins with a nought or is shorter than the last, and none with fewer
+    /// digits.
     private static func holdsALongNumber(_ line: [String]) -> Bool {
         let numbers = line.filter { $0.allSatisfy(\.isNumber) }.map(\.count)
-        return numbers == [4, 4, 4] || numbers == [3, 2, 4] || line.contains { word in
+        return numbers == [4, 4, 4] || numbers == [3, 2, 4]
+            || numbers.count == line.count && numbers.reduce(0, +) >= 13 || line.contains { word in
             (8...20).contains(word.count) && !word.hasPrefix("0")
                 && word.count(where: \.isNumber) >= 6 && word.allSatisfy(\.isASCII)
         }
     }
 
     /// The number of a citizen of China, whose middle is the day they were born. Of
-    /// other numbers as long hardly one has a province in front and a day there.
+    /// other numbers as long hardly one has a province in front and a day there. In Korea it
+    /// begins with that day: 880704-1234567.
     private static func holdsACitizensNumber(_ line: [String]) -> Bool {
-        line.contains { word in
+        if line.map(\.count) == [6, 7], line.joined().allSatisfy(\.isNumber),
+           number(String(line[0].dropFirst(2).prefix(2)), in: 1...12),
+           number(String(line[0].suffix(2)), in: 1...31) { return true }
+        return line.contains { word in
             guard word.count == 18, word.dropLast().allSatisfy({ $0.isASCII && $0.isNumber }),
                   word.last?.isNumber == true || word.last == "x"
             else { return false }
@@ -149,6 +180,7 @@ extension PersonalDocument {
     /// Nothing else may stand in the line: PASSPORT CONTROL is a sign.
     private static let passports: Set<String> = [
         "passport", "passeport", "pasaporte", "passaporto", "passaporte", "reisepass", "паспорт",
+        "旅券", "여권",
     ]
     private static let titles = [
         "driving licence", "driving license", "driver licence", "driver license",
@@ -165,6 +197,8 @@ extension PersonalDocument {
         "henkilokortti", "dowod osobisty", "kimlik karti", "can cuoc cong dan",
         "residence permit", "titre de sejour", "aufenthaltstitel", "permiso de residencia",
         "permesso di soggiorno", "permanent resident", "employment authorization",
+        "national id card", "вид на жительство", "удостоверение личности",
+        "посвідчення водія", "паспорт громадянина", "паспорт гражданина",
     ]
     /// Also the name of a business, and on its sign may be a date.
     private static let insurances = [
@@ -186,11 +220,13 @@ extension PersonalDocument {
         "adgangskode", "passord", "lykilorð", "salasana", "hasło", "sifre", "пароль",
         "密码", "密碼", "パスワード", "비밀번호",
     ].map { hasSpaces($0) ? $0 : words(of: $0).joined() }
-    /// Found once the text reader is told to read these scripts.
+    /// Mostly found by the reader that finds out the script by itself (`isOnACard`).
     private static let titlesWithoutSpaces = [
-        "身份证", "身分證", "驾驶证", "駕駛執照", "护照", "護照", "居留证", "居留證",
-        "運転免許証", "在留カード", "個人番号カード", "保険者証", "保険証",
-        "주민등록증", "운전면허증", "외국인등록증", "بطاقة الهوية", "رخصة القيادة", "جواز سفر",
-        "บัตรประจำตัวประชาชน", "ใบอนุญาตขับ",
+        "身份证", "身份證", "身分證", "驾驶证", "駕駛執照", "护照", "護照", "居留证", "居留證",
+        "運転免許証", "在留カード", "個人番号", "保険者証", "保険証",
+        "주민등록증", "운전면허증", "외국인등록증", "건강보험증",
+        "بطاقة الهوية", "هوية وطنية", "هوية مقيم", "تحقيق الشخصية", "رخصة القيادة", "رخصة قيادة",
+        "رخصة السياقة", "رخصة سياقة", "جواز سفر",
+        "บัตรประจำตัวประชาชน", "ใบอนุญาตขับ", "หนังสือเดินทาง",
     ].map { words(of: $0).joined() }
 }

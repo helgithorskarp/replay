@@ -6,7 +6,8 @@ import ReplayCore
 ///
 /// The careful one is the one that counts. The quick one reads every picture too:
 /// it is the second pair of eyes for somebody's papers, which the careful one can
-/// misread, and it stands in where the careful one gives no answer.
+/// misread, and it stands in where the careful one gives no answer. What may be a card in
+/// a script neither of them reads is read a third time, and only for that.
 ///
 /// On some phones a reader neither answers nor fails. One picture waits for it, and
 /// the ones after that do without. Later one of them asks again. When neither answers,
@@ -57,7 +58,7 @@ actor WordReader {
     private let ask: Ask
     private let patience: Patience
     private var memories: [TextReader: Memory] = [
-        .careful: Memory(), .quick: Memory(), .apart: Memory(),
+        .careful: Memory(), .quick: Memory(), .apart: Memory(), .anyScript: Memory(),
     ]
 
     /// Both have been silent for longer than a picture waits. Until one of them answers, no
@@ -94,6 +95,12 @@ actor WordReader {
         }
         if let quick, PersonalDocument.isWritten(in: quick) {
             return (careful ?? []) + quick
+        }
+        // Behind a careful reader that is stuck this one would be stuck too.
+        if let careful, !PersonalDocument.isOnACard(careful) {
+            let words = await answer(from: .anyScript, about: image).lines ?? []
+            guard !Task.isCancelled else { return nil }
+            if PersonalDocument.isOnACard(words) { return careful + words }
         }
         return careful ?? quick?.filter {
             $0.confidence >= RecognizedTextReadings.minimumConfidence

@@ -81,4 +81,35 @@ struct DocumentationWallTests {
         )
         #expect(EventWorthiness.isDocumentationScene(signal, strict: true))
     }
+
+    private func signal(_ labels: [(String, Double)]) -> VisionSignals {
+        VisionSignals(
+            assetID: "it", aestheticScore: 0.6,
+            sceneLabels: labels.map { SceneLabel($0.0, confidence: $0.1) },
+            featureVector: [0.4, 0.1]
+        )
+    }
+
+    private func judged(_ labels: [(String, Double)]) -> DedupeResult {
+        CoreDedupePolicy.run(
+            assets: [asset("it")], sessions: [], signals: ["it": signal(labels)]
+        )
+    }
+
+    /// Vision is as sure of the one as of the other, and the alphabet puts one of them first.
+    @Test("A train is no appliance", arguments: [
+        ["machine", "train", "vehicle"], ["machine", "motorcycle"], ["machine", "tractor"],
+        ["cord", "leash"],
+    ])
+    func aTieConvictsNobody(names: [String]) {
+        let tied = judged(names.map { ($0, 0.8) } + [("outdoor", 0.3)])
+        #expect(tied.availableAssetIDs == ["it"])
+        // It joins the others of its day. A fan and a bottle are among these too.
+        #expect(tied.unsureAssetIDs == ["it"])
+        // Where the thing is what Vision is surest of, it is one.
+        for sure in [
+            [(names[0], 0.81)] + names.dropFirst().map { ($0, 0.8) },
+            [("appliance", 0.8), ("machine", 0.8), ("washbasin", 0.7)],
+        ] { #expect(judged(sure).availableAssetIDs.isEmpty) }
+    }
 }

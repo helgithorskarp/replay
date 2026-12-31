@@ -160,6 +160,71 @@ struct PersonalDocumentTests {
         ))
     }
 
+    /// Drawings of cards of nobody, as Vision reads them once it finds out the language by
+    /// itself. The dates count from other years, the digits may be Arabic ones, and nothing
+    /// stands between a number and the words beside it.
+    @Test("A card is known in whatever script it is written", arguments: [
+        ["運転免許証", "昭和63年7月4日生", "住所 沖ノ島市1-2-3"],
+        ["運転免許証", "2026年（令和08年）08月04日 有効"],
+        ["運転免許証", "第123456789012号"],
+        ["個人番号", "氏名 海野 花子", "2031年7月4日 有効"],
+        ["在留カード", "番号 AB12345678CD"],
+        ["주민등록증", "홍바다", "2021.3.12."],
+        // On its side, where Vision sees no paper and nobody reads the title.
+        ["g u", "880704-1234567"],
+        ["자동차운전면허증", "2021.03.12."],
+        ["中華民國國民身分證", "出生年月日 民國79年3月7日"],
+        ["香港永久性居民身份證", "出生日期 07-03-1990"],
+        ["บัตรประจำตัวประชาชน", "11037 02071 81 1", "เกิดวันที่ 4 ก.ค. 2531"],
+        ["ใบอนุญาตขับรถยนต์ส่วนบุคคล", "วันอนุญาต 12 มีนาคม 2564"],
+        ["Thai National ID Card", "Date of Birth 4 Jul. 1988"],
+        ["بطاقة الهوية الوطنية", "تاريخ الميلاد ١٩٨٥/٠٤/١٢"],
+        ["بطاقة تحقيق الشخصية", "سمير", "٦٢٣٤٥ ٠١٨٥٠٤١٢٢"],
+        ["رخصة قيادة", "رقم الرخصة 1045678923"],
+        ["ПАСПОРТ", "Дата рождения 04.07.1988"],
+        ["Посвідчення водія", "04.07.1988"],
+    ])
+    func cardInAnyScript(lines: [String]) {
+        #expect(PersonalDocument.isPresent(in: Self.signal(faces: 1, text: lines)))
+        #expect(PersonalDocument.isOnACard(lines.map {
+            RecognizedTextLine(text: $0, confidence: 0.5)
+        }))
+    }
+
+    @Test("Signs, posters and shelves in those scripts are no cards", arguments: [
+        ["運転免許証", "受付", "窓口 3"], ["令和6年7月4日", "夏祭り", "会場 123456789012"],
+        ["여권 사진", "2024.03.12.", "889904-1234567"], ["หนังสือเดินทาง", "ช่อง 4"],
+        ["พ.ศ. 2531", "12 มีนาคม 2564", "วัดทะเล"], ["متحف البحر", "١٩٨٥/٠٤/١٢"],
+        ["رخصة قيادة", "مدرسة البحر"],
+    ])
+    func signsInAnyScript(lines: [String]) {
+        for faces in 0...2 {
+            #expect(!PersonalDocument.isPresent(in: Self.signal(faces: faces, text: lines)))
+        }
+    }
+
+    /// What Vision says of drawings of cards that lie on a table, near and far, and of
+    /// people it is as sure of.
+    @Test("Only what may be a card is read once more")
+    func readOnceMore() {
+        func isWorthIt(_ labels: [(String, Double)], faces: Int = 1, size: Double = 0.1) -> Bool {
+            PersonalDocument.mayBeACard(
+                faces: (0..<faces).map {
+                    NormalizedRect(x: 0.2, y: 0.3 * Double($0), width: size, height: size)
+                },
+                labels: labels.map { SceneLabel($0.0, confidence: $0.1) }
+            )
+        }
+        #expect(isWorthIt([("people", 0.76), ("document", 0.09), ("printed_page", 0.09)]))
+        #expect(isWorthIt([("adult", 0.85), ("document", 0.41), ("handwriting", 0.41)], faces: 2))
+        // On its side.
+        #expect(isWorthIt([("people", 0.73), ("document", 0.08), ("calendar", 0.08)]))
+        #expect(!isWorthIt([("people", 0.95), ("outdoor", 0.6), ("sign", 0.3), ("ticket", 0.01)]))
+        #expect(!isWorthIt([("document", 0.6)], faces: 0))
+        #expect(!isWorthIt([("document", 0.6)], faces: 3))
+        #expect(!isWorthIt([("document", 0.6)], size: 0.5))
+    }
+
     /// Numbers and names of nobody, as Vision read drawings of such cards.
     @Test("Half a bank card is known by the words before its date", arguments: [
         ["242 4242", "VALID THRU 12/31"],

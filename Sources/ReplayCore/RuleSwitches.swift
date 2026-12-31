@@ -120,13 +120,13 @@ public enum RuleSwitches {
         "gen.tripsCorroborate", "gen.twoGoodPictures",
         // generation (1)
         "generation.eventClaimHonesty",
-        // heart (6)
+        // heart (7)
         "heart.choosesTheTake", "heart.keepsItsPictures", "heart.keepsItsPlace",
-        "heart.keepsItsPost", "heart.onNotes", "heart.opensWalls",
+        "heart.keepsItsPost", "heart.onDrawings", "heart.onNotes", "heart.opensWalls",
         // layout (2)
         "layout.momentPacking", "layout.pagePacking",
-        // pack (1), papers (1)
-        "pack.opensOnAPicture", "papers.titles",
+        // pack (1), papers (2)
+        "pack.opensOnAPicture", "papers.anyScript", "papers.titles",
         // page (2): how a photograph alone on its page comes to rest. No feed depends on it.
         "page.panoramaGlides", "page.stillSettles",
         // people (1): somebody stands in for faces where a library's faces do not show.
@@ -202,10 +202,10 @@ public enum RuleSwitches {
         "verdict.sittingTwinPosts",
         "verdict.trimKeepsTheLastTelling",
         "verdict.utilitySolo", "verdict.worstFrame",
-        // wall (27)
+        // wall (28)
         "wall.aestheticFloor", "wall.bigFaceGuard",
         "wall.clipJunkNeedsEvidence", "wall.contentFaces",
-        "wall.aLineIsNoPicture", "wall.corroboration", "wall.definiteUtilitySubject",
+        "wall.aLineIsNoPicture", "wall.aTieConvictsNobody", "wall.corroboration", "wall.definiteUtilitySubject",
         "wall.documentCorroborates", "wall.documentationDefersToVerdict",
         "wall.evidenceArmsTheNorm", "wall.lettered", "wall.metadataSuspects",
         "wall.misreadPapers",

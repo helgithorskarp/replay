@@ -32,7 +32,22 @@ public enum PersonalDocument {
         let lines = signal.recognizedText ?? []
         if isWritten(in: lines) || hasAPortrait(signal) && isTitled(lines) { return true }
         return share(ofPaperIn: signal) >= paperShare
-            && (signal.isUtility || isANote(signal) && namesASecret(lines))
+            && (signal.isUtility && !isADrawing(signal)
+                || isANote(signal) && namesASecret(lines))
+    }
+
+    /// A child's drawing with a name on it looks like a paper that is of use, and like a
+    /// drawing before that. It stays out like one, unless somebody gave it a heart.
+    static func isADrawingLikeAPaper(_ signal: VisionSignals) -> Bool {
+        signal.isUtility && share(ofPaperIn: signal) >= paperShare && isADrawing(signal)
+    }
+
+    /// Vision is at least as sure of the drawing as of all the paper, and sees no portrait.
+    private static func isADrawing(_ signal: VisionSignals) -> Bool {
+        guard !RuleSwitches.isDisabled("heart.onDrawings") else { return false }
+        let drawn = signal.sceneLabels.filter { ["art", "illustrations"].contains($0.label) }
+            .map(\.confidence).max() ?? 0
+        return drawn >= 0.3 && drawn >= share(ofPaperIn: signal) && !hasAPortrait(signal)
     }
 
     /// Whether this may be one of which too little was read: something useless that is half
@@ -41,7 +56,7 @@ public enum PersonalDocument {
     /// is none.
     static func mayBePresent(in signal: VisionSignals) -> Bool {
         let isHalfAPaper = share(ofPaperIn: signal) >= paperShare / 2
-        if signal.isUtility, isHalfAPaper { return true }
+        if signal.isUtility, isHalfAPaper, !isADrawing(signal) { return true }
         let hasAPortrait = hasAPortrait(signal)
         // A drawing, a staircase and a shelf behind somebody have a name.
         let sure = signal.sceneLabels.filter { $0.confidence >= 0.3 }
@@ -96,6 +111,18 @@ public enum PersonalDocument {
         } || holdsACardInPieces(lines) || showsMostOfACard(lines)
     }
 
+    /// Whether a picture is worth reading once more, in whatever script: it has a portrait as
+    /// small as on a card, and any paper at all. Few pictures of a feed are like that.
+    public static func mayBeACard(faces: [NormalizedRect], labels: [SceneLabel]) -> Bool {
+        !RuleSwitches.isDisabled("papers.anyScript") && holdsAPortrait(faces)
+            && labels.contains { paper.contains($0.label) && $0.confidence >= 0.08 }
+    }
+
+    /// Whether what was read on such a picture is on a card.
+    public static func isOnACard(_ lines: [RecognizedTextLine]) -> Bool {
+        isWritten(in: lines) || isTitled(lines)
+    }
+
     /// These posts without the pictures of somebody's papers. What else is in a post was
     /// no paper, and it stays the post it was, with its heart.
     ///
@@ -120,7 +147,11 @@ public enum PersonalDocument {
 
     /// One face or two, as small as on a card: some print a second, paler one.
     private static func hasAPortrait(_ signal: VisionSignals) -> Bool {
-        (1...2).contains(signal.faceCount) && signal.faceRects.contains {
+        holdsAPortrait(signal.faceRects)
+    }
+
+    private static func holdsAPortrait(_ faces: [NormalizedRect]) -> Bool {
+        (1...2).contains(faces.count) && faces.contains {
             (0.003...0.08).contains($0.width * $0.height)
         }
     }
