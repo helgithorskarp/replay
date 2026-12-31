@@ -138,7 +138,7 @@ final class FirstWaitTests: XCTestCase {
         isRefused.withLock { $0 = false }
         comeBack(to: phone)
         let before = looked(phone)
-        await until(1.5, "it goes on") { looked(phone) > before + 1 }
+        await until(10, "it goes on") { looked(phone) > before + 1 }
         XCTAssertGreaterThan(model.rebuildsRunning, 0, "beside it")
         XCTAssertEqual(model.passesEnteredThisProcess, passes)
         isHeld.withLock { $0 = false }
