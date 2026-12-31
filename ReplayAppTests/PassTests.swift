@@ -2006,5 +2006,81 @@ final class PassTests: XCTestCase {
             XCTAssertEqual(queue(model), left, "in front: \(isInFront)")
         }
     }
+
+    /// Three did not come, and the app is opened again.
+    @MainActor
+    private func openedAgain(
+        away: (Set<String>, _ newest: String) -> Set<String>,
+        _ photograph: @escaping @Sendable (_ id: String, _ mayFetch: Bool, _ isAway: Bool) async -> ReadablePicture?
+    ) async throws -> (model: AppModel, ids: [String]) {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, phone, ids) = try await libraryModel(4)
+        let gone = Set(ids[1...3])
+        model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+        model.persisted.checkpoint.copies = gone
+        for id in gone { model.persisted.signals[id]?.textReadLongestSide = nil }
+        for id in ids { try? await model.persistence.appendEmbedding(assetID: id, vector: [1, 0]) }
+        model.picturesToRead.photograph = { id, _ in
+            gone.contains(id) ? nil
+                : VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: false) }
+        }
+        await model.indexLibrary(reason: .libraryChange)
+        await model.indexTask?.value
+        let newest = try XCTUnwrap(gone.compactMap { model.assetsByStableID[$0] }
+            .max { ($0.creationDate, $0.stableID) < ($1.creationDate, $1.stableID) }?.stableID)
+        let still = away(gone, newest)
+        let next = try await reopened(model, away: still)
+        next.persistence = AppPersistence(root: phone.folder)
+        next.photoAuthorization = .authorized
+        for id in ids { try? await next.persistence.appendEmbedding(assetID: id, vector: [1, 0]) }
+        next.picturesToRead.photograph = { await photograph($0, $1, still.contains($0)) }
+        next.checkLibrary()
+        await next.libraryCheck?.value
+        return (next, ids)
+    }
+
+    /// The newest has come to the phone by itself meanwhile, which says nothing about iCloud: the
+    /// next one is asked for. And where all of them have come, they are read.
+    func testOneThatCameByItselfSaysNothingAboutICloud() async throws {
+        for allHaveCome in [false, true] {
+            let (next, ids) = try await openedAgain(away: { allHaveCome ? [] : $0.subtracting([$1]) }) { _, mayFetch, isAway in
+                guard mayFetch || !isAway else { return nil }
+                return VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: isAway) }
+            }
+            let start = ContinuousClock.now
+            while next.isIndexing || !next.persisted.ioFailureReasons.isEmpty,
+                  ContinuousClock.now - start < .seconds(10) {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(next.persisted.ioFailureReasons, [:], "all have come: \(allHaveCome)")
+            // Those that are here are read when a post is made of them.
+            if !allHaveCome { XCTAssertEqual(ids.filter(next.needsWords), []) }
+        }
+    }
+
+    /// The one that is asked for is on its way when they leave the house.
+    func testWhatIsAskedForAtTheStartEndsWithTheWiFi() async throws {
+        let news = OSAllocatedUnfairLock(initialState: "never asked for")
+        _ = try await openedAgain(away: { away, _ in away }) { _, mayFetch, isAway in
+            guard isAway, mayFetch else { return nil }
+            news.withLock { $0 = "on its way" }
+            do { try await Task.sleep(for: .seconds(20)) } catch {
+                news.withLock { $0 = "broken off" }
+                return nil
+            }
+            news.withLock { $0 = "came without Wi-Fi" }
+            return VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: true) }
+        }
+        func hears(_ words: String) async throws {
+            let start = ContinuousClock.now
+            while news.withLock({ $0 }) != words, ContinuousClock.now - start < .seconds(10) {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(news.withLock { $0 }, words)
+        }
+        try await hears("on its way")
+        DeferredFetchGate.shared.pretended = Self.underground
+        try await hears("broken off")
+    }
 }
 #endif

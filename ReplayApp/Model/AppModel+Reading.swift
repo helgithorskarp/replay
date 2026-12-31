@@ -649,6 +649,8 @@ extension AppModel {
             // One that was read before may be on a page somebody knows.
             if !hasMake, result.asked.words { picturesInDoubt.doubt(id) }
         }
+        // Wherever the file was, it has been heard, and nobody waits for it any more.
+        if result.hasCameraMake != nil { askedForTheirFile.insert(id) }
         if result.fileWasFetched { noteFile(of: id, came: result.hasCameraMake != nil) }
         if let clock = result.clock { stagedClocks[id] = clock }
         if let origin = result.origin {

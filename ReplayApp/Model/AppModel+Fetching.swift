@@ -106,21 +106,51 @@ extension AppModel {
 
     /// iCloud was silent when the app was open the last time, and nobody can tell whether the
     /// phone is somewhere else now. The newest is asked for, once in every program. If it comes
-    /// the others are due at once, and if not they wait as they did.
+    /// the others are due at once, and if not they wait as they did. One that has come to the
+    /// phone by itself says nothing about iCloud, so the next one is asked for.
     private func askForOneThatNobodyGot() {
         guard Self.mayFetch(
             reason: whoAsks ?? .libraryChange, isOpen: true,
             reading: DeferredFetchGate.shared.lastKnownReading
-        ), let newest = picturesNobodyGot.takeHearsay().filter(didNotCome)
-            .compactMap({ assetsByStableID[$0] }).filter({ $0.mediaType != .video })
-            .max(by: { ($0.creationDate, $0.stableID) < ($1.creationDate, $1.stableID) })
-        else { return }
+        ) else { return }
+        let waiting = picturesNobodyGot.takeHearsay().filter(didNotCome)
+            .compactMap { assetsByStableID[$0] }.filter { $0.mediaType != .video }
+            .sorted { ($0.creationDate, $0.stableID) > ($1.creationDate, $1.stableID) }
+        guard !waiting.isEmpty else { return }
         let pictures = picturesToRead
         Task {
-            guard await pictures.photograph(newest.stableID, true)?.wasFetched == true
-            else { return }
-            noteThatICloudAnswers()
-            fetchWhatWaits()
+            var someAreHere = false
+            for id in waiting.map(\.stableID) {
+                guard let picture = await Self.whileThereIsWiFi({
+                    await pictures.photograph(id, true)
+                }) else { break }
+                if picture.wasFetched {
+                    noteThatICloudAnswers()
+                    return fetchWhatWaits()
+                }
+                someAreHere = true
+            }
+            if someAreHere, !isIndexing, passLaunchInFlight == nil {
+                launchIndex(reason: .libraryChange)
+            }
+        }
+    }
+
+    /// What was begun on Wi-Fi ends with it.
+    nonisolated private static func whileThereIsWiFi(
+        _ ask: @escaping @Sendable () async -> ReadablePicture?
+    ) async -> ReadablePicture? {
+        await withTaskGroup(of: ReadablePicture?.self) { group in
+            group.addTask(operation: ask)
+            group.addTask {
+                while !Task.isCancelled,
+                      await DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                return nil
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? nil
         }
     }
 

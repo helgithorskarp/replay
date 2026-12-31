@@ -1223,6 +1223,41 @@ final class ReachTests: XCTestCase {
         )
     }
 
+    /// Three posts are on the phone, and their files name a camera. A fourth takes its time to
+    /// come out of iCloud. There is enough to begin with as soon as the three were read.
+    @MainActor
+    func testFilesOnThePhoneAreHeardAtOnce() async {
+        for isRead in [false, true] {
+            DeferredFetchGate.shared.pretended = Self.home
+            let ids = ["a", "b", "c", "away"]
+            let model = makeModel(
+                ids, copies: ["away"], cloud: Cloud(), sent: isRead ? ["a", "b", "c"] : []
+            )
+            model.persisted.checkpoint.lastCompletedAt = nil
+            model.waitIsFinishing = true
+            model.picturesToRead = PicturesToRead(
+                photograph: { id, mayFetch in
+                    if id == "away" {
+                        guard mayFetch else { return nil }
+                        do { try await Task.sleep(for: .seconds(12)) } catch { return nil }
+                    }
+                    return VisionAdapter.blankPicture().map {
+                        .init(image: $0, wasFetched: id == "away")
+                    }
+                },
+                film: { _, _ in nil }, copy: { _, _ in VisionAdapter.blankPicture() },
+                file: { _, _ in (true, nil, nil) }
+            )
+            let opening = ids.map(Self.post), start = ContinuousClock.now
+            _ = await model.read(
+                ids, width: { 4 },
+                isOutdated: { model.depthInHand(of: opening[...]) >= 3 },
+                passGen: model.passGeneration
+            )
+            XCTAssertLessThan(ContinuousClock.now - start, .seconds(8), "read before: \(isRead)")
+        }
+    }
+
     // MARK: The opening
 
     func testTheFeedOpensWithWhatIsOnThePhone() {
