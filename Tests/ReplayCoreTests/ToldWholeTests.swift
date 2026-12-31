@@ -38,11 +38,15 @@ struct ToldWholeTests {
     }
 
     /// The feed with those posts behind the others.
+    ///
+    /// - Parameter now: what is asked when the arrangement is ready, if that has changed.
     private func placed(
-        _ whole: ToldWhole, _ result: [PostSpec], into queue: [PostSpec], hidden: Set<String> = [],
-        stays: Set<String> = []
+        _ whole: ToldWhole, _ result: [PostSpec], into queue: [PostSpec], now: ToldWhole? = nil,
+        hidden: Set<String> = []
     ) -> [PostSpec] {
-        let (new, gone) = whole.told(by: result, in: queue, hidden: hidden, stays: stays)
+        let (new, gone, _) = whole.told(
+            by: result, in: queue, now: now ?? whole, assets: assets(), hidden: hidden
+        )
         return queue.filter { !gone.contains($0.id) } + new
     }
 
@@ -98,7 +102,36 @@ struct ToldWholeTests {
         #expect(whole(all, in: queue, away: ["3-5"], stays: ["loved"]).posts == ["a"])
         // And one that got its heart since.
         let day = post("day", ["4-0", "4-1"])
-        #expect(placed(whole(all, in: queue), [day], into: queue, stays: ["a"]) == queue)
+        #expect(placed(whole(all, in: queue), [day], into: queue, now: whole(all, in: queue, stays: ["a"])) == queue)
+    }
+
+    @Test
+    func `What is a post of its own of such a day is told too`() {
+        let queue = [post("a", ["0-0"]), post("b", ["1-0"]), post("loved", ["2-0"])]
+        let whole = whole(["a", "loved"], in: queue, stays: ["loved"])
+        let evening = post("evening", ["0-3", "0-4"])
+        let others = [post("one", ["1-3"]), post("two", ["2-3"]), post("both", ["0-5", "1-5"]), post("far", ["5-0"])]
+        #expect(placed(whole, queue + [evening] + others, into: queue).map(\.id) == ["a", "b", "loved", "evening"])
+        #expect(placed(whole, [evening], into: queue, hidden: ["0-4"]) == queue)
+    }
+
+    /// A trip of two days. Of the second one a picture is in iCloud, or it is on the screen.
+    @Test
+    func `Who belongs into one post with a day that waits, waits too`() {
+        let queue = [post("a", ["0-0"]), post("b", ["1-0"]), post("c", ["2-0"])]
+        let all = Set(queue.map(\.id)), before = whole(all, in: queue)
+        let journey = post("journey", ["0-0", "0-1", "1-0", "1-1"]), day = post("day", ["2-0", "2-1"])
+        for away in ["1-5", "1-0"] {
+            let now = whole(all, in: queue, away: [away])
+            #expect(now.posts == ["a", "c"])
+            let (new, gone, waits) = before.told(
+                by: [journey, day], in: queue, now: now, assets: assets(), hidden: []
+            )
+            #expect(new.map(\.id) == ["day"])
+            #expect(gone == ["c"])
+            #expect(waits == ["a", "b"])
+        }
+        #expect(before.told(by: [journey, day], in: queue, now: before, assets: assets(), hidden: []).waits.isEmpty)
     }
 
     @Test
@@ -143,8 +176,9 @@ struct ToldWholeTests {
             let loved = Set(queue.filter { _ in Int.random(in: 0..<6, using: &dice) == 0 }.map(\.id))
             let hidden = Set(result.flatMap(\.orderedAssetIDs).filter { _ in Int.random(in: 0..<20, using: &dice) == 0 })
                 .subtracting(queue.flatMap(\.orderedAssetIDs))
-            let whole = whole(met, in: queue)
-            let made = placed(whole, result, into: queue, hidden: hidden, stays: loved)
+            let made = placed(
+                whole(met, in: queue), result, into: queue, now: whole(met, in: queue, stays: loved), hidden: hidden
+            )
             let shown = made.flatMap(\.orderedAssetIDs), before = Set(queue.flatMap(\.orderedAssetIDs))
             #expect(shown.count == Set(shown).count)
             #expect(before.isSubset(of: shown))

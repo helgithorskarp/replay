@@ -1,4 +1,5 @@
 #if DEBUG
+import os
 import ReplayCore
 import XCTest
 @testable import Replay
@@ -19,6 +20,9 @@ final class NextVisitTests: XCTestCase {
 
     private static let home = DeferredFetchGate.Reading(
         hasUnmeteredNetwork: true, hasExternalPower: false, hasEnoughBattery: true
+    )
+    private static let charging = DeferredFetchGate.Reading(
+        hasUnmeteredNetwork: true, hasExternalPower: true, hasEnoughBattery: true
     )
     private static let underground = DeferredFetchGate.Reading(
         hasUnmeteredNetwork: false, hasExternalPower: false, hasEnoughBattery: true
@@ -238,15 +242,16 @@ final class NextVisitTests: XCTestCase {
             comeBack(to: model)
             if !isMeanwhile { model.didShowPost(id: "early-2") }
             await catchUp(model) { if isMeanwhile { model.didShowPost(id: "early-2") } }
-            XCTAssertEqual(told(model, 2), [["2-0", "2-1"]])
-            XCTAssertEqual(told(model, 3), [all(of: 3)])
+            // Day three is the next page.
+            for day in 2..<4 { XCTAssertEqual(told(model, day), [["\(day)-0", "\(day)-1"]]) }
+            XCTAssertEqual(told(model, 1), [all(of: 1)])
             XCTAssertNil(model.owedWhole)
             let queue = model.persisted.feedState.queue
             comeBack(to: model)
             model.didShowPost(id: try XCTUnwrap(queue.first { $0.id == "early-9" }).id)
             XCTAssertNotNil(model.owedWhole)
             await catchUp(model)
-            XCTAssertEqual(told(model, 2), [all(of: 2)])
+            for day in 2..<4 { XCTAssertEqual(told(model, day), [all(of: day)]) }
             XCTAssertEqual(model.persisted.checkpoint.metInPart?.postIDs ?? [], [])
         }
     }
@@ -451,6 +456,220 @@ final class NextVisitTests: XCTestCase {
         XCTAssertNil(read.metInPart)
         XCTAssertEqual(read.lastCompletedAt, checkpoint.lastCompletedAt)
         XCTAssertNil(try JSONDecoder().decode(IndexCheckpoint.self, from: Data("{}".utf8)).metInPart)
+    }
+
+    // MARK: What it may not cost
+
+    /// Somebody has just taken a photograph, and the days are in iCloud. Its post is there before
+    /// anything is fetched, and stands before them.
+    func testANewPhotographDoesNotWaitForOldDays() async throws {
+        let model = try await makeModel(met: 4)
+        let away = Set((0..<4).flatMap { all(of: $0, but: [0, 1]) })
+        let new = (0..<4).map { "new-\($0)" }
+        for id in new { addNew(id, to: &model.persisted) }
+        model.rebuildAssetIndex()
+        model.owe(Set(new))
+        let early = OSAllocatedUnfairLock(initialState: 0), fetched = OSAllocatedUnfairLock(initialState: 0)
+        putInICloud(away, of: model) { [weak model] in
+            let isIn = await model?.persisted.feedState.queue.contains { $0.orderedAssetIDs.contains("new-0") }
+            fetched.withLock { $0 += 1 }
+            if isIn != true { early.withLock { $0 += 1 } }
+            return true
+        }
+        comeBack(to: model)
+        model.didShowPost(id: "early-9")
+        await catchUp(model)
+        XCTAssertEqual(early.withLock { $0 }, 0, "fetched before the new photographs were in the feed")
+        XCTAssertEqual(fetched.withLock { $0 }, away.count)
+        for day in 0..<4 { XCTAssertEqual(told(model, day), [all(of: day)]) }
+        let queue = model.persisted.feedState.queue
+        let place = try XCTUnwrap(queue.firstIndex { $0.orderedAssetIDs.contains("new-0") })
+        XCTAssertLessThan(place, try XCTUnwrap(queue.firstIndex { $0.orderedAssetIDs.count == 6 }))
+    }
+
+    /// The photograph is taken while the days come out of iCloud. They stop for it, and are owed.
+    func testAPhotographThatIsTakenMeanwhileComesFirst() async throws {
+        let model = try await makeModel(met: 4)
+        putInICloud(["2-3", "2-4"], of: model) { [weak model] in
+            await MainActor.run { model?.libraryHasNews = true }
+            return true
+        }
+        comeBack(to: model)
+        model.didShowPost(id: "early-9")
+        let held = model.persisted.feedState.queue
+        await catchUp(model)
+        XCTAssertEqual(model.persisted.feedState.queue, held)
+        XCTAssertNotNil(model.owedWhole)
+        model.libraryHasNews = false
+        await catchUp(model)
+        for day in 0..<4 { XCTAssertEqual(told(model, day), [all(of: day)]) }
+    }
+
+    /// There is Wi-Fi, and iCloud does not give out some of the pictures. Their day waits, whole,
+    /// and the others do not.
+    func testADayWaitsUntilICloudAnswers() async throws {
+        for away in [["2-5"], ["2-3", "2-4"], ["2-2", "2-3", "2-4", "2-5"]] {
+            DeferredFetchGate.shared.pretended = Self.home
+            let model = try await makeModel(met: 4)
+            let isSilent = OSAllocatedUnfairLock(initialState: true)
+            putInICloud(Set(away), of: model) { !isSilent.withLock { $0 } }
+            comeBack(to: model)
+            model.didShowPost(id: "early-9")
+            await catchUp(model)
+            XCTAssertEqual(told(model, 2), [["2-0", "2-1"]], "\(away)")
+            XCTAssertEqual(model.persisted.checkpoint.metInPart?.postIDs.contains("early-2"), true)
+            XCTAssertNil(model.persisted.checkpoint.shortened, "nobody has got that post")
+            // With more in vain the connection counts as dead, and nothing is told.
+            if away.count < 4 {
+                XCTAssertNil(model.owedWhole, "nothing asks for it again and again")
+                XCTAssertEqual(told(model, 3), [all(of: 3)])
+            }
+            isSilent.withLock { $0 = false }
+            for id in away {
+                model.persisted.checkpoint.didNotComeAt = nil
+                if model.persisted.ioFailureReasons[id] != nil {
+                    model.persisted.ioFailureReasons[id] = AppModel.deferredFetchReason
+                }
+            }
+            model.fetchesToRead = FetchesToRead()
+            DeferredFetchGate.shared.pretended = Self.charging
+            comeBack(to: model)
+            model.didShowPost(id: "early-5")
+            await catchUp(model)
+            for day in 0..<4 { XCTAssertEqual(told(model, day), [all(of: day)], "\(away)") }
+            XCTAssertEqual(model.persisted.checkpoint.metInPart?.postIDs, [])
+        }
+    }
+
+    /// Nobody ever fetches a film of an hour, so its day does not wait for it.
+    func testNoDayWaitsForAFilmOfAnHour() async throws {
+        let model = try await makeModel(met: 4)
+        let at = try XCTUnwrap(model.persisted.assets.firstIndex { $0.stableID == "2-5" })
+        model.persisted.assets[at].mediaType = .video
+        model.persisted.assets[at].duration = 3_600
+        model.rebuildAssetIndex()
+        model.persisted.signals["2-5"]?.textReadLongestSide = nil
+        model.clearedAssetIDs.remove("2-5")
+        model.persisted.ioFailureReasons["2-5"] = AppModel.failedFetchReason
+        comeBack(to: model)
+        model.didShowPost(id: "early-9")
+        await catchUp(model)
+        XCTAssertEqual(told(model, 2), [all(of: 2, but: [5])])
+    }
+
+    /// A long day is a post for what they met and one for the rest. Both are told.
+    func testWhatIsAPostOfItsOwnIsToldToo() async throws {
+        let model = try await makeModel(met: 4)
+        for index in 6..<22 { addLater(index, to: &model.persisted) }
+        model.persisted.assets.sort { $0.creationDate < $1.creationDate }
+        model.rebuildAssetIndex()
+        comeBack(to: model)
+        model.didShowPost(id: "early-9")
+        await catchUp(model)
+        let day = told(model, 2)
+        XCTAssertEqual(day.count, 2)
+        XCTAssertTrue(day.contains(all(of: 2)))
+        XCTAssertGreaterThanOrEqual(day.joined().count, 20)
+        for other in 4..<days { XCTAssertEqual(told(model, other), [["\(other)-0", "\(other)-1"]]) }
+        assertNothingTwice(model)
+        let queue = model.persisted.feedState.queue
+        await catchUp(model)
+        XCTAssertEqual(model.persisted.feedState.queue, queue)
+    }
+
+    /// One picture of the day was put away. What is left of the day is told without it.
+    func testTheRestOfADayWithAHiddenPieceIsTold() async throws {
+        for how in ["hide", "never"] {
+            let model = try await makeModel(met: 4)
+            let piece = post("more-2", ["2-2"])
+            model.persisted.feedState.queue.append(piece)
+            if how == "hide" { model.hide(post: piece, undoLifetime: .zero) } else { model.neverShowMedia(in: piece) }
+            model.refillTask?.cancel()
+            model.justHidden = nil
+            comeBack(to: model)
+            model.didShowPost(id: "early-9")
+            await catchUp(model)
+            XCTAssertEqual(told(model, 2), [all(of: 2, but: [2])], how)
+        }
+    }
+
+    /// The page after the one on screen is half under the thumb. It stays, and so does what else
+    /// the feed tells of its day, until the visit after this one.
+    func testTheNextPageStays() async throws {
+        for isMeanwhile in [false, true] {
+            let model = try await makeModel(met: 4)
+            comeBack(to: model)
+            let at = try XCTUnwrap(model.persisted.feedState.queue.firstIndex { $0.id == "early-9" })
+            model.persisted.feedState.queue.insert(post("more-2", ["2-2"]), at: at + 1)
+            model.publishPersistedState()
+            model.didShowPost(id: isMeanwhile ? "early-7" : "early-9")
+            await catchUp(model) { if isMeanwhile { model.didShowPost(id: "early-9") } }
+            let queue = model.persisted.feedState.queue
+            let now = try XCTUnwrap(queue.firstIndex { $0.id == "early-9" })
+            XCTAssertEqual(queue[now + 1].id, "more-2")
+            XCTAssertEqual(told(model, 2).count, 2)
+            XCTAssertEqual(told(model, 3), [all(of: 3)])
+            XCTAssertNil(model.owedWhole)
+            comeBack(to: model)
+            model.didShowPost(id: "early-5")
+            await catchUp(model)
+            XCTAssertEqual(told(model, 2), [all(of: 2)])
+            XCTAssertEqual(model.persisted.checkpoint.metInPart?.postIDs, [])
+        }
+    }
+
+    /// Nobody has read these, and only iCloud can say what is on them, if it does.
+    private func putInICloud(
+        _ away: Set<String>, of model: AppModel, answers: @escaping @Sendable () async -> Bool
+    ) {
+        for id in away {
+            model.persisted.signals[id]?.textReadLongestSide = nil
+            model.clearedAssetIDs.remove(id)
+        }
+        model.persisted.checkpoint.copies = away
+        model.picturesToRead = PicturesToRead(
+            photograph: { id, mayFetch in
+                if away.contains(id) {
+                    guard mayFetch, await answers() else { return nil }
+                }
+                return VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: away.contains(id)) }
+            },
+            film: { _, _ in nil }, copy: { _, _ in VisionAdapter.blankPicture() }
+        )
+    }
+
+    /// Taken a moment ago, all of one thing.
+    private func addNew(_ id: String, to state: inout PersistedReplayState) {
+        let index = Double(id.dropFirst(4)) ?? 0
+        add(id, at: .now.addingTimeInterval(-7_200 + index * 1_200), looks: (120, 121 + Int(index)), to: &state)
+    }
+
+    /// The afternoon of day two, where they did other things.
+    private func addLater(_ index: Int, to state: inout PersistedReplayState) {
+        let noon = Calendar.current.startOfDay(for: .now).addingTimeInterval((12 - (500 + 18) * 24) * hour)
+        add(
+            "2-\(index)", at: noon.addingTimeInterval(4 * hour + Double(index) * 1_200),
+            looks: (140 + index / 5, 150 + index), to: &state
+        )
+    }
+
+    private func add(_ id: String, at date: Date, looks: (Int, Int), to state: inout PersistedReplayState) {
+        var look = [Double](repeating: 0, count: 768)
+        look[best[looks.0]] = 0.74
+        look[best[looks.1]] = 0.67
+        state.assets.append(AssetRecord(
+            stableID: id, creationDate: date, mediaType: .photo, pixelWidth: 3_000, pixelHeight: 4_000,
+            hasCameraMetadata: true
+        ))
+        var signals = VisionSignals(
+            assetID: id, aestheticScore: 0.85,
+            faceRects: [NormalizedRect(x: 0.35, y: 0.3, width: 0.22, height: 0.26)],
+            sceneLabels: [SceneLabel("people", confidence: 0.8)], featureVector: look
+        )
+        signals.textReadLongestSide = 1_024
+        signals.framing = PhotoFraming()
+        state.signals[id] = signals
+        state.checkpoint.scoredAssetIDs.insert(id)
     }
 }
 #endif

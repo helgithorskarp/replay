@@ -356,7 +356,6 @@ extension AppModel {
         await readAgainWhatWasChanged(mayFetch: false, passGen: passGen)
         await readTheRestOfTheFeed(passGen: passGen)
         await putBackWhatWasCut(passGen: passGen)
-        await tellWholeWhatWasMetInPart(passGen: passGen)
         let pending = await photographsToRead()
         if await passShouldLeave(passGen: passGen, at: "catchUp.feed") { return }
         let startingIDs = Set(persisted.feedState.queue.map(\.id))
@@ -387,6 +386,7 @@ extension AppModel {
         }
         // Whoever has just taken a photograph has it by now.
         if !posts.isEmpty { isLookingAtPhotos = false }
+        await tellWholeWhatWasMetInPart(startingIDs: startingIDs, passGen: passGen)
         await readAgainWhatWasChanged(mayFetch: true, passGen: passGen)
         if await takeWhatHasComeByItself(passGen: passGen) {
             hasNews = true

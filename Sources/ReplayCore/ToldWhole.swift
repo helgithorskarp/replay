@@ -9,22 +9,26 @@ public struct ToldWhole: Sendable {
     public private(set) var posts: Set<String> = []
     /// Of several about one day all but the largest.
     private(set) var pieces: Set<String> = []
+    /// The days these tell, and those that wait.
+    private var days: Set<Int> = [], waiting: Set<Int> = []
+    private let deviceTimeZone: TimeZone
 
-    /// - Parameter away: photographs nobody can read now. A day that has one of them waits.
-    /// - Parameter stays: posts that nothing may change: one with a heart, one they are at.
+    /// - Parameter away: photographs nobody can read now, and those of the pages somebody is at.
+    ///   A day that has one of them waits.
+    /// - Parameter stays: posts that nothing may ever change: one with a heart.
     public init(
         met: Set<String>, in queue: [PostSpec], assets: [String: AssetRecord],
         away: Set<String>, deviceTimeZone: TimeZone, stays: Set<String>
     ) {
-        /// From five to five: a night belongs to its evening.
+        self.deviceTimeZone = deviceTimeZone
         func days(_ ids: some Sequence<String>) -> Set<Int> {
-            Set(ids.compactMap { id in
-                guard var evening = assets[id] else { return nil }
-                evening.creationDate.addTimeInterval(-Double(OneNight.morning) * 3_600)
-                return PlaceIdentity.localDayIndex(for: evening, deviceTimeZone: deviceTimeZone)
-            })
+            Self.days(ids, assets: assets, deviceTimeZone: deviceTimeZone)
         }
-        let far = days(away)
+        // There can be thousands, and only days that the feed tells are asked about.
+        func date(_ id: String) -> Int? { assets[id].map { Int($0.creationDate.timeIntervalSince1970 / 86_400) } }
+        let near = Set(queue.lazy.flatMap(\.orderedAssetIDs).compactMap(date).flatMap { $0 - 2...$0 + 2 })
+        let far = days(away.filter { date($0).map(near.contains) == true })
+        waiting = far
         let free = queue.filter { $0.archetype != .thenAndNow && !stays.contains($0.id) }
             .map { (id: $0.id, size: $0.orderedAssetIDs.count, days: days($0.orderedAssetIDs)) }
             .filter { far.isDisjoint(with: $0.days) }
@@ -35,22 +39,46 @@ public struct ToldWhole: Sendable {
             if !taken.isDisjoint(with: post.days) { pieces.insert(post.id) }
             taken.formUnion(post.days)
         }
+        self.days = taken
     }
 
-    /// The posts of an arrangement that take the place of others, and those others. None shows a
-    /// picture that was put away, or a part of a post that stays.
+    /// From five to five: a night belongs to its evening.
+    private static func days(
+        _ ids: some Sequence<String>, assets: [String: AssetRecord], deviceTimeZone: TimeZone
+    ) -> Set<Int> {
+        Set(ids.compactMap { id in
+            guard var evening = assets[id] else { return nil }
+            evening.creationDate.addTimeInterval(-Double(OneNight.morning) * 3_600)
+            return PlaceIdentity.localDayIndex(for: evening, deviceTimeZone: deviceTimeZone)
+        })
+    }
+
+    /// The posts of an arrangement that take the place of others, or tell more of the same days,
+    /// and those others. None shows a picture that was put away, or a part of a post that stays.
+    ///
+    /// - Parameter now: the same question asked again when the arrangement is ready. Somebody has
+    ///   turned pages since, and iCloud has not given out everything.
+    /// - Returns: also the posts that would have been told in one that has to wait.
     public func told(
-        by result: [PostSpec], in current: [PostSpec], hidden: Set<String>, stays: Set<String>
-    ) -> (new: [PostSpec], gone: Set<String>) {
+        by result: [PostSpec], in current: [PostSpec], now: ToldWhole, assets: [String: AssetRecord],
+        hidden: Set<String>
+    ) -> (new: [PostSpec], gone: Set<String>, waits: Set<String>) {
         let shown = current.flatMap { post in post.orderedAssetIDs.map { ($0, post) } }
         let owner = Dictionary(shown, uniquingKeysWith: { one, _ in one })
+        let free = posts.intersection(now.posts), ownDays = days.intersection(now.days)
+        var waits: Set<String> = []
         let new = result.filter { post in
             let ids = post.orderedAssetIDs, all = Set(ids), theirs = ids.compactMap { owner[$0] }
-            return !theirs.isEmpty && hidden.isDisjoint(with: all) && theirs.allSatisfy {
-                posts.contains($0.id) && !stays.contains($0.id) && all.isStrictSuperset(of: $0.orderedAssetIDs)
+            let its = Self.days(ids, assets: assets, deviceTimeZone: deviceTimeZone)
+            guard its.isDisjoint(with: now.waiting) else {
+                waits.formUnion(theirs.map(\.id))
+                return false
             }
+            return hidden.isDisjoint(with: all) && (theirs.isEmpty ? its.isSubset(of: ownDays) : theirs.allSatisfy {
+                free.contains($0.id) && all.isStrictSuperset(of: $0.orderedAssetIDs)
+            })
         }
-        return (new, Set(new.flatMap(\.orderedAssetIDs).compactMap { owner[$0]?.id }))
+        return (new, Set(new.flatMap(\.orderedAssetIDs).compactMap { owner[$0]?.id }), waits)
     }
 }
 
