@@ -353,7 +353,9 @@ extension FeedRanker {
         var gone: [Int] = [], refused = Set<[String]>()
         while true {
             var next: (pause: TimeInterval, one: Int, two: Int)?
-            for one in pieces.indices {
+            let left = selected.lazy.filter { !gone.contains($0) }
+            for one in pieces.indices
+            where pieces[one].index.map({ context.mayTellWhole($0, of: left) }) ?? true {
                 for two in pieces.indices.dropFirst(one + 1)
                 where !refused.contains([pieces[one].spec.id, pieces[two].spec.id]) {
                     if let pause = pause(pieces[one], pieces[two]), pause < next?.pause ?? .infinity {
@@ -429,7 +431,7 @@ extension FeedRanker {
         var shown = Set((context.postsCounted + fuller.rejoined + posts.map(\.spec)).flatMap(\.orderedAssetIDs))
             .union(hidden)
 
-        // Somebody waits for a first feed. What is behind its opening gets its day in the next pass.
+        // What is behind the opening of a first feed gets its day in the next pass (`mayTellWhole`).
         let reach = context.isFirstChapter ? DeviceFeedDefaults.openingPosts : posts.count
         var hosts: [Int: [Int]] = [:]
         for (at, post) in posts.enumerated().prefix(reach) where mayBeCompleted(post.spec, book: book) {

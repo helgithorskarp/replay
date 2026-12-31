@@ -472,6 +472,22 @@ struct WholeDayTests {
         #expect(full(true) == days.indices.map { $0 < DeviceFeedDefaults.openingPosts })
     }
 
+    /// Whoever turns the pages of a first feed quickly gets to its end before there is another.
+    /// Behind the opening it stays as long as it was cut.
+    @Test func aFirstFeedIsNoShorterBehindItsOpening() {
+        let promised = DeviceFeedDefaults.openingPosts
+        let days = (0..<promised + 4).map { day in
+            [("a", 0.0, 0), ("b", 60.0, 8)].map { name, minute, axis in
+                Self.shots(3, "\(name)\(day)-", from: Double(day) * 1_440 + minute, axis: axis)
+            }
+        }
+        func lengths(_ first: Bool) -> [Int] {
+            feed(days.flatMap { $0 }, first: first).after.map(\.orderedAssetIDs.count)
+        }
+        #expect(lengths(false) == days.map { _ in 6 })
+        #expect(lengths(true) == Array(repeating: 6, count: promised) + Array(repeating: 3, count: 8))
+    }
+
     // MARK: - What is left of a day
 
     struct Extra: Sendable, CustomTestStringConvertible {

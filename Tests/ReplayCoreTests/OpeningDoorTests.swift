@@ -42,10 +42,12 @@ struct OpeningDoorTests {
         #expect(door.stands(posts: plenty, looked: 300, waited: 30, nothingIsLeft: false))
     }
 
-    private func feed(_ parts: [Int]) -> [PostSpec] {
+    /// Posts put together from so many of one picture, which then took in so many `more`.
+    private func feed(_ parts: [Int], more: [Int: Int] = [:]) -> [PostSpec] {
         parts.enumerated().map { at, count in
-            var post = HardDaysTests.post("p\(at)")
-            if count > 0 { post.madeOf = (0..<count).map { HardDaysTests.post("p\(at)-\($0)") } }
+            let own = (0..<max(1, count)).map { "p\(at)-\($0)" }
+            var post = HardDaysTests.post(own + (0..<more[at, default: 0]).map { "p\(at)+\($0)" })
+            if count > 0 { post.madeOf = own.map { HardDaysTests.post($0) } }
             return post
         }
     }
@@ -64,6 +66,17 @@ struct OpeningDoorTests {
         #expect(OpeningDoor.opening(of: feed([0, 0, 3, 0, 0, 0, 0, 0, 0])) == 6)
         #expect(OpeningDoor.opening(of: feed([4, 4, 4, 0, 0, 0, 0, 0])) == 5)
         #expect(OpeningDoor.opening(of: feed([2, 0])) == 8)
+    }
+
+    @Test("Nobody waits for the pictures that a day took in")
+    func whatADayTookInIsReadToo() {
+        let days = [1] + Array(repeating: 0, count: 9)
+        #expect(OpeningDoor.opening(of: feed(days)) == 8)
+        #expect(OpeningDoor.opening(of: feed(days, more: [0: 1])) == 7)
+        #expect(OpeningDoor.opening(of: feed(days, more: [0: 2])) == 6)
+        #expect(OpeningDoor.opening(of: feed(days, more: [0: 9])) == 5)
+        // It counts as one to choose from all the same.
+        #expect(OpeningDoor.choice(in: feed(days, more: [0: 9])) == 10)
     }
 
     @Test("Who has waited longer is given less to choose from, never less than was promised")

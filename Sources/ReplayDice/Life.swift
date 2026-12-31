@@ -104,26 +104,36 @@ struct Life {
         early.fullEmbeddings = early.fullEmbeddings.filter { chapter.contains($0.key) }
         // The app draws its sample only once somebody has a feed to read.
         early.calibration = nil
+        early.isFirstChapter = true
         var opened = run(early).state
-        let shown = Array(opened.queue.prefix(maker.dice.pick([1, 5, 20])))
-        var reveal = StreamingRevealState()
-        reveal.isOpen = true
-        reveal.revealedPostIDs = shown.map(\.id)
-        reveal.seenDepth = shown.count
-        opened.queue = shown
+        // The reader turned the pages that were read by then. Behind them the feed keeps what
+        // it opened with, though nobody had read it.
+        let read = maker.dice.pick([1, 5, 20]), ids = opened.queue.map(\.id)
+        let reveal = StreamingRevealPolicy.recordSeen(
+            state: StreamingRevealPolicy.open(
+                StreamingRevealState(), assembledQueueIDs: ids, publishedDepth: read
+            ), depth: read, assembledQueueIDs: ids, publishedDepth: read,
+            configuration: world.configuration, libraryIsComplete: false
+        )
+        let kept = opened.queue.filter { reveal.keptPostIDs.contains($0.id) }
+        opened.queue = kept
         opened.streamingReveal = reveal
         var whole = input(opened, isFinished: false)
         whole.retainedQueueIsLocked = true
         let output = run(whole)
         let feed = output.state.queue
-        for (place, post) in shown.enumerated()
-        where !feed.indices.contains(place) || feed[place].id != post.id
-            || feed[place].orderedAssetIDs != post.orderedAssetIDs {
+        let loved = Set(library.assets.filter(\.isFavorite).map(\.stableID))
+        for (place, post) in kept.enumerated() {
+            let now = feed.indices.contains(place) && feed[place].id == post.id ? feed[place].orderedAssetIDs : []
+            let isShown = reveal.revealedPostIDs.contains(post.id)
+            let more = Set(now).subtracting(post.orderedAssetIDs)
+            // One that nobody has read may take in more of its day, or a take with a heart.
+            if now == post.orderedAssetIDs || !isShown && (Set(now).isSuperset(of: post.orderedAssetIDs)
+                || !loved.isDisjoint(with: more)) { continue }
             let said = output.decisions.filter { post.orderedAssetIDs.contains($0.assetID) }
                 .map { "\($0.assetID) \($0.disposition)" }
-            let now = feed.first { $0.id == post.id }?.orderedAssetIDs
-            fail("shown post changed while the library was read",
-                 "\(place) of \(shown.count) \(post.id) \(post.orderedAssetIDs) now \(now ?? []) \(said)")
+            fail("\(isShown ? "shown" : "coming") post changed while the library was read",
+                 "\(place) of \(kept.count) \(post.id) \(post.orderedAssetIDs) now \(now) \(said)")
             break
         }
         var now = Checks(library)

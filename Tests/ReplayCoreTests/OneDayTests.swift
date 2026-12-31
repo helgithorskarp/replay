@@ -694,6 +694,27 @@ struct OneDayTests {
         #expect(pictures(try feed(day, first: true)) == together)
     }
 
+    /// Behind its opening it has a post for each of them still, so that nobody who turns its
+    /// pages quickly gets to the end before the next feed is there.
+    @Test func aFirstFeedIsAsLongBehindItsOpening() {
+        var input = noonAndEvening(12)
+        input.isFirstChapter = true
+        let first = ReplayPipeline.run(input).state.queue.map(\.orderedAssetIDs.count)
+        let promised = DeviceFeedDefaults.openingPosts
+        #expect(first == Array(repeating: 2, count: promised) + Array(repeating: 1, count: 8))
+    }
+
+    /// Nor does a picture of one minute go to a post back there.
+    @Test func aMinuteBehindTheOpeningWaits() throws {
+        let days = (0..<DeviceFeedDefaults.openingPosts).map {
+            alone("day\($0)", 100 + Double($0) * 48, 2 + $0)
+        }
+        let minute = [alone("one", 12, 0), alone("two", 12.01, 0, off: 0.75)]
+        #expect(try feed(days + minute).count == days.count + 1)
+        #expect(try feed(days + minute, first: true).count == days.count + 2)
+        #expect(try feed(minute + days, first: true).count == days.count + 1)
+    }
+
     // MARK: - A trip or a holiday
 
     private func evening(

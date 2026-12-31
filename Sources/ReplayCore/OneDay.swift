@@ -163,7 +163,9 @@ extension FeedRanker {
             var pairs = isOff ? [] : selected.enumerated().flatMap { at, index in
                 selected.dropFirst(at + 1).compactMap { pair(index, $0) }
             }
-            while let next = pairs.indices.min(by: {
+            while let next = pairs.indices.filter({
+                context.mayTellWhole(pairs[$0].first, of: selected)
+            }).min(by: {
                 (pairs[$0].gap, place[pairs[$0].first]!, place[pairs[$0].second]!)
                     < (pairs[$1].gap, place[pairs[$1].first]!, place[pairs[$1].second]!)
             }) {
@@ -319,8 +321,10 @@ extension FeedRanker {
             let news = small.orderedAssetIDs.filter { id in
                 !its.contains { SameShot.isSame(id, $0, in: context.sameShot) }
             }
+            let isFirst = selected.firstIndex(of: guest)! < selected.firstIndex(of: host)!
             // A heart in Photos keeps a picture up, whatever it looks like.
-            guard its.count + news.count <= fullPost, !small.orderedAssetIDs.contains(where: {
+            guard context.mayTellWhole(isFirst ? guest : host, of: selected),
+                  its.count + news.count <= fullPost, !small.orderedAssetIDs.contains(where: {
                 assetsByID[$0]?.isFavorite == true && !news.contains($0)
             }) else { continue }
             guard !news.isEmpty else {
@@ -332,7 +336,6 @@ extension FeedRanker {
             if news.count < small.orderedAssetIDs.count {
                 show(news, in: &other, assetsByID: assetsByID, context: context)
             }
-            let isFirst = selected.firstIndex(of: guest)! < selected.firstIndex(of: host)!
             let (stays, goes) = isFirst ? (guest, host) : (host, guest)
             let (one, two) = isFirst ? (other, prepared[host]) : (prepared[host], other)
             guard let post = together(
@@ -612,4 +615,11 @@ extension FeedRanker {
 extension RankingContext {
     /// Whether the days of a first feed stay in the posts they were cut into, as they once did.
     var isLeftInPieces: Bool { isFirstChapter && RuleSwitches.isDisabled("opening.tellsItsDays") }
+
+    /// Whether a post may take in others now. Somebody waits for a first feed, and whoever turns
+    /// its pages quickly gets to its end before there is another. So behind what it opens with
+    /// it stays as long as it was cut, and the next pass tells those days whole.
+    func mayTellWhole(_ index: Int, of selected: some Sequence<Int>) -> Bool {
+        !isFirstChapter || selected.prefix(DeviceFeedDefaults.openingPosts).contains(index)
+    }
 }

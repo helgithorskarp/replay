@@ -86,17 +86,18 @@ public struct OpeningDoor: Sendable {
         return feed.reduce(0) { $0 + parts(of: $1) }
     }
 
-    /// How many posts of a feed are read before it opens. Of longer ones it is fewer, and the
-    /// next are read while somebody looks at these.
+    /// How many posts of a feed are read before it opens. Reading takes its time for every
+    /// picture. So these show no more of them than as many posts as are promised did before
+    /// their days were told whole, and the next are read while somebody looks at these.
     public static func opening(of feed: [PostSpec]) -> Int {
         let promised = DeviceFeedDefaults.openingPosts
-        guard !RuleSwitches.isDisabled("opening.tellsItsDays") else { return promised }
-        var read = 0, posts = 0
-        for post in feed.prefix(promised) where read < promised || posts < fewestToRead {
-            read += parts(of: post)
-            posts += 1
+        guard !RuleSwitches.isDisabled("opening.tellsItsDays"), feed.count >= promised
+        else { return promised }
+        func pictures(_ posts: some Sequence<PostSpec>) -> Int {
+            posts.reduce(0) { $0 + $1.orderedAssetIDs.count }
         }
-        return read < promised ? promised : posts
+        let before = pictures(feed.flatMap { $0.madeOf ?? [$0] }.prefix(promised))
+        return (fewestToRead..<promised).first { pictures(feed.prefix($0 + 1)) > before } ?? promised
     }
 
     /// Nobody gets to the end of so many before the next ones are read.

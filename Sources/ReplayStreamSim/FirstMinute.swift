@@ -398,12 +398,14 @@ struct FirstMinute {
                         line = more.first.filter { !asked.contains($0) }
                             + line.filter { !first.contains($0) }
                     }
+                    // One that does not know the last photographs is not read to its end for them.
+                    let knowsAll = nothingIsLeft && made.looked == known.count
                     let stands = door.stands(
                         posts: OpeningDoor.choice(in: made.posts), looked: made.looked, waited: now,
-                        nothingIsLeft: nothingIsLeft
+                        nothingIsLeft: knowsAll
                     )
                     if !isFinishing, stands,
-                       nothingIsLeft || days.mayOpen(missing: making?.missing ?? []) {
+                       knowsAll || days.mayOpen(missing: making?.missing ?? []) {
                         isFinishing = true
                         outcome.finishing = now
                         line = []
@@ -456,7 +458,7 @@ struct FirstMinute {
                         making = nil
                         if door.stands(
                             posts: OpeningDoor.choice(in: made.posts), looked: made.looked, waited: now,
-                            nothingIsLeft: nothingIsLeft && made.looked == known.count
+                            nothingIsLeft: knowsAll
                         ), isFinishing, let ready = held {
                             open(on: ready)
                         }
