@@ -43,6 +43,7 @@ extension FeedRanker {
         candidateAssetSets: inout [Set<String>],
         candidateRecipes: inout [String],
         assetsByID: [String: AssetRecord],
+        strictBar: Double? = nil,
         looseBar: Double?,
         postBar: Double,
         pageLaw: PageLaw,
@@ -54,7 +55,7 @@ extension FeedRanker {
         guard seating || lastPages,
               !context.worthByID.isEmpty, !context.offered.isEmpty,
               let bars = repeatBars(
-                  selected: selected, prepared: prepared,
+                  selected: selected, prepared: prepared, strictBar: strictBar,
                   looseBar: looseBar, context: context
               )
         else { return outcome }

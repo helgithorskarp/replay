@@ -703,9 +703,12 @@ public enum SameShot {
     ) -> String? {
         guard !RuleSwitches.isDisabled("takes.sharpWithoutFaces"), !context.isLoved(id),
               let asset = context.assets[id], asset.mediaType != .video,
-              let mine = context.signals[id], let pixels = context.plates[id]?.pixels()
+              let mine = context.signals[id], let shown = context.plates[id]
         else { return nil }
-        let detail = pixels.crispness, outline = pixels.outline
+        // Opened when there is a take to hold against it: most have none.
+        lazy var pixels = shown.pixels()
+        lazy var detail = pixels?.crispness ?? 0
+        lazy var outline = pixels?.outline
         return others.filter { other in
             guard other != id, let take = context.assets[other], take.mediaType != .video,
                   abs(take.creationDate.timeIntervalSince(asset.creationDate)) <= retakeWindow,
@@ -716,9 +719,9 @@ public enum SameShot {
                   its.aestheticScore - mine.aestheticScore >= plainer,
                   let distance = distance(mine, its), distance <= standingDistance,
                   (worth(id) ?? 0) - (worth(other) ?? 0) <= pageIsWorth,
-                  let plate = context.plates[other]?.pixels(),
+                  let plate = context.plates[other]?.pixels(), let own = outline,
                   detail <= softer * plate.crispness,
-                  outline.likeness(to: plate.outline) >= sameView else { return false }
+                  own.likeness(to: plate.outline) >= sameView else { return false }
             guard mine.faceQuality != nil || its.faceQuality != nil else { return isFree(other) }
             guard let one = mine.expression, let two = its.expression,
                   let here = mine.faceQuality, let there = its.faceQuality else { return false }

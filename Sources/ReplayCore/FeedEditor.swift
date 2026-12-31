@@ -424,6 +424,7 @@ extension FeedRanker {
         candidateRecipes: inout [String],
         assetsByID: [String: AssetRecord],
         assetSubjectKeys: [String: String] = [:],
+        strictBar: Double? = nil,
         looseBar: Double?,
         context: RankingContext
     ) -> EditOutcome {
@@ -456,7 +457,7 @@ extension FeedRanker {
 
         let bars = RuleSwitches.isDisabled("rank.editorRepeats")
             ? nil
-            : repeatBars(selected: selected, prepared: prepared,
+            : repeatBars(selected: selected, prepared: prepared, strictBar: strictBar,
                          looseBar: looseBar, context: context)
         outcome.strictBar = bars?.strict ?? 0
         outcome.looseBar = bars?.loose ?? 0
@@ -1135,17 +1136,11 @@ extension FeedRanker {
     /// `leastAlike`.
     static func repeatBars(
         selected: [Int], prepared: [PreparedPost],
-        looseBar: Double?, context: RankingContext
+        strictBar known: Double? = nil, looseBar: Double?, context: RankingContext
     ) -> RepeatBars? {
-        let frames = libraryFrames(context: context).all
-        let pairs = Double(frames.count) * Double(frames.count - 1) / 2
-        guard pairs > 0 else { return nil }
-        let rarity = min(
-            context.configuration.coherenceAttachRarity, max(0.001, 101 / pairs)
-        )
-        let strict = max(0.56, PostCoherence.attachDistanceBar(
-            frames: frames, rarity: rarity, samplePairs: 100_000
-        ) ?? 0)
+        guard let strict = known ?? strictBar(
+            of: libraryFrames(context: context).all, configuration: context.configuration
+        ) else { return nil }
         let loose = looseBar.map { max($0, leastAlike) } ?? max(strict, 0.71)
         let lengths = (postsStanding(in: context) + selected.map { prepared[$0].spec })
             .map(\.orderedAssetIDs.count)
@@ -1158,6 +1153,19 @@ extension FeedRanker {
                 lengths[lengths.count / 2]
             )
         )
+    }
+
+    /// The strict one of the two, off all pictures of the library (`libraryFrames`): asked
+    /// once for a feed. Nil where there are no two.
+    static func strictBar(
+        of frames: [PostCoherence.Frame], configuration: TuningConfiguration
+    ) -> Double? {
+        let pairs = Double(frames.count) * Double(frames.count - 1) / 2
+        guard pairs > 0 else { return nil }
+        let rarity = min(configuration.coherenceAttachRarity, max(0.001, 101 / pairs))
+        return max(0.56, PostCoherence.attachDistanceBar(
+            frames: frames, rarity: rarity, samplePairs: 100_000
+        ) ?? 0)
     }
 
     private static func isSameSitting(

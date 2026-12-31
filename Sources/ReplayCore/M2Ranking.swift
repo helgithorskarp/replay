@@ -1294,7 +1294,9 @@ public enum FeedRanker {
         // The month bag and the coherence relation both ask whether two frames are
         // alike enough to be evidence of one thing, so the bar is measured once from
         // this library and shared. See `PostCoherence.attachDistanceBar`.
-        let attachBar = measuredAttachBar(context: context)
+        let library = libraryFrames(context: context)
+        let attachBar = measuredAttachBar(context: context, frames: library)
+        let strictBar = strictBar(of: library.all, configuration: context.configuration)
         if let attachBar {
             warnings.append(
                 "coherence bar: the subject clause fires at "
@@ -1477,6 +1479,7 @@ public enum FeedRanker {
             candidateRecipes: &candidateRecipes,
             assetsByID: assetsByID,
             assetSubjectKeys: assetSubjectKeys,
+            strictBar: strictBar,
             looseBar: attachBar,
             context: context
         )
@@ -1556,6 +1559,7 @@ public enum FeedRanker {
             candidateAssetSets: &candidateAssetSets,
             candidateRecipes: &candidateRecipes,
             assetsByID: assetsByID,
+            strictBar: strictBar,
             looseBar: attachBar,
             postBar: edit.postBar,
             pageLaw: pageLaw,
@@ -4969,11 +4973,13 @@ public enum FeedRanker {
 
     /// The subject clause's distance, measured off this library. Nil when the
     /// library cannot say, and the constant stands.
-    static func measuredAttachBar(context: RankingContext) -> Double? {
+    static func measuredAttachBar(
+        context: RankingContext, frames known: LibraryFrames? = nil
+    ) -> Double? {
         guard !RuleSwitches.isDisabled("rank.coherenceBarFromRoll") else { return nil }
         let rarity = context.configuration.coherenceAttachRarity
         guard rarity > 0 else { return nil }
-        let frames = libraryFrames(context: context)
+        let frames = known ?? libraryFrames(context: context)
         // Two screens of one app are nearly one picture. In a library full of them one
         // pair in a hundred is two of those, and measured off them no two photographs
         // are alike any more. So the photographs are asked by themselves as well.
@@ -4985,12 +4991,14 @@ public enum FeedRanker {
         }.max()
     }
 
+    typealias LibraryFrames = (all: [PostCoherence.Frame], photographs: [PostCoherence.Frame])
+
     /// Every scored frame in the library, as the relation reads them. Not just the
     /// feed's: sampling from the ranker's posts would let the feed's shape set the
     /// bars that decide the feed's shape. And those of them that are no screenshots.
     static func libraryFrames(
         context: RankingContext
-    ) -> (all: [PostCoherence.Frame], photographs: [PostCoherence.Frame]) {
+    ) -> LibraryFrames {
         var frames: [PostCoherence.Frame] = []
         frames.reserveCapacity(context.signals.count)
         var photographs: [PostCoherence.Frame] = []
