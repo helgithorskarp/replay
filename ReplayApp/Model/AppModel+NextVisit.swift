@@ -15,7 +15,8 @@ extension AppModel {
     }
 
     private func toldWhole(in queue: [PostSpec]) -> ToldWhole? {
-        guard let met = persisted.checkpoint.metInPart, met.visitBeganAt != nil else { return nil }
+        guard let met = persisted.checkpoint.metInPart, met.visitBeganAt != nil,
+              !met.postIDs.isEmpty else { return nil }
         let state = persisted.feedState
         // Nobody will ever fetch a film of an hour, so no day waits for it.
         let away = outOfReachAssetIDs.filter { assetsByStableID[$0].map(Self.isTooLongToFetch) != true }
@@ -75,8 +76,9 @@ extension AppModel {
         ) else { return }
         // Without the network it is made of what was read by then.
         guard mayFetchToRead || !couldFetch else { return persisted.checkpoint.shortened = shortened }
-        let now = toldWhole(in: persisted.feedState.queue)
+        let old = persisted.feedState.queue, now = toldWhole(in: old)
         apply(output, placing: place)
+        takeSongsAlong(from: old)
         // Once for each. A day that waits, for iCloud or for them to turn the page, is owed still,
         // and so is every one when something was put away or brought back.
         if putAway == hidden() {

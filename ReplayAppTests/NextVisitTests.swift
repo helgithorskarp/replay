@@ -638,6 +638,26 @@ final class NextVisitTests: XCTestCase {
         )
     }
 
+    /// Told whole, a day may go by the name of another of its pieces.
+    func testTheSongTheyChoseForAPieceOfADayGoesAlong() async throws {
+        for goesByAnotherName in [false, true] {
+            let model = try await makeModel(met: 4)
+            if goesByAnotherName { model.persisted.feedState.queue.append(post("more-2", ["2-2", "2-3", "2-4"])) }
+            model.publishPersistedState()
+            let mine = try XCTUnwrap(model.persisted.feedState.queue.first { $0.id == "early-2" })
+            model.playAnotherSong(for: mine)
+            let chosen = try XCTUnwrap(model.song(for: mine)?.id)
+            XCTAssertNotEqual(chosen, mine.trackID)
+            comeBack(to: model)
+            model.didShowPost(id: "early-9")
+            await catchUp(model)
+            XCTAssertEqual(told(model, 2), [all(of: 2)])
+            let now = try XCTUnwrap(model.persisted.feedState.queue.first { $0.orderedAssetIDs.contains("2-0") })
+            XCTAssertEqual(now.id, goesByAnotherName ? "more-2" : "early-2")
+            XCTAssertEqual(model.song(for: now)?.id, chosen, now.id)
+        }
+    }
+
     /// Taken a moment ago, all of one thing.
     private func addNew(_ id: String, to state: inout PersistedReplayState) {
         let index = Double(id.dropFirst(4)) ?? 0
