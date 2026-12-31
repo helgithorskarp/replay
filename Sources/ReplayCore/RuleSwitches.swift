@@ -83,11 +83,11 @@ public enum RuleSwitches {
         // feed (3): what the feed begins with, where it ends, and the order of a new visit,
         // which moves no post in or out, so no score depends on it.
         "feed.endsWhileGood", "feed.opensWithStories", "feed.visitOrder",
-        // full (19): what the last pass adds behind everything else.
+        // full (20): what the last pass adds behind everything else.
         "full.bestTake", "full.dayOut", "full.takesNeedNoSeat", "full.wildIsNoPet",
         "full.anotherMoment", "full.dayGoesOn", "full.nightGoesOn", "full.sentPicturesJoin",
         "full.fewSayLittle", "full.filmAlone", "full.filmIsNoRepeat", "full.happening", "full.oneFilmOnce",
-        "full.fillerWaits", "full.whoIsWithTheAnimal",
+        "full.fillerWaits", "full.tellsItsDay", "full.whoIsWithTheAnimal",
         "full.plainDays", "full.plainDaysFirst", "full.pressedForLongest", "full.whatWasPicked",
         // last (4): what comes when all of that has its place, and moves none of it.
         "last.bestThereIs", "last.collectionTellsItself", "last.neverNothing", "last.petBySeason",
@@ -141,7 +141,7 @@ public enum RuleSwitches {
         "provenance.placeIsWitness", "provenance.putOnTop",
         // own life (2): which posts and pictures are not the reader's own.
         "rank.ownLifeFrames", "rank.ownLifePosts",
-        // rank (74): `foldFindsRoom` answers one question, "has the target room for
+        // rank (75): `foldFindsRoom` answers one question, "has the target room for
         // these frames?", including the archetype refusal.
         "rank.aNightHasOnePost", "rank.absorbAcrossOccasions", "rank.absorbStranded",
         "rank.aggregateLensHonesty", "rank.aliveClipsWinSeats",
@@ -160,7 +160,7 @@ public enum RuleSwitches {
         "rank.aHeartHoldsItsDay", "rank.happierTake", "rank.hardDaysLater",
         "rank.hiddenStoryBarsSiblings",
         "rank.looseEndsAreOneThing", "rank.lostMomentsHeardAgain",
-        "rank.oneDayOnePost", "rank.oneMinuteOnePost", "rank.oneThingOnePost",
+        "rank.oneDayOnePost", "rank.oneMinuteOnePost", "rank.oneOutingOnePost", "rank.oneThingOnePost",
         "rank.oneTripOnePost",
         "rank.kindsShipWholeOrNotAtAll", "rank.lockIsTheSeenPrefix",
         "rank.mintedFollowsVerdict", "rank.monthBagBindsBeyondCalendar",

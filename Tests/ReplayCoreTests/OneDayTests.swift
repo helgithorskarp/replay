@@ -337,9 +337,9 @@ struct OneDayTests {
 
     /// The last look finds two more pictures of that table, and an occasion they are.
     @Test func aMinuteIsOnePostInAWholeFeed() throws {
-        func feed(_ minutes: Double) throws -> [[String]] {
+        func feed(_ minutes: Double, faces: Int = 2) throws -> [[String]] {
             func shot(_ id: String, _ hour: Double, _ event: String) -> InventedDay.Shot {
-                InventedDay.Shot(id: id, hour: hour, event: event, worth: 0.8, faces: 2)
+                InventedDay.Shot(id: id, hour: hour, event: event, worth: 0.8, faces: event == "a" ? 2 : faces)
             }
             let story = ["table", "gate", "field", "hill", "lake"].enumerated().map { at, id in
                 shot(id, at == 0 ? 18 : 9 + Double(at), "a")
@@ -352,7 +352,8 @@ struct OneDayTests {
         }
         let story = ["table", "gate", "field", "hill", "lake"], more = ["laughs", "points"]
         #expect(try feed(0.5) == [story + more])
-        #expect(try feed(30) == [story, more])
+        // Later, and nobody is in them: another post of the day.
+        #expect(try feed(90, faces: 0) == [story, more])
     }
 
     /// The library is cut at midnight, and a party is not. Its last hour goes to the post of

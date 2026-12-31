@@ -180,7 +180,7 @@ struct HeartTests {
     /// The whole way through: a dim picture of every third day comes into a feed in which
     /// every other post stays what and where it was.
     @Test func whatAHeartLetsInMovesNoPost() {
-        var (assets, signals) = days()
+        var (assets, signals) = days(areWide: true)
         for number in 0..<12 {
             let id = "dim-\(number)", day = Double(number * 3)
             assets.append(AssetRecord(
@@ -246,8 +246,8 @@ struct HeartTests {
         return print
     }
 
-    /// Forty days with four pictures each.
-    private func days() -> ([AssetRecord], [String: VisionSignals]) {
+    /// Forty days with four pictures each. Three wide ones fill a page and leave room for more.
+    private func days(areWide: Bool = false) -> ([AssetRecord], [String: VisionSignals]) {
         var assets: [AssetRecord] = [], signals: [String: VisionSignals] = [:]
         for number in 0..<160 {
             let id = "day-\(number / 4)-\(number % 4)"
@@ -256,6 +256,7 @@ struct HeartTests {
                     Double(number / 4) * 5 * 86_400 + Double(number % 4) * 600
                 ), hasCameraMetadata: true
             ))
+            if areWide { (assets[number].pixelWidth, assets[number].pixelHeight) = (4_032, 3_024) }
             var look = print(at: number / 4)
             look[40 + number % 4] = 0.8
             signals[id] = VisionSignals(

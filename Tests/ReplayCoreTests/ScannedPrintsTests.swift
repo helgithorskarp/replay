@@ -254,8 +254,9 @@ struct ScannedPrintsTests {
         let told = try tellings(signed: false, tellings: 3)
         #expect(told.count == 5)
         #expect(told.allSatisfy { $0.count == 1 })
-        // A day in front of a camera is told three times at most, as it always was.
-        #expect(try tellings(signed: true, tellings: 5).count == 3)
+        // A day in front of a camera is no box. What belongs together of it is one post.
+        let day = try tellings(signed: true, tellings: 5)
+        #expect(day.count < 3 && day.reduce(Set()) { $0.union($1) }.count > 2, "\(day)")
     }
 
     // MARK: - What else happened that day

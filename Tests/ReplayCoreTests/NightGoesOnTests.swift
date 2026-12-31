@@ -104,6 +104,31 @@ import Testing
         #expect(feed.filter { own($0).contains(6) }.map(\.headline) == ["March 9, 2024"])
     }
 
+    /// The app is opened in the middle of a party. What is told of it later joins the post of the
+    /// day, for as long as nobody has been to that. Whoever has seen it finds the rest behind it.
+    @Test(arguments: [false, true])
+    func theRestOfTheDayJoinsItsPost(_ isRead: Bool) throws {
+        let party = Party(name: "six, and three more", minutes: [10, 20, 40, 60, 80, 100, 130, 145, 160])
+        let posts = try feed(of: party, openedAfter: 6, reading: isRead).map(own).filter { !$0.isEmpty }
+        #expect(posts == (isRead ? [Array(0..<6), Array(6..<9)] : [Array(0..<9)]))
+    }
+
+    /// Whenever it is opened: nothing is told twice.
+    @Test(arguments: [false, true])
+    func nothingOfANightIsToldTwice(_ isRead: Bool) throws {
+        for minutes in [
+            [100, 120, 160, 190, 210], [60, 80, 100, 120, 140, 160, 190, 215], [150, 170, 185, 200, 215, 230, 245, 260],
+        ] as [[Double]] {
+            for opened in 1..<minutes.count {
+                let told = try feed(
+                    of: Party(name: "a party", minutes: minutes), openedAfter: opened, reading: isRead
+                ).flatMap(own)
+                #expect(told.sorted() == Array(minutes.indices), "opened after \(opened) of \(minutes)")
+            }
+        }
+    }
+
+
     @Test func newYearsEveKeepsItsName() throws {
         let feed = try feed(
             of: Party(name: "one before and one after", minutes: [172, 186]), on: "2024-12-31"

@@ -140,13 +140,13 @@ struct SplitComesBackTests {
         }
     }
 
-    /// Ten pictures are a post, whoever adds the last of them.
+    /// Twelve pictures are a post, whoever adds the last of them.
     @Test func aFullPostTakesNoMore() throws {
         let noon = shots("noon", 4, event: "noon", worth: 0.8) { 13 + 0.2 * Double($0) }
         let more = shots("more", 8, event: "noon", worth: 0.8) { 13.1 + 0.2 * Double($0) }
         let early = shots("early", 3, worth: 0.54) { Double(2 * $0) }
         let full = try InventedDay().posts(of: noon + early, leaving: more)
-        #expect(full.map(\.count) == [10])
+        #expect(full.map(\.count) == [12])
         #expect(full[0].allSatisfy { !$0.hasPrefix("early") })
     }
 

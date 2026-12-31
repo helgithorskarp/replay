@@ -258,14 +258,9 @@ struct KindPartitionContractTests {
     func aPartitionThatCanShipWholeShipsWholeAndTheParentStandsDown() throws {
         let feed = try kpRank(rival: nil)
         let clusters = kpOccasionPosts(feed)
-        #expect(
-            Set(clusters) == [
-                "day:2024-03-04:story-ch0-kind0",
-                "day:2024-03-04:story-ch0-kind1",
-            ],
-            "expected the whole partition and nothing else, got \(clusters)"
-        )
-        kpExpectNoScramble(feed)
+        // Its two halves are of one hour and small, so the day tells them together again.
+        #expect(clusters == ["occasion:day:2024-03-04:story-ch0-kind0:folded"])
+        #expect(Set(feed.posts.flatMap(\.orderedAssetIDs)).isSuperset(of: (0..<8).map { "f\($0)" }))
     }
 
     /// Half: a rival spends one kind's frames, that kind dies, and the survivor hands its

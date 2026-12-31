@@ -1930,7 +1930,7 @@ public enum FeedRanker {
             rejectionReasons[prepared[index].candidate.id, default: []]
                 .insert("editor-nothing-left-to-stop-for")
         }
-        let fuller = tellMore(
+        var fuller = tellMore(
             selected: &selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
             assetsByID: withHearts, assetSubjectKeys: assetSubjectKeys,
@@ -1956,7 +1956,6 @@ public enum FeedRanker {
         together.forEach {
             rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-with-its-day")
         }
-        base = withScores(base, for: prepared.indices)
         if fuller.grown + fuller.told.count + fuller.rejoined.count > 0 {
             warnings.append(
                 "fuller: \(fuller.grown) posts took in \(fuller.stills) more pictures and "
@@ -1966,11 +1965,33 @@ public enum FeedRanker {
                     + "\(fuller.rejoined.count) of them in the feed already."
             )
         }
+        let outings = tellTheOuting(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            fuller: &fuller, assetsByID: withHearts, pageLaw: pageLaw, context: context
+        )
+        outings.forEach {
+            rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-with-its-outing")
+        }
+        base = withScores(base, for: prepared.indices)
         let gathered = gather(
             selected: &selected, prepared: &prepared, assetsByID: assetsByID, context: context
         )
+        gathered.grown.forEach { fuller.rejoin($0) }
         gathered.gone.forEach {
             rejectionReasons[prepared[$0].candidate.id, default: []].insert("gathered-with-its-kind")
+        }
+        let completed = completeTheDays(
+            selected: selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            gone: best.gone.union(repeats.taken), fuller: &fuller,
+            assetsByID: withHearts, pageLaw: pageLaw, context: context
+        )
+        if outings.count + completed.pictures > 0 {
+            warnings.append(
+                "whole days: \(outings.count) posts went into the post of their outing, and "
+                    + "\(completed.posts) took in \(completed.pictures) pictures of their day."
+            )
         }
         claimWhatIsShown(selected: selected, prepared: &prepared, context: context)
         letFillerWait(
@@ -2067,7 +2088,7 @@ public enum FeedRanker {
                 context.worths(of: selected.flatMap { prepared[$0].spec.orderedAssetIDs }),
                 in: selected.map { prepared[$0].spec }
             ),
-            rejoined: fuller.rejoined + gathered.grown
+            rejoined: fuller.rejoined
         )
     }
 
@@ -3064,9 +3085,32 @@ public enum FeedRanker {
         context: RankingContext,
         founders: [String] = []
     ) {
-        let kept = prepared.spec.orderedAssetIDs.compactMap { assetsByID[$0] }
-        guard !kept.isEmpty else { return }
         var inputs = prepared.candidate.captionInputs
+        refresh(
+            &inputs, of: prepared.spec, assetsByID: assetsByID, context: context, founders: founders
+        )
+        restamp(&prepared, from: inputs)
+    }
+
+    /// The same for a post that stands in the feed and knows its facts itself.
+    static func refreshCaptionAfterTrim(
+        _ spec: inout PostSpec,
+        assetsByID: [String: AssetRecord],
+        context: RankingContext,
+        founders: [String] = []
+    ) {
+        guard var inputs = spec.captionInputs else { return }
+        refresh(&inputs, of: spec, assetsByID: assetsByID, context: context, founders: founders)
+        restamp(&spec, from: inputs)
+    }
+
+    /// The facts of the pictures this post shows now.
+    private static func refresh(
+        _ inputs: inout CaptionInputs, of spec: PostSpec,
+        assetsByID: [String: AssetRecord], context: RankingContext, founders: [String]
+    ) {
+        let kept = spec.orderedAssetIDs.compactMap { assetsByID[$0] }
+        guard !kept.isEmpty else { return }
         let sorted = kept.sorted {
             $0.creationDate == $1.creationDate
                 ? $0.stableID < $1.stableID
@@ -3157,7 +3201,6 @@ public enum FeedRanker {
         context.placeNamer?.rename(
             &inputs, for: kept, founders: founders.compactMap { assetsByID[$0] }
         )
-        restamp(&prepared, from: inputs)
     }
 
     /// Re-derives a post's words from its changed facts. One function for every
@@ -3166,15 +3209,19 @@ public enum FeedRanker {
     static func restamp(
         _ prepared: inout PreparedPost, from inputs: CaptionInputs
     ) {
-        let caption = TimePlaceCaption.write(inputs: inputs)
         prepared.candidate.captionInputs = inputs
-        prepared.spec.headline = caption.copy.headline
-        prepared.spec.subhead = caption.copy.subhead
-        prepared.spec.captionNamesNothing = caption.namesNothing
-        prepared.spec.captionFamily = caption.copy.family
+        restamp(&prepared.spec, from: inputs)
+    }
+
+    private static func restamp(_ spec: inout PostSpec, from inputs: CaptionInputs) {
+        let caption = TimePlaceCaption.write(inputs: inputs)
+        spec.headline = caption.copy.headline
+        spec.subhead = caption.copy.subhead
+        spec.captionNamesNothing = caption.namesNothing
+        spec.captionFamily = caption.copy.family
         // Keep the facts on the spec that these words came from, for any later
         // re-caption.
-        prepared.spec.captionInputs = inputs
+        spec.captionInputs = inputs
     }
 
     struct MonthMergeOutcome {

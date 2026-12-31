@@ -1,0 +1,363 @@
+import Foundation
+import Testing
+
+@testable import ReplayCore
+
+/// A day out that was told in pieces is one post, and what was only plain comes in where it
+/// tells more of the day than the post did without it.
+@Suite("A post tells its day")
+struct WholeDayTests {
+    struct Shot: Sendable {
+        var id: String
+        /// Minutes after ten in the morning of the day.
+        var minute: Double
+        /// Pictures on different axes have nothing in common, 1.41 apart.
+        var axis: Int
+        /// This far from where the axis begins.
+        var off = 0.0
+        var worth = 0.6
+        var junk = 0.0
+        var faces = 1
+        var animal = false
+        /// Taken 220 kilometres from home.
+        var isOut = true
+        /// Three of these fill a page. One that stands upright has it to itself.
+        var isUpright = false
+        /// What the pauses between the pictures make one occasion.
+        var occasion = "day"
+    }
+
+    /// As many pictures, ten minutes apart, that have nothing in common.
+    private static func shots(
+        _ count: Int, _ name: String, from minute: Double, axis: Int, every: Double = 10, faces: Int = 1,
+        animal: Bool = false, isOut: Bool = true
+    ) -> [Shot] {
+        (0..<count).map {
+            Shot(
+                id: "\(name)\($0)", minute: minute + Double($0) * every, axis: axis + $0, faces: faces,
+                animal: animal, isOut: isOut
+            )
+        }
+    }
+
+    private static let start = Date(timeIntervalSince1970: 1_717_236_000)
+    private static let home = Coordinate(latitude: 10, longitude: 20)
+    private static let width = 64
+
+    private static func post(_ name: String, _ shots: [Shot], place: String?) -> PreparedPost {
+        let dates = shots.map { start.addingTimeInterval($0.minute * 60) }, ids = shots.map(\.id)
+        var inputs = CaptionInputs(
+            startDate: dates.min()!, endDate: dates.max()!, season: .summer, assetCount: ids.count
+        )
+        // Read off a sign, so it goes where nothing says it any more.
+        (inputs.placeName, inputs.placeWasRead) = (place, place != nil)
+        inputs.deviceTimeZoneIdentifier = "GMT"
+        let shape: PostArchetype = ids.count == 1 ? .heroShot : .montage
+        return PreparedPost(
+            candidate: PostCandidate(
+                id: name, clusterID: "day:\(name)", lens: .day, archetype: shape, orderedAssetIDs: ids,
+                cropHints: [:], captionInputs: inputs,
+                musicMood: MusicMoodVector(energy: 0.5, valence: 0.5, warmth: 0.5, night: 0),
+                cohesionScore: 0.8, noveltySeed: 1
+            ),
+            spec: PostSpec(
+                id: name, archetype: shape, orderedAssetIDs: ids, cropRects: [:], headline: name,
+                subhead: "", trackID: "t", seed: 1,
+                provenance: PostProvenance(lens: .day, clusterID: "day:\(name)", candidateID: name),
+                cohesionScore: 0.8, captionInputs: inputs
+            ),
+            musicMatch: MusicMatch(
+                track: MusicTrack(
+                    id: "t", filename: "t.m4a", moodTags: [], bpm: 100, energy: 0.5, valence: 0.5,
+                    loopable: true, license: "CC0"
+                ),
+                distance: 0, topMatches: []
+            )
+        )
+    }
+
+    /// The posts after the last pass, in the order of the ranking, and what they were before
+    /// this step.
+    private func feed(
+        _ posts: [[Shot]], leaving left: [Shot] = [], choices: ReaderChoices = ReaderChoices(),
+        liked: Set<String> = [], gone: Set<String> = [], hidden: [Shot] = [], first: Bool = false,
+        places: [Int: String] = [:]
+    ) -> (before: [PostSpec], after: [PostSpec]) {
+        // Somebody lives at one place and has been taking a picture a week there.
+        var assets = (1...40).map { week in
+            AssetRecord(
+                stableID: "home\(week)", creationDate: Self.start.addingTimeInterval(-Double(week) * 7 * 86_400),
+                coordinate: Self.home, timeZoneIdentifier: "UTC", hasCameraMetadata: true
+            )
+        }
+        var signals: [String: VisionSignals] = [:], worth: [String: Double] = [:], events: [String: String] = [:]
+        for shot in posts.flatMap({ $0 }) + left + hidden {
+            assets.append(AssetRecord(
+                stableID: shot.id, creationDate: Self.start.addingTimeInterval(shot.minute * 60),
+                coordinate: Coordinate(latitude: shot.isOut ? 12 : 10, longitude: 20),
+                timeZoneIdentifier: "UTC", hasCameraMetadata: true
+            ))
+            assets[assets.count - 1].pixelWidth = shot.isUpright ? 3_024 : 4_032
+            assets[assets.count - 1].pixelHeight = shot.isUpright ? 4_032 : 3_024
+            var vector = [Double](repeating: 0, count: Self.width)
+            let turned = 2 * asin(shot.off / 2)
+            vector[2 * shot.axis] = cos(turned)
+            vector[2 * shot.axis + 1] = sin(turned)
+            vector[Self.width - 1] = shot.junk
+            signals[shot.id] = VisionSignals(
+                assetID: shot.id, aestheticScore: 0.6,
+                faceRects: (0..<shot.faces).map {
+                    NormalizedRect(x: 0.1 + 0.2 * Double($0), y: 0.3, width: 0.15, height: 0.15)
+                },
+                sceneLabels: shot.animal ? [SceneLabel("animal", confidence: 0.8)] : [], featureVector: vector
+            )
+            worth[shot.id] = shot.worth
+            events[shot.id] = shot.occasion
+        }
+        var configuration = TuningConfiguration.default
+        var weights = [Double](repeating: 0, count: Self.width + 11)
+        weights[Self.width - 1] = 10
+        configuration.junkProbe = JunkProbe(weights: weights, bias: -3)
+        var state = FeedState()
+        state.readerChoices = choices
+        state.likedPostIDs = liked
+        let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        let context = RankingContext(
+            assets: assets, signals: signals, clusters: [], feedState: state,
+            referenceDate: Self.start.addingTimeInterval(86_400 * 60), deviceTimeZone: .gmt,
+            configuration: configuration, isFirstChapter: first,
+            placeIdentity: PlaceIdentity.build(assets: assets, deviceTimeZone: .gmt),
+            faceAreaBar: 0.003, eventOfAsset: events, worthByID: worth,
+            sameShot: SameShot.Context(assets: byID, signals: signals, configuration: configuration),
+            offered: Set(left.map(\.id)).subtracting(hidden.map(\.id)), telling: { _, _ in nil }
+        )
+        var prepared = posts.enumerated().map { Self.post("p\($0)", $1, place: places[$0]) }
+        var selected = Array(prepared.indices)
+        var descriptors = prepared.map {
+            FeedRanker.storyDescriptor(
+                assetIDs: $0.spec.orderedAssetIDs, lens: .day, assetsByID: byID, signals: signals
+            )
+        }
+        var sets = prepared.map { Set($0.spec.orderedAssetIDs) }
+        var recipes = prepared.map { $0.spec.orderedAssetIDs.joined() }
+        let law = PageLaw(assetsByID: byID, signals: signals)
+        var fuller = FeedRanker.tellMore(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
+            candidateRecipes: &recipes, assetsByID: byID, assetSubjectKeys: [:], looseBar: 0.8, gone: gone,
+            repeats: [], pageLaw: law, context: context
+        )
+        let before = selected.map { prepared[$0].spec }
+        let went = FeedRanker.tellTheOuting(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
+            candidateRecipes: &recipes, fuller: &fuller, assetsByID: byID, pageLaw: law, context: context
+        )
+        #expect(went.count + selected.count == before.count)
+        let came = FeedRanker.completeTheDays(
+            selected: selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
+            candidateRecipes: &recipes, gone: gone, fuller: &fuller, assetsByID: byID, pageLaw: law,
+            context: context
+        )
+        let after = selected.map { prepared[$0].spec }
+        #expect(after.flatMap(\.orderedAssetIDs).count == before.flatMap(\.orderedAssetIDs).count + came.pictures)
+        #expect(Set(after.flatMap(\.orderedAssetIDs)).count == after.flatMap(\.orderedAssetIDs).count)
+        return (before, after)
+    }
+    private func pictures(_ feed: [PostSpec]) -> [[String]] { feed.map(\.orderedAssetIDs) }
+
+    // MARK: - Pieces of one outing
+
+    struct Case: Sendable, CustomTestStringConvertible {
+        var what: String
+        var one: [Shot]
+        var two: [Shot]
+        var areOne: Bool
+        var testDescription: String { what }
+    }
+    private static func apart(
+        _ what: String, _ first: Int, _ second: Int, hours: Double, isOut: Bool, faces: Int = 1, look: Double? = nil,
+        animal: Bool = false, _ areOne: Bool
+    ) -> Case {
+        let one = shots(first, "a", from: 0, axis: 0, faces: faces, isOut: isOut)
+        var two = shots(
+            second, "b", from: one.last!.minute + hours * 60, axis: 14, faces: faces, animal: animal, isOut: isOut
+        )
+        if let look { (two[0].axis, two[0].off) = (0, look) }
+        return Case(what: what, one: one, two: two, areOne: areOne)
+    }
+
+    @Test(arguments: [
+        apart("a long lunch on a day out", 3, 3, hours: 2.5, isOut: true, true),
+        apart("half a day apart on a day out", 3, 3, hours: 4, isOut: true, false),
+        apart("half a day apart and back at the same view", 3, 3, hours: 4, isOut: true, look: 0.6, true),
+        apart("two pictures five hours later on a day out", 3, 2, hours: 5, isOut: true, true),
+        apart("two pictures seven hours later on a day out", 3, 2, hours: 7, isOut: true, false),
+        apart("less than an hour apart at home", 3, 3, hours: 0.75, isOut: false, true),
+        apart("a long lunch at home", 3, 3, hours: 2.5, isOut: false, false),
+        apart("a long lunch at home, and the same scene", 3, 3, hours: 2.5, isOut: false, look: 0.5, true),
+        apart("somebody, and somebody five hours later at home", 3, 2, hours: 5, isOut: false, true),
+        apart("things, and things five hours later at home", 3, 2, hours: 5, isOut: false, faces: 0, false),
+        apart("two things that have nothing in common at home", 1, 1, hours: 0.5, isOut: false, faces: 0, false),
+        apart("people, and the cat at home", 3, 3, hours: 0.75, isOut: false, animal: true, false),
+        apart("too much for one post", 7, 6, hours: 1, isOut: true, false),
+        apart("much, and three more", 11, 3, hours: 1, isOut: true, true),
+        apart("too much already", 12, 3, hours: 1, isOut: true, false),
+    ])
+    func whatBelongsTogetherIsOnePost(_ this: Case) {
+        let (before, after) = feed([this.one, this.two])
+        #expect(before.count == 2)
+        #expect(after.count == (this.areOne ? 1 : 2))
+        guard this.areOne else { return #expect(pictures(after) == pictures(before)) }
+        // It keeps the name, the first picture and the song of the one that stood first.
+        #expect(after[0].id == "p0" && after[0].orderedAssetIDs[0] == "a0")
+        #expect(Set(after[0].orderedAssetIDs) == Set((this.one + this.two).map(\.id)))
+        #expect(after[0].madeOf?.map(\.id) == ["p0", "p1"])
+    }
+
+    /// What stays in front is the post that stood first, and the nearest in time go together
+    /// before the others.
+    @Test func theNearestGoTogetherFirst() {
+        let far = Self.shots(7, "a", from: 0, axis: 0), near = Self.shots(5, "b", from: 200, axis: 8)
+        let middle = Self.shots(5, "c", from: 100, axis: 14)
+        #expect(pictures(feed([far, near, middle]).after).map(\.count) == [12, 5])
+        #expect(feed([far, near, middle]).after.map(\.id) == ["p0", "p1"])
+    }
+
+    /// A lone picture goes to the day of the journey beside it, one of them, and not at home.
+    @Test func aLonePictureJoinsTheDayBesideIt() {
+        let day = Self.shots(4, "a", from: 0, axis: 0)
+        let next = Shot(id: "b", minute: 24 * 60, axis: 10), before = Shot(id: "c", minute: -24 * 60, axis: 12)
+        #expect(pictures(feed([day, [next]]).after) == [["a0", "a1", "a2", "a3", "b"]])
+        #expect(feed([day, [next], [before]]).after.count == 2)
+        #expect(feed([Array(day.dropLast()), [next]]).after.count == 1)
+        #expect(feed([Array(day.dropLast(2)), [next]]).after.count == 2)
+        #expect(feed([day, [Shot(id: "b", minute: 60 * 60, axis: 10)]]).after.count == 2)
+        func home(_ shot: Shot) -> Shot { var shot = shot; shot.isOut = false; return shot }
+        #expect(feed([day.map(home), [home(next)]]).after.count == 2)
+    }
+
+    /// A post that said where it was goes on saying it.
+    @Test func theHeadingKeepsItsPlace() {
+        let one = Self.shots(3, "a", from: 0, axis: 0), two = Self.shots(3, "b", from: 60, axis: 8)
+        #expect(feed([one, two]).after.count == 1)
+        // Nobody can tell the two of them by this name.
+        #expect(feed([one, two], places: [0: "Weston Bay"]).after.count == 2)
+    }
+
+    /// Somebody has looked at it and said something about it.
+    @Test func whatSomebodyLovedOrPutAwayStaysAsItIs() {
+        let one = Self.shots(3, "a", from: 0, axis: 0), two = Self.shots(3, "b", from: 60, axis: 8)
+        let plain = Shot(id: "x", minute: 12, axis: 20, worth: 0.25), loved = Self.post("p0", one, place: nil).spec
+        #expect(feed([one, two], leaving: [plain]).after.count == 1)
+        #expect(pictures(feed([one, two], leaving: [plain], liked: ["p0"]).after)[0] == ["a0", "a1", "a2"])
+        let choices = ReaderChoices(loved: [LovedPost(post: loved, lovedAt: Self.start)])
+        #expect(pictures(feed([one, two], leaving: [plain], choices: choices).after)[0] == ["a0", "a1", "a2"])
+    }
+
+    /// A first feed is made of a few hundred pictures, and nobody waits for more.
+    @Test func aFirstFeedIsLeftAsItIs() {
+        let one = Self.shots(3, "a", from: 0, axis: 0), two = Self.shots(3, "b", from: 60, axis: 8)
+        let plain = Shot(id: "x", minute: 12, axis: 20, worth: 0.25)
+        let (before, after) = feed([one, two], leaving: [plain], first: true)
+        #expect(pictures(before) == pictures(after) && after.count == 2)
+    }
+
+    // MARK: - What is left of a day
+
+    struct Extra: Sendable, CustomTestStringConvertible {
+        var what: String
+        var shot: Shot
+        var count = 3
+        var isOut = true
+        var comes: Bool
+        var testDescription: String { what }
+    }
+    @Test(arguments: [
+        Extra(what: "plain, and a minute after another", shot: Shot(id: "x", minute: 11, axis: 20, worth: 0.2), comes: true),
+        Extra(what: "nothing to see", shot: Shot(id: "x", minute: 11, axis: 20, worth: 0.15), comes: false),
+        Extra(what: "plain and far from all of it", shot: Shot(id: "x", minute: 50, axis: 20, worth: 0.25), comes: false),
+        Extra(what: "plain, later, and like it", shot: Shot(id: "x", minute: 50, axis: 0, off: 0.9, worth: 0.25), comes: true),
+        Extra(what: "where else the day went", shot: Shot(id: "x", minute: 50, axis: 20, worth: 0.35), comes: true),
+        Extra(what: "plain beside a fuller post", shot: Shot(id: "x", minute: 11, axis: 20, worth: 0.3), count: 5, comes: false),
+        Extra(what: "fair beside a fuller post", shot: Shot(id: "x", minute: 11, axis: 20, worth: 0.36), count: 5, comes: true),
+        Extra(what: "the same view a breath later", shot: Shot(id: "x", minute: 0.1, axis: 0, off: 0.7, worth: 0.35), comes: false),
+        Extra(what: "three people where one was", shot: Shot(id: "x", minute: 0.1, axis: 0, off: 0.72, worth: 0.35, faces: 3), comes: true),
+        Extra(what: "the same view an hour later", shot: Shot(id: "x", minute: 80, axis: 0, off: 0.5, worth: 0.35), comes: false),
+        Extra(what: "four hours later and plain", shot: Shot(id: "x", minute: 270, axis: 20, worth: 0.4), comes: false),
+        Extra(what: "clutter", shot: Shot(id: "x", minute: 11, axis: 20, worth: 0.3, junk: 0.4), comes: false),
+        Extra(what: "two hours later at home", shot: Shot(id: "x", minute: 140, axis: 20, worth: 0.4, isOut: false), isOut: false, comes: false),
+        Extra(what: "two hours later at home and like it", shot: Shot(id: "x", minute: 140, axis: 0, off: 0.7, worth: 0.4, isOut: false), isOut: false, comes: true),
+    ])
+    func whatTellsMoreComesIn(_ this: Extra) {
+        let own = Self.shots(this.count, "a", from: 0, axis: 0, isOut: this.isOut)
+        let (before, after) = feed([own], leaving: [this.shot])
+        #expect(pictures(before) == [own.map(\.id)])
+        #expect(after[0].orderedAssetIDs.contains("x") == this.comes)
+        // By the clock, and behind the picture the post opens on.
+        #expect(after[0].orderedAssetIDs[0] == "a0")
+        #expect(after[0].orderedAssetIDs.filter { $0 != "x" } == own.map(\.id))
+    }
+
+    /// What somebody put away, what is like it, and what gave its seat to a better one.
+    @Test func whatWasPutAwayStaysAway() {
+        let own = Self.shots(3, "a", from: 0, axis: 0), plain = Shot(id: "x", minute: 11, axis: 20, worth: 0.25)
+        #expect(pictures(feed([own], leaving: [plain]).after) == [["a0", "a1", "x", "a2"]])
+        #expect(pictures(feed([own], leaving: [plain], gone: ["x"]).after) == [["a0", "a1", "a2"]])
+        let away = Shot(id: "z", minute: 11.1, axis: 20, off: 0.2)
+        let choices = ReaderChoices(hidden: [HiddenChoice(
+            post: Self.post("h", [away], place: nil).spec, hiddenAt: Self.start, isStory: false
+        )])
+        #expect(pictures(feed([own], leaving: [plain], choices: choices, hidden: [away]).after) == [["a0", "a1", "a2"]])
+    }
+
+    /// The same view, two days before in another post.
+    @Test func whatAnotherPostShowsStaysOut() {
+        let own = Self.shots(3, "a", from: 0, axis: 0), plain = Shot(id: "x", minute: 11, axis: 20, off: 0.4, worth: 0.25)
+        func beside(_ off: Double) -> [String] {
+            let other = [Shot(id: "o", minute: -5 * 24 * 60, axis: 20, off: off), Shot(id: "p", minute: -5 * 24 * 60 + 9, axis: 22)]
+            return pictures(feed([own, other], leaving: [plain]).after)[0]
+        }
+        #expect(beside(0.1) == ["a0", "a1", "a2"])
+        #expect(beside(1.2) == ["a0", "a1", "x", "a2"])
+    }
+
+    /// Three upright pictures have a page each. One more would put three of them on one page.
+    @Test func thePicturesStayAsLargeAsTheyWere() {
+        func upright(_ shot: Shot) -> Shot { var shot = shot; shot.isUpright = true; return shot }
+        let own = Self.shots(3, "a", from: 0, axis: 0).map(upright), more = Shot(id: "x", minute: 3, axis: 10)
+        #expect(pictures(feed([own], leaving: [upright(more)]).after) == [["a0", "a1", "a2"]])
+        #expect(pictures(feed([own], leaving: [more]).after)[0].count == 4)
+    }
+
+    /// The hours after midnight belong to the evening. Whoever slept in between has begun
+    /// another day, and what is photographed before breakfast is of that one.
+    @Test func nobodySleepsInTheMiddleOfAPost() {
+        // Ten in the morning is minute 0, so ten at night is 720. Where they are it is eleven.
+        func evening(_ isOut: Bool) -> [Shot] { Self.shots(3, "a", from: 720, axis: 0, isOut: isOut) }
+        func late(_ minute: Double, _ isOut: Bool) -> Shot {
+            Shot(id: "b", minute: minute, axis: 10, isOut: isOut, occasion: "night")
+        }
+        for isOut in [false, true] {
+            #expect(feed([evening(isOut), [late(850, isOut)]]).after.count == 1)
+            // On a journey a picture that is alone goes to the day beside it.
+            #expect(feed([evening(isOut), [late(990, isOut)]]).after.count == (isOut ? 1 : 2))
+            #expect(pictures(feed([evening(isOut)], leaving: [late(850, isOut)]).after)[0].count == 4)
+            #expect(pictures(feed([evening(isOut)], leaving: [late(990, isOut)]).after)[0].count == 3)
+        }
+    }
+
+    /// However much is left, a post ends somewhere.
+    @Test func aPostStaysAPost() {
+        let own = Self.shots(3, "a", from: 0, axis: 0, every: 1)
+        let much = (0..<20).map { Shot(id: "x\($0)", minute: 3 + Double($0) * 7, axis: 4 + $0, worth: 0.49) }
+        let after = feed([own], leaving: much).after
+        #expect(after.count == 1 && after[0].orderedAssetIDs.count <= 12)
+        #expect(after[0].orderedAssetIDs.count > 5)
+    }
+
+    /// When the others are deleted it is the post it was.
+    @Test func whatCameInCanGoAgain() throws {
+        let own = Self.shots(3, "a", from: 0, axis: 0), plain = Shot(id: "x", minute: 11, axis: 20, worth: 0.25)
+        let post = try #require(feed([own], leaving: [plain]).after.first)
+        #expect(post.madeOf?.map(\.orderedAssetIDs) == [["a0", "a1", "a2"]] && post.id == "p0")
+    }
+}

@@ -1,0 +1,456 @@
+import Foundation
+
+/// A post tells its day, and not only the best three pictures of it.
+///
+/// Every rule before this one looks at a picture by itself, or at one occasion. So a day out
+/// became two posts wherever somebody had put the phone away for an hour, and what was only
+/// plain stayed in the library: the way there, the table before the faces. A day is better
+/// told with such pictures, unless one shows another subject or the same view again, or is one
+/// more in a post that has plenty. That is what is asked here.
+extension FeedRanker {
+    /// Most pictures of a post that was put together here, and of one that only took in a few
+    /// left over from its day.
+    private static let mostOfADay = 12
+    private static let mostWithLeftovers = 14
+    /// Two pictures this near show one thing.
+    private static let oneSubject = EditorOverrides.double("WHOLE_SUBJECT", 0.72)
+    private static let anHour: TimeInterval = 3_600
+    /// What a picture is worth that tells more of a day than its post says without it: a plain
+    /// one beside what the post shows, and one that shows where else the day went.
+    private static let plainest = EditorOverrides.double("WHOLE_BAR", 0.18)
+    private static let elsewhereInTheDay = EditorOverrides.double("WHOLE_FAR", 0.30)
+    /// Beside a picture is what was taken within these minutes, or looks no less like it.
+    private static let aFewMinutes: TimeInterval = 300
+    private static let besideIt = 0.95
+    /// Nearer than this, two pictures are one to whoever scrolls, years apart too.
+    private static let alreadySeen = 0.45
+
+    /// What a day is made of: from five to five, because a night belongs to its evening.
+    private struct DayBook {
+        let assetsByID: [String: AssetRecord]
+        let context: RankingContext
+        let desk: EditorDesk
+        let home: Coordinate?
+        /// When the camera was at work.
+        private let clock: [Date]
+
+        init(assetsByID: [String: AssetRecord], context: RankingContext) {
+            self.assetsByID = assetsByID
+            self.context = context
+            desk = EditorDesk(context: context, assetsByID: assetsByID)
+            home = (context.placeIdentity.livedInHome ?? context.placeIdentity.homeOfASmallLibrary)?.centre
+            clock = context.offered.compactMap { assetsByID[$0]?.creationDate }.sorted()
+        }
+
+        func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
+
+        func day(_ id: String) -> Int? {
+            assetsByID[id].map { asset in
+                var evening = asset
+                evening.creationDate.addTimeInterval(-Double(OneNight.morning) * anHour)
+                return evening
+            }.flatMap { PlaceIdentity.localDayIndex(for: $0, deviceTimeZone: context.deviceTimeZone) }
+        }
+
+        /// The post with these pictures too, and the heading they give it.
+        private func headed(_ spec: PostSpec, with more: [String]) -> PostSpec {
+            var post = spec
+            post.orderedAssetIDs += more
+            FeedRanker.refreshCaptionAfterTrim(&post, assetsByID: assetsByID, context: context)
+            return post
+        }
+
+        /// Whether a heading names one date. The hours after midnight belong to the evening, but
+        /// whoever slept in between has begun another day.
+        private func isOfOneDate(_ spec: PostSpec) -> Bool {
+            spec.captionInputs.map(TimePlaceCaption.localDays) ?? 1 == 1
+                || OneNight.isOne(spec, assetsByID: assetsByID, arrived: context.arrived)
+        }
+
+        /// Whether a post that has one date keeps it when it shows these pictures too.
+        func keepsItsDate(_ spec: PostSpec, with more: [String]) -> Bool {
+            !isOfOneDate(headed(spec, with: [])) || isOfOneDate(headed(spec, with: more))
+        }
+
+        /// Whether the second tells the last hours of the evening of the first. Alone they would be
+        /// told with the date of the next day.
+        func isTheNight(of evening: PostSpec, _ late: PostSpec) -> Bool {
+            let one = headed(evening, with: []), other = headed(late, with: [])
+            guard isOfOneDate(one), let start = one.captionInputs, let end = other.captionInputs,
+                  TimePlaceCaption.localEnds(start).start != TimePlaceCaption.localEnds(end).start
+            else { return false }
+            return isOfOneDate(headed(evening, with: late.orderedAssetIDs))
+        }
+
+        func look(_ id: String, _ other: String) -> Double {
+            ReplayMath.vectorDistance(
+                context.signals[id]?.featureVector ?? [], context.signals[other]?.featureVector ?? []
+            ) ?? 2
+        }
+
+        /// The time between two groups of pictures, and how near the nearest two of them look.
+        func between(_ one: [String], _ two: [String]) -> (pause: TimeInterval, look: Double) {
+            var pause = TimeInterval.infinity, near = 2.0
+            for a in one {
+                for b in two {
+                    pause = min(pause, abs(date(a).timeIntervalSince(date(b))))
+                    near = min(near, look(a, b))
+                }
+            }
+            return (pause, near)
+        }
+
+        /// The longest time without a photograph between the nearest two of them. Two posts of an
+        /// afternoon may both leave out an hour of it in which the camera went on.
+        func silence(_ one: [String], _ two: [String]) -> TimeInterval {
+            let pairs = one.flatMap { a in two.map { b in [date(a), date(b)].sorted() } }
+            guard let ends = pairs.min(by: { $0[1].timeIntervalSince($0[0]) < $1[1].timeIntervalSince($1[0]) })
+            else { return .infinity }
+            let first = clock.partitioningIndex { $0 > ends[0] }
+            let steps = [ends[0]] + clock[first...].prefix { $0 < ends[1] } + [ends[1]]
+            return zip(steps, steps.dropFirst()).map { $1.timeIntervalSince($0) }.max() ?? 0
+        }
+
+        /// Farther from home than a day at home reaches, all of them that say where they were.
+        func isAway(_ ids: [String]) -> Bool {
+            let spots = ids.compactMap { assetsByID[$0]?.coordinate }
+            guard let home, !spots.isEmpty else { return false }
+            return spots.allSatisfy {
+                ReplayGeography.distanceKilometers(from: $0, to: home)
+                    > context.configuration.tripDistanceFromHomeKilometers
+                    && !context.placeIdentity.isRegularGround($0)
+            }
+        }
+
+        func isAnimal(_ id: String, atLeast: Double = 0.5) -> Bool {
+            (context.signals[id]?.sceneLabels.filter { $0.label.lowercased() == "animal" }
+                .map(\.confidence).max() ?? 0) >= atLeast
+        }
+
+        func isAboutAnimals(_ ids: [String]) -> Bool { ids.count { isAnimal($0) } * 2 > ids.count }
+
+        /// Whether two pictures show the same somebody, as far as anybody can tell: as many
+        /// faces, or an animal both times.
+        func isOneCast(_ id: String, _ other: String) -> Bool {
+            let one = context.signals[id], two = context.signals[other]
+            if one?.faceCount ?? 0 > 0, two?.faceCount ?? 0 > 0 { return !SameShot.isNewCast(one, two) }
+            return isAnimal(id, atLeast: 0.3) && isAnimal(other, atLeast: 0.3)
+        }
+
+        /// How near two pictures may look before the second is the first one again. Within a
+        /// breath nobody does anything else, in a minute somebody turns the head. Another
+        /// subject before the same ground is another picture sooner. A second that no camera
+        /// wrote says when something was saved.
+        func isTheViewAgain(_ id: String, _ other: String) -> Bool {
+            let saved = [id, other].contains { assetsByID[$0]?.provenance.headerProvenAbsent == true }
+            let pause = saved ? 300 : max(10, abs(date(id).timeIntervalSince(date(other))))
+            let least = EditorOverrides.double("WHOLE_VIEW", 0.55)
+            let first = isOneCast(id, other) ? 0.80 : EditorOverrides.double("WHOLE_OTHER", 0.68)
+            return look(id, other) < max(least, first - 0.18 * log10(pause / 10))
+        }
+
+        /// How good a picture is, less what makes it look like nothing.
+        func value(_ id: String) -> Double {
+            guard let asset = assetsByID[id], let signal = context.signals[id] else { return 0 }
+            let junk = context.configuration.junkProbe?.probabilityWithoutTheHeader(
+                embedding: signal.featureVector,
+                scalars: JunkProbe.assetScalars(asset: asset, signal: signal)
+            ) ?? 0
+            return desk.appeal(id) - 0.4 * max(0, junk - 0.15)
+        }
+    }
+
+    /// Whether a post tells a day, or a few of a journey, and nobody has judged it yet. One that
+    /// was put together from a month tells a day too where all of it is of that day.
+    private static func mayBeCompleted(_ spec: PostSpec, book: DayBook) -> Bool {
+        let context = book.context, state = context.feedState, choices = state.readerChoices
+        return spec.archetype != .thenAndNow
+            && (isAboutADay(spec) || Set(spec.orderedAssetIDs.map(book.day)).count == 1)
+            && !choices.isLoved(spec) && !state.likedPostIDs.contains(spec.id)
+            && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
+            && !spec.orderedAssetIDs.contains { context.prints.contains($0) || context.arrived.contains($0) }
+    }
+
+    /// Posts that are pieces of one outing become one. The one that stands first keeps its
+    /// place, its opener and its id. Returns the posts that went.
+    ///
+    /// Whoever opens the app in the middle of a day has a post of it already. That one takes in
+    /// what is told of the day now, for as long as nobody has been to it. What was seen stays as
+    /// it was, but for the last hours of its own evening.
+    static func tellTheOuting(
+        selected: inout [Int], prepared: inout [PreparedPost],
+        descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
+        fuller: inout FullerFeed,
+        assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
+    ) -> [Int] {
+        guard !context.isFirstChapter, !RuleSwitches.isDisabled("rank.oneOutingOnePost") else { return [] }
+        let book = DayBook(assetsByID: assetsByID, context: context)
+        struct Piece {
+            /// Nil for one that stands in the feed already.
+            var index: Int?
+            var spec: PostSpec
+            /// Somebody has been to it.
+            var wasSeen: Bool
+            var days: ClosedRange<Int>
+            var isAway: Bool
+            var isAboutAnimals: Bool
+            var showsFaces: Bool
+            /// It has taken in a picture of the day before or after.
+            var hasReached = false
+            var ids: [String] { spec.orderedAssetIDs }
+        }
+        func piece(_ spec: PostSpec, index: Int?, wasSeen: Bool = false) -> Piece? {
+            let ids = spec.orderedAssetIDs, days = ids.compactMap(book.day)
+            guard mayBeCompleted(spec, book: book), let first = days.min(), let last = days.max()
+            else { return nil }
+            return Piece(
+                index: index, spec: spec, wasSeen: wasSeen, days: first...last, isAway: book.isAway(ids),
+                isAboutAnimals: book.isAboutAnimals(ids), showsFaces: ids.contains(where: book.desk.hasFace)
+            )
+        }
+        var pieces = selected.compactMap { piece(prepared[$0].spec, index: $0) }
+        let near = Set(pieces.flatMap { $0.days.lowerBound - 1...$0.days.upperBound + 1 })
+        pieces = fuller.standing.filter { $0.post.orderedAssetIDs.contains { book.day($0).map(near.contains) == true } }
+            .compactMap { piece($0.post, index: nil, wasSeen: $0.wasSeen) } + pieces
+        /// A picture that stayed alone goes to the day of the journey beside it.
+        func mayReach(_ one: Piece, _ two: Piece) -> Bool {
+            one.isAway && two.isAway && !one.hasReached && !two.hasReached && !one.wasSeen
+                && min(one.ids.count, two.ids.count) == 1 && one.ids.count + two.ids.count >= 4
+        }
+        func pause(_ one: Piece, _ two: Piece) -> TimeInterval? {
+            let small = min(one.ids.count, two.ids.count), both = one.ids.count + two.ids.count
+            guard two.index != nil, both <= (small <= 3 ? mostWithLeftovers : mostOfADay),
+                  one.days.lowerBound - 1 <= two.days.upperBound,
+                  two.days.lowerBound - 1 <= one.days.upperBound,
+                  context.phone(of: one.spec) == context.phone(of: two.spec)
+            else { return nil }
+            let (pause, look) = book.between(one.ids, two.ids)
+            if one.wasSeen {
+                return two.ids.count <= 3 && pause <= OneNight.longestPause
+                    && book.isTheNight(of: one.spec, two.spec) ? pause : nil
+            }
+            if one.days.overlaps(two.days) {
+                if one.isAway, two.isAway {
+                    return pause <= 3 * anHour || small <= 2 && pause <= 6 * anHour || look < oneSubject
+                        ? pause : nil
+                }
+                guard one.isAboutAnimals == two.isAboutAnimals,
+                      one.showsFaces || two.showsFaces || look < 1 else { return nil }
+                return pause <= anHour || look < sameSceneOfADay
+                    || pause <= goesOnFor * anHour && book.silence(one.ids, two.ids) <= anHour
+                    || small <= 2 && pause <= 6 * anHour && !one.isAboutAnimals
+                        && one.showsFaces && two.showsFaces ? pause : nil
+            }
+            return mayReach(one, two) && pause <= 1.5 * 24 * anHour ? pause : nil
+        }
+        /// The two as one post. Pictures that somebody has seen do not get smaller for others.
+        func joined(_ host: Piece, _ guest: Int) -> PreparedPost? {
+            var first = prepared[host.index ?? guest]
+            if host.index == nil {
+                first.spec = host.spec
+                first.candidate.captionInputs = host.spec.captionInputs ?? first.candidate.captionInputs
+            }
+            func room(_ spec: PostSpec) -> Double {
+                pageLaw.pages(of: spec).reduce(0) { $0 + $1.composition.fill }
+            }
+            guard let post = together(
+                first, prepared[guest], asAnOuting: true,
+                assetsByID: assetsByID, pageLaw: pageLaw, context: context
+            ), !host.wasSeen || room(post.spec) - room(host.spec)
+                >= roomOfItsOwn * Double(prepared[guest].spec.orderedAssetIDs.count) else { return nil }
+            return post
+        }
+        var gone: [Int] = [], refused = Set<[String]>()
+        while true {
+            var next: (pause: TimeInterval, one: Int, two: Int)?
+            for one in pieces.indices {
+                for two in pieces.indices.dropFirst(one + 1)
+                where !refused.contains([pieces[one].spec.id, pieces[two].spec.id]) {
+                    if let pause = pause(pieces[one], pieces[two]), pause < next?.pause ?? .infinity {
+                        next = (pause, one, two)
+                    }
+                }
+            }
+            guard let next, let guest = pieces[next.two].index else { break }
+            let host = pieces[next.one], other = pieces[next.two]
+            let isReach = !host.days.overlaps(other.days) || !book.keepsItsDate(host.spec, with: other.ids)
+            guard !isReach || mayReach(host, other), var post = joined(host, guest)
+            else { refused.insert([host.spec.id, other.spec.id]); continue }
+            if let index = host.index {
+                prepared[index] = post
+                reseat(
+                    post.spec.orderedAssetIDs, at: index, prepared: &prepared,
+                    descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
+                    candidateRecipes: &candidateRecipes, assetsByID: assetsByID, context: context
+                )
+                post = prepared[index]
+            } else {
+                refreshCaptionAfterTrim(&post.spec, assetsByID: assetsByID, context: context)
+                fuller.rejoin(post.spec)
+            }
+            gone.append(guest)
+            refused = refused.filter { !$0.contains(host.spec.id) }
+            pieces.remove(at: next.two)
+            guard var whole = piece(post.spec, index: host.index, wasSeen: host.wasSeen)
+            else { pieces.remove(at: next.one); continue }
+            whole.hasReached = host.hasReached || other.hasReached || isReach
+            pieces[next.one] = whole
+        }
+        selected.removeAll(where: Set(gone).contains)
+        return gone
+    }
+
+    /// So many hours apart two posts are still of one happening when the camera never rested.
+    private static let goesOnFor = EditorOverrides.double("WHOLE_ON", 3)
+    /// Of one day, pictures nearer than this show the same scene.
+    private static let sameSceneOfADay = EditorOverrides.double("WHOLE_SCENE", 0.62)
+
+    /// Every post takes in what is left of its day and belongs to it. The fuller it is, the
+    /// better and the newer a picture has to be. Returns how many stills and clips came in.
+    static func completeTheDays(
+        selected: [Int], prepared: inout [PreparedPost],
+        descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
+        gone: Set<String>, fuller: inout FullerFeed,
+        assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
+    ) -> (posts: Int, pictures: Int) {
+        guard !context.isFirstChapter, let left = fuller.left,
+              !RuleSwitches.isDisabled("full.tellsItsDay") else { return (0, 0) }
+        let book = DayBook(assetsByID: assetsByID, context: context)
+        let hidden = Set(context.feedState.readerChoices.hidden.flatMap(\.assetIDs))
+        // What stands in the feed was asked when it was made. Until somebody has been to it, it
+        // takes in what came since.
+        let since = fuller.standing.isEmpty ? [] : context.newAssetIDs.intersection(context.photographedSince())
+        let standing = since.isEmpty ? [] : fuller.standing.filter { !$0.wasSeen }.map(\.post)
+        let posts = selected.map { (index: Int?.some($0), spec: prepared[$0].spec) }
+            + standing.map { (index: nil, spec: $0) }
+        var shown = Set((context.postsCounted + fuller.rejoined + posts.map(\.spec)).flatMap(\.orderedAssetIDs))
+            .union(hidden)
+
+        var hosts: [Int: [Int]] = [:]
+        for (at, post) in posts.enumerated() where mayBeCompleted(post.spec, book: book) {
+            for day in Set(post.spec.orderedAssetIDs.compactMap(book.day)) { hosts[day, default: []].append(at) }
+        }
+        /// The pictures shown on the days around one, which it may not repeat.
+        var shownOf: [Int: [String]] = [:]
+        for id in shown { if let day = book.day(id) { shownOf[day, default: []].append(id) } }
+
+        var pools: [Int: [String]] = [:]
+        for asset in context.assets
+        where context.offered.contains(asset.stableID) || context.arrived.contains(asset.stableID) {
+            let id = asset.stableID
+            guard !shown.contains(id), !gone.contains(id), let day = book.day(id), let itsDay = hosts[day],
+                  let event = context.eventOfAsset[id], !fuller.closed.contains(event),
+                  !left.isLikeOne(of: hidden, id), !left.isARepeat(id), !book.desk.isDoubted(id)
+            else { continue }
+            let near = itsDay.filter { posts[$0].index != nil || since.contains(id) }.map {
+                at -> (post: Int, pause: TimeInterval, look: Double) in
+                let (pause, look) = book.between([id], posts[at].spec.orderedAssetIDs)
+                return (at, pause, look)
+            }.min { $0.pause / anHour + 2 * $0.look < $1.pause / anHour + 2 * $1.look }
+            guard let near else { continue }
+            let own = posts[near.post].spec.orderedAssetIDs, isLikeIt = near.look <= oneSubject
+            guard left.isFit(asset, beside: own),
+                  isLikeIt || near.pause <= aFewMinutes || !left.isFromElsewhere(id),
+                  isLikeIt || near.pause <= anHour || book.isAway([id] + own),
+                  near.pause <= 3 * anHour || own.count == 1 || book.value(id) >= 0.5
+            else { continue }
+            pools[near.post, default: []].append(id)
+        }
+
+        var outcome = (posts: 0, pictures: 0)
+        for (at, its) in posts.enumerated() {
+            guard var pool = pools[at] else { continue }
+            // A page that was full stays a page, and when the others are deleted this is the
+            // post it was.
+            var founder = its.spec
+            if founder.madeOf == nil { founder.madeOf = [founder] }
+            let own = founder.orderedAssetIDs
+            var post = own
+            func spec(_ more: [String]) -> PostSpec {
+                grown(founder, by: more, assetsByID: assetsByID, context: context)
+            }
+            func room(_ more: [String]) -> Double {
+                pageLaw.pages(of: spec(more)).reduce(0) { $0 + $1.composition.fill }
+            }
+            /// How much it would add to this post, or nil where it does not belong in it.
+            func news(of id: String, to post: [String]) -> Double? {
+                let looks = post.map {
+                    (look: book.look(id, $0), pause: abs(book.date(id).timeIntervalSince(book.date($0))))
+                }
+                let isBeside = looks.contains { $0.pause <= aFewMinutes || $0.look <= besideIt }
+                // What came after a post was made is told however full that is.
+                let bar = (isBeside ? plainest : elsewhereInTheDay)
+                    + (post.count <= 4 || its.index == nil ? 0 : post.count <= 7 ? 0.15 : 0.30)
+                let value = book.value(id), day = book.day(id) ?? 0
+                guard value >= bar,
+                      !(post + (day - 1...day + 1).flatMap { shownOf[$0] ?? [] }).contains(where: {
+                          book.isTheViewAgain(id, $0) || left.isOneFilm(id, $0)
+                              || SameShot.isSame(id, $0, in: left.context.sameShot)
+                      }) else { return nil }
+                let ofTheScene = looks.count { $0.look < oneSubject && $0.pause < aFewMinutes }
+                guard ofTheScene < 3,
+                      post.count < 5 || ofTheScene == 0 && looks.count(where: { $0.look < 0.7 }) < 3,
+                      post.count < 8 || looks.allSatisfy({ $0.look >= 0.8 }) else { return nil }
+                return value + 0.8 * min(1, looks.map(\.look).min() ?? 1)
+            }
+            while post.count < mostOfADay {
+                var best: (news: Double, id: String)?
+                for id in pool {
+                    guard let news = news(of: id, to: post) else { continue }
+                    if news > best?.news ?? -1 || news == best?.news && id < best?.id ?? "" {
+                        best = (news, id)
+                    }
+                }
+                guard let best else { break }
+                pool.removeAll { $0 == best.id }
+                // What the feed shows, of whatever day, it does not show again.
+                guard !shown.contains(where: { book.look(best.id, $0) < alreadySeen }) else { continue }
+                // It brings more to look at, and does not only make the others smaller.
+                let more = post.filter { !own.contains($0) }
+                guard room(more + [best.id]) - room(more) >= roomOfItsOwn,
+                      book.keepsItsDate(founder, with: more + [best.id]) else { continue }
+                post.append(best.id)
+                shown.insert(best.id)
+                if let day = book.day(best.id) { shownOf[day, default: []].append(best.id) }
+            }
+            let more = post.filter { !own.contains($0) }
+            guard !more.isEmpty else { continue }
+            if let index = its.index {
+                prepared[index].spec = spec(more)
+                prepared[index].candidate.archetype = prepared[index].spec.archetype
+                reseat(
+                    prepared[index].spec.orderedAssetIDs, at: index, prepared: &prepared,
+                    descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
+                    candidateRecipes: &candidateRecipes, assetsByID: assetsByID, context: context,
+                    founders: own
+                )
+            } else {
+                var whole = spec(more)
+                refreshCaptionAfterTrim(&whole, assetsByID: assetsByID, context: context, founders: own)
+                fuller.rejoin(whole)
+            }
+            outcome.posts += 1
+            outcome.pictures += more.count
+        }
+        return outcome
+    }
+
+    /// The post with these pictures too, in the order they were taken, behind the picture it
+    /// opens on.
+    static func grown(
+        _ spec: PostSpec, by more: [String], assetsByID: [String: AssetRecord], context: RankingContext
+    ) -> PostSpec {
+        func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
+        var spec = spec
+        for id in more {
+            let at = spec.orderedAssetIDs.indices.dropFirst().first { date(spec.orderedAssetIDs[$0]) > date(id) }
+            spec.orderedAssetIDs.insert(id, at: at ?? spec.orderedAssetIDs.endIndex)
+            guard let asset = assetsByID[id], asset.mediaType == .video else { continue }
+            spec.videoTrims[id] = PostCandidateGenerator.bestVideoTrim(for: asset, signal: context.signals[id])
+        }
+        if !more.isEmpty, spec.archetype == .heroShot { spec.archetype = .montage }
+        return spec
+    }
+}

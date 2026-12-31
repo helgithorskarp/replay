@@ -23,6 +23,8 @@ extension FeedRanker {
         /// that were in the feed already.
         var joined = 0
         var rejoined: [PostSpec] = []
+        /// The posts of a finished feed as they are by now, and whether somebody has been to them.
+        var standing: [(post: PostSpec, wasSeen: Bool)] = []
         /// Posts about occasions nobody had told.
         var told: [Int] = []
         /// What was asked here, and the occasions the reader put away. `giveBack` asks too.
@@ -31,6 +33,16 @@ extension FeedRanker {
         /// How many posts grew or were told before the hearts came in, which take no part
         /// in arranging the opening.
         var arranged = 0
+
+        /// A post that stood there before, as it is from now on.
+        mutating func rejoin(_ post: PostSpec) {
+            if let at = rejoined.firstIndex(where: { $0.id == post.id }) {
+                rejoined[at] = post
+            } else {
+                rejoined.append(post)
+            }
+            if let at = standing.firstIndex(where: { $0.post.id == post.id }) { standing[at].post = post }
+        }
     }
 
     /// As many as a person swipes through before the next post has to be better.
@@ -1183,17 +1195,7 @@ extension FeedRanker {
         /// The post with these pictures too, in the order they were taken, behind the
         /// picture it opens on.
         func grown(_ spec: PostSpec, by more: [String]) -> PostSpec {
-            var spec = spec
-            for id in more {
-                let at = spec.orderedAssetIDs.indices.dropFirst()
-                    .first { left.date(spec.orderedAssetIDs[$0]) > left.date(id) }
-                spec.orderedAssetIDs.insert(id, at: at ?? spec.orderedAssetIDs.endIndex)
-                guard desk.isClip(id), let asset = assetsByID[id] else { continue }
-                spec.videoTrims[id] = PostCandidateGenerator
-                    .bestVideoTrim(for: asset, signal: context.signals[id])
-            }
-            if !more.isEmpty, spec.archetype == .heroShot { spec.archetype = .montage }
-            return spec
+            FeedRanker.grown(spec, by: more, assetsByID: desk.assetsByID, context: context)
         }
         /// The pictures a grown post had before.
         var founders: [Int: [String]] = [:]
@@ -2112,18 +2114,14 @@ extension FeedRanker {
             !read.contains(spec.id) && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
                 && !choices.loved.contains { $0.post.tellsTheSameStory(as: spec) }
         }
-        /// A post that stood there before, as it is from now on.
-        func rejoin(_ post: PostSpec) {
-            if let at = outcome.rejoined.firstIndex(where: { $0.id == post.id }) {
-                outcome.rejoined[at] = post
-            } else {
-                outcome.rejoined.append(post)
-            }
-        }
         /// The posts that stand in a finished feed, as they are by now.
         func standing() -> [PostSpec] {
             guard context.feedIsFinished else { return [] }
             return context.feedState.queue.map { old in outcome.rejoined.first { $0.id == old.id } ?? old }
+        }
+        func withWhatStands() -> FullerFeed {
+            outcome.standing = standing().map { ($0, read.contains($0.id)) }
+            return outcome
         }
         /// The same with these pictures too. As what `giveBack` brings: when they are deleted,
         /// this is the post it was.
@@ -2132,7 +2130,7 @@ extension FeedRanker {
             if spec.madeOf == nil, spec.orderedAssetIDs.count
                 < context.configuration.minimumShrunkenStoryAssets { post.madeOf = [spec] }
             show(more)
-            rejoin(post)
+            outcome.rejoin(post)
         }
         /// Somebody opens the app in the middle of a party, and the post of the day is made of
         /// what there was by then. What they photograph after that is told however soon it came:
@@ -2376,7 +2374,7 @@ extension FeedRanker {
             tellTheBestThereIs()
             if let whole = withoutPlacesInVain() { return whole }
             addAnotherMoment()
-            return outcome
+            return withWhatStands()
         }
         let all = left.knowing(hearts.map(\.stableID), marked: chosen.keys), before = new.count
         // A season of the dog is about no hour, and takes in nothing of the day it touches.
@@ -2435,7 +2433,9 @@ extension FeedRanker {
                 else { continue }
                 let more = company(for: post)
                 show(more)
-                rejoin(grown(post, by: more).restated(with: ([id] + more).compactMap { assetsByID[$0] }))
+                outcome.rejoin(
+                    grown(post, by: more).restated(with: ([id] + more).compactMap { assetsByID[$0] })
+                )
                 return
             }
         }
@@ -2594,7 +2594,7 @@ extension FeedRanker {
         tellTheBestThereIs()
         if let whole = withoutPlacesInVain() { return whole }
         addAnotherMoment()
-        return outcome
+        return withWhatStands()
     }
 
     /// What a nursery sends, told behind the feed of the reader's own pictures, so that none

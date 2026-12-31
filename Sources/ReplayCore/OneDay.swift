@@ -194,8 +194,8 @@ extension FeedRanker {
 
     /// The two as one post, or nil for an emptier page or a fourth of one sitting. `inOneTown`
     /// also where the town of one is not the town of both.
-    private static func together(
-        _ first: PreparedPost, _ second: PreparedPost, inOneTown: Bool = false,
+    static func together(
+        _ first: PreparedPost, _ second: PreparedPost, inOneTown: Bool = false, asAnOuting: Bool = false,
         assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
     ) -> PreparedPost? {
         func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
@@ -229,10 +229,15 @@ extension FeedRanker {
         // Nor may the heading lose the ground that one of them was named after.
         var named = post
         refreshCaptionAfterTrim(&named, assetsByID: assetsByID, context: context)
-        guard [own, guest].compactMap(\.captionInputs?.venueName)
+        guard asAnOuting || [own, guest].compactMap(\.captionInputs?.venueName)
             .allSatisfy({ $0 == named.spec.captionInputs?.venueName }),
               !inOneTown || [own, guest].compactMap(\.captionInputs?.placeName)
                   .allSatisfy({ $0 == named.spec.captionInputs?.placeName }) else { return nil }
+        if asAnOuting {
+            // A heading that said where it was goes on saying where.
+            func ground(_ spec: PostSpec) -> String? { spec.captionInputs?.venueName ?? spec.captionInputs?.placeName }
+            return ground(named.spec) == nil && (ground(own) ?? ground(guest)) != nil ? nil : post
+        }
         let emptiest = [post.spec, own, guest].map {
             pageLaw.pages(of: $0).map(\.composition.fill).min() ?? 0
         }
@@ -509,7 +514,7 @@ extension FeedRanker {
     }
 
     /// A page of a season, a series, one kind of a day and two years side by side are about none.
-    private static func isAboutADay(_ spec: PostSpec) -> Bool {
+    static func isAboutADay(_ spec: PostSpec) -> Bool {
         spec.archetype != .thenAndNow
             && RankingPolicy.occasionScaleLenses.contains(spec.provenance.lens)
             && !["subject:", CandidateProvenance.kindMarker, gathered, "residue"]

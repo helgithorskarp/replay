@@ -816,6 +816,7 @@ struct PageSizesTests {
     @Test("Of a nursery that sends every day a full feed tells one delivery a week")
     func everyDay() {
         var all = outingsAndChildren(3), state = judged(all), days: [Int] = []
+        let free = 40 - state.queue.count
         for day in 0..<30 {
             let new = sent(on: day)
             all += new
@@ -825,7 +826,7 @@ struct PageSizesTests {
             if told(ids(new), in: state.queue) > 0 { days.append(day) }
         }
         // The first ones have the seats that are left up to forty posts.
-        #expect(days == Array(0...13) + [20, 27])
+        #expect(free > 7 && days == Array(0..<free) + stride(from: free + 6, to: 30, by: 7))
         #expect(state.queue.count == 42)
         // Somebody who was away for a month finds the newest one.
         let month = (60..<90).flatMap { day in

@@ -123,10 +123,11 @@ struct OpeningSurvivesTheScanTests {
         #expect(joined(feed(seen: 0)) == [2])
         #expect(joined(feed(seen: 2)) == [2])
         #expect(joined(feed(seen: 3)).isEmpty)
-        // A finished feed takes them in, read or not: no other post will tell them.
+        // A finished feed takes them in, read or not: no other post will tell them. And the
+        // second one gets the rest of its day for as long as nobody has been to it.
         for seen in [0, 1, 3, 6] {
             let now = feed(seen: seen, isStillOpening: false)
-            #expect(joined(now) == [0, 2])
+            #expect(joined(now) == (seen < 2 ? [0, 1, 2] : [0, 2]))
             #expect(Set(now.joined()).isSuperset(of: ["soon-0", "soon-2"]))
         }
     }
