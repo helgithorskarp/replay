@@ -8,6 +8,8 @@ extension EnvironmentValues {
     /// The name in the caption over this page. A long one takes two lines, and
     /// the shade has to reach as far up as it does.
     @Entry var captionPlace: String?
+    /// The longest date under a page of this post, for the same reason.
+    @Entry var captionDate: String?
     /// Where the lowest picture of this page ends, up from the bottom of the
     /// glass. Words at the accessibility sizes keep clear of that edge.
     @Entry var picturesFoot: CGFloat?
@@ -32,11 +34,12 @@ struct LargeCaption: Equatable {
 struct CaptionGrowth: DynamicProperty {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.captionPlace) private var place
+    @Environment(\.captionDate) private var longestDate
     @Environment(\.picturesFoot) private var picturesFoot
 
-    @MainActor func points(on pageWidth: CGFloat) -> CGFloat {
+    @MainActor func points(on pageWidth: CGFloat, date: String? = nil) -> CGFloat {
         let glass = ReplayStyle.glass
-        let top = large(on: pageWidth)?.top ?? ordinaryTop(on: pageWidth)
+        let top = large(on: pageWidth, date: date)?.top ?? ordinaryTop(on: pageWidth)
         return max(0, top - (glass.height - glass.captionTop))
     }
 
@@ -49,17 +52,24 @@ struct CaptionGrowth: DynamicProperty {
         return CaptionPlace.top(ofWords: words, isLarge: false, on: ReplayStyle.glass)
     }
 
-    /// Nil at the ordinary sizes.
-    @MainActor func large(on pageWidth: CGFloat) -> LargeCaption? {
+    /// Nil at the ordinary sizes. Without a date it is asked for the longest of the post.
+    @MainActor func large(on pageWidth: CGFloat, date own: String? = nil) -> LargeCaption? {
         guard typeSize.isAccessibilitySize else { return nil }
         let room = pageWidth - 2 * ReplayStyle.margin
         let name = place.map { $0.isEmpty ? 0 : height($0, .semibold, in: room) } ?? 0
-        // Any date is about as long as this one.
+        let said = own ?? longestDate ?? ""
+        // Any date is about as long as this one, but for the days of two years.
         func date(in room: CGFloat) -> CGFloat {
-            height("28 to 30 September 2025", .regular, in: room)
+            max(height("28 to 30 September 2025", .regular, in: room), height(said, .regular, in: room))
         }
-        let beside = date(in: pageWidth - ReplayStyle.margin - CaptionPlace.besideTheCapsule)
-        let foot = ReplayStyle.footCentre - CaptionPlace.dateRow / 2
+        let narrow = pageWidth - ReplayStyle.margin - CaptionPlace.besideTheCapsule
+        let beside = date(in: narrow)
+        // One line stands in the middle of its row. Two fill it, down to the page marks.
+        let isOneLine = height(said, .regular, in: narrow) <= font.lineHeight.rounded(.up)
+        let foot = max(
+            ReplayStyle.footCentre - CaptionPlace.dateRow / 2,
+            isOneLine ? 0 : ReplayStyle.marksCentre + PageMarks.height + 4
+        )
         let row = max(CaptionPlace.dateRow, beside)
         // The letters of a date alone end below the top of its row.
         let top = foot + (name > 0 ? row + name : (row + beside) / 2)
@@ -313,13 +323,13 @@ struct PostCaption: View {
         guard let picturesFoot else { return true }
         let glass = ReplayStyle.glass
         return picturesFoot
-            < glass.height - glass.captionTop + growth.points(on: glass.width)
+            < glass.height - glass.captionTop + growth.points(on: glass.width, date: date)
     }
 
     var body: some View {
         if typeSize.isAccessibilitySize {
             RoomReader { room in
-                let large = growth.large(on: room.size.width)
+                let large = growth.large(on: room.size.width, date: date)
                 ZStack {
                     if let large {
                         FeedPostCopy(

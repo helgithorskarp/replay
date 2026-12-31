@@ -26,7 +26,12 @@ struct PostPage: View {
         }
     }
 
+    private func longest(_ words: [String]) -> String? {
+        words.max { ($0.count, $0) < ($1.count, $1) }
+    }
+
     var body: some View {
+        let captions = model.captions(of: post)
         ZStack {
             PostTemplate(post: post, selectedIndex: $selectedPage, isActive: isActive)
                 .onScrollPhaseChange { _, phase in
@@ -67,9 +72,8 @@ struct PostPage: View {
         }
         .onChange(of: selectedPage) { if isActive { look.messages.dropHints() } }
         // The shade under every page reaches as far up as the highest words of the post.
-        .environment(\.captionPlace, model.captions(of: post).compactMap(\.place).max {
-            ($0.count, $0) < ($1.count, $1)
-        } ?? post.caption().place)
+        .environment(\.captionPlace, longest(captions.compactMap(\.place)) ?? post.caption().place)
+        .environment(\.captionDate, longest(captions.map(\.date)))
         .coordinateSpace(.named(AnswersAsAButton.page))
         .background(.black)
         .clipped()

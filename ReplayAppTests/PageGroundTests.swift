@@ -209,6 +209,43 @@ final class PageGroundTests: XCTestCase {
         }
     }
 
+    /// The first and the last day of two years are more than one line holds beside the
+    /// capsule. They stay off the marks and off the edge of a picture, and in the shade.
+    @MainActor
+    func testADateOfTwoLinesStandsClearOfTheMarks() async throws {
+        let marks = ReplayStyle.marksCentre + PageMarks.height / 2
+        let date = "Sep 5, 2025 to Jul 18, 2026"
+        for (screen, size) in zip(Self.screens, [DynamicTypeSize.accessibility2, .accessibility5]) {
+            for (place, foot) in [(nil, nil), ("Tours", nil), (nil, 110), ("Tours", 150)] as [(String?, CGFloat?)] {
+                let page = try await caption(
+                    place: place, date: date, screen: screen, textSize: size, picturesFoot: foot
+                )
+                let rows = try XCTUnwrap(page.rows(brighterThan: 0.6))
+                let edge = screen.height - (foot ?? 0), at = "\(screen) \(place ?? "-") \(foot ?? 0)"
+                // On a picture they have the whole width.
+                if foot == nil { XCTAssertGreaterThan(rows.upperBound - rows.lowerBound, 40, at) }
+                XCTAssertLessThanOrEqual(rows.upperBound, screen.height - marks - 6, at)
+                XCTAssertTrue(rows.upperBound <= edge - 6 || rows.lowerBound >= edge + 4, "\(rows) \(at)")
+                guard rows.upperBound < edge else { continue }
+                let ground = try await PageSnapshot.of(
+                    ZStack {
+                        Color.white
+                        PageShades()
+                    }
+                    .environment(\.captionPlace, place)
+                    .environment(\.captionDate, date)
+                    .environment(\.picturesFoot, foot)
+                    .dynamicTypeSize(size),
+                    size: screen
+                )
+                for y in stride(from: rows.lowerBound, through: rows.upperBound, by: 4) {
+                    let contrast = 1.05 / (Self.light(ground.colour(x: 40, y: y)) + 0.05)
+                    XCTAssertGreaterThanOrEqual(contrast, 4.5, "\(y) \(at)")
+                }
+            }
+        }
+    }
+
     /// At the accessibility sizes no edge of a picture runs through the words.
     /// Where it would, all of them stand on the picture and the shade with them.
     @MainActor

@@ -87,8 +87,48 @@ final class PageWordsTests: XCTestCase {
     func testVoiceOverSaysADayWhenItIsAnother() throws {
         let (model, post) = try trip(place: nil)
         let said = model.captions(of: post)
-        XCTAssertEqual((0..<4).map { PostSpeech.news(on: $0, of: said) }, [
+        XCTAssertEqual((0..<4).map { PostSpeech.news(on: $0, after: max(0, $0 - 1), of: said) }, [
             nil, "Mill Haven, \(day(1))", nil, "South Haven, \(day(2))",
+        ])
+        XCTAssertEqual((0..<4).map { PostSpeech.news(on: $0, after: min(3, $0 + 1), of: said) }, [
+            post.caption().date, nil, "Mill Haven, \(day(1))", nil,
+        ])
+    }
+
+    /// Back on a page, they hear its day again when they come from another one.
+    func testVoiceOverSaysTheDayOnTheWayBackToo() async throws {
+        try XCTSkipUnless(ListenerTests.elementsAreMade(true), "no elements without a listener")
+        addTeardownBlock { @MainActor in _ = ListenerTests.elementsAreMade(false) }
+        let (model, post) = try trip(place: "Sea")
+        let window = UIWindow(windowScene: try XCTUnwrap(PageSnapshot.scene))
+        window.rootViewController = UIHostingController(rootView: FeedView().environment(model))
+        window.isHidden = false
+        addTeardownBlock { @MainActor in
+            window.isHidden = true
+            model.playback.stop()
+        }
+        func photograph() -> NSObject? {
+            Listener.element(in: window) { $0.accessibilityValue?.contains(" of 4") == true }
+        }
+        func value(at page: Int) async throws -> String? {
+            for _ in 0..<200 where photograph()?.accessibilityValue?.contains("Page \(page) of 4") != true {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            // What is drawn after the turn must not say anything else.
+            try await Task.sleep(for: .milliseconds(300))
+            // The pictures of these pages are nowhere.
+            return photograph()?.accessibilityValue?.replacingOccurrences(of: ", Not downloaded", with: "")
+        }
+        var said = [try await value(at: 1)]
+        for page in [2, 3, 4, 3, 2, 1] {
+            let name = said.count < 4 ? "Next page" : "Previous page"
+            let turn = try XCTUnwrap(photograph()?.accessibilityCustomActions?.first { $0.name == name })
+            XCTAssertEqual(turn.actionHandler?(turn), true)
+            said.append(try await value(at: page))
+        }
+        XCTAssertEqual(said, [
+            "Page 1 of 4", "\(day(1)), Page 2 of 4", "Page 3 of 4", "\(day(2)), Page 4 of 4",
+            "\(day(1)), Page 3 of 4", "Page 2 of 4", "\(post.caption().date), Page 1 of 4",
         ])
     }
 

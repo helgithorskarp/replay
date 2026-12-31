@@ -13,11 +13,15 @@ struct PostSpeech: ViewModifier {
     let isOnClip: Bool
     let showOnTheEarth: () -> Void
     @Binding var selectedPage: Int
+    /// The last turn, forward or back.
+    @State private var turn = (from: 0, to: 0)
 
     func body(content: Content) -> some View {
         let planned = model.plannedPages(for: post), pages = planned.count
         let page = max(0, min(selectedPage, pages - 1))
         let captions = model.captions(of: post)
+        // While a page is just being turned, the last turn ended on the one they leave.
+        let before = turn.to == selectedPage ? turn.from : turn.to
         let scopes = planned.isEmpty
             ? [] : AppModel.shareScopes(for: model.sharePageKind(of: planned[page]), pages: pages)
         content
@@ -25,11 +29,12 @@ struct PostSpeech: ViewModifier {
             .accessibilityIdentifier(pages > 1 ? "post-carousel" : "post-photo")
             .accessibilityLabel(sentence)
             .accessibilityValue(Self.value(
-                day: dayOfThePage(planned, page) ?? Self.news(on: page, of: captions),
+                day: dayOfThePage(planned, page) ?? Self.news(on: page, after: before, of: captions),
                 page: page, pages: pages,
                 isMissing: !planned.isEmpty && !MissingPictures.shared.ids
                     .isDisjoint(with: planned[page].assetIDs)
             ))
+            .onChange(of: selectedPage) { turn = ($0, $1) }
             .accessibilityAddTraits(.isImage)
             .accessibilityActions {
                 if selectedPage < pages - 1 {
@@ -69,11 +74,11 @@ struct PostSpeech: ViewModifier {
             .compactMap(\.self).joined(separator: ", ")
     }
 
-    /// What stands under this page and not under the one before it. The first has the words
-    /// that are in the sentence.
-    static func news(on page: Int, of captions: [DisplayCaption]) -> String? {
-        guard page > 0, captions.indices.contains(page) else { return nil }
-        let (now, before) = (captions[page], captions[page - 1])
+    /// What stands under this page and not under the one they came from. The first page that
+    /// they hear has the words that are in the sentence.
+    static func news(on page: Int, after last: Int, of captions: [DisplayCaption]) -> String? {
+        guard captions.indices.contains(page), captions.indices.contains(last) else { return nil }
+        let (now, before) = (captions[page], captions[last])
         let news = [now.place == before.place ? nil : now.place, now.date == before.date ? nil : now.date]
             .compactMap(\.self)
         return news.isEmpty ? nil : news.joined(separator: ", ")

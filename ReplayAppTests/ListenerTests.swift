@@ -31,7 +31,7 @@ final class ListenerTests: XCTestCase {
     /// SwiftUI makes its elements only for somebody who asks for them. The tests of the
     /// interface ask in the same way.
     @discardableResult
-    private static func elementsAreMade(_ areMade: Bool) -> Bool {
+    static func elementsAreMade(_ areMade: Bool) -> Bool {
         guard let library = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
               let symbol = dlsym(library, "_AXSSetAutomationEnabled") else { return false }
         unsafeBitCast(symbol, to: (@convention(c) (Int32) -> Void).self)(areMade ? 1 : 0)
