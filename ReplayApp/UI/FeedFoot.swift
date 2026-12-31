@@ -15,6 +15,10 @@ struct FeedFoot: View {
         // One that is on its way to the button is given when it gets there.
         let isGiven = pager.front.map(model.isLiked) == true && !pager.heartIsFlying
         let message = isBare ? nil : pager.message(of: look)
+        // Behind the last post the foot is full of buttons and the words over them. While
+        // more posts are on the way there is no button.
+        let isOverButtons = pager.kind == .feed && look.isOnTail
+            && (model.feedIsWhole || model.isWorthAsking)
         ZStack {
             GlassEffectContainer {
                 if let post {
@@ -43,7 +47,7 @@ struct FeedFoot: View {
                     }
                 }
             }
-            .standsAsCaption()
+            .stands(underTheTop: isOverButtons)
         }
         .animation(look.pace, value: look.isClear)
         .animation(ReplayStyle.appearing, value: post == nil)
@@ -69,6 +73,20 @@ struct FeedFoot: View {
             look.messages.sayAlmostFull()
         } else if model.lovedPosts.count <= 3, !pager.isTurning(), look.messages.sayKept() {
             AccessibilityNotification.Announcement(FeedMessage.kept.words).post()
+        }
+    }
+}
+
+private extension View {
+    /// Under the name of the app is where the wait says that the phone is full.
+    @ViewBuilder func stands(underTheTop: Bool) -> some View {
+        if underTheTop {
+            dynamicTypeSize(...CaptionPlace.largest)
+                .padding(.horizontal, ReplayStyle.margin)
+                .padding(.top, ReplayStyle.headerFloor + 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            standsAsCaption()
         }
     }
 }

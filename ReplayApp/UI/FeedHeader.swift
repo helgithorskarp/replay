@@ -3,7 +3,6 @@ import SwiftUI
 /// The app itself, at the top of the feed: its name, its sound and its menu.
 /// Pinned above the pager, and gone while somebody reads; see `FeedLook`.
 struct FeedHeader: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
     let isMuted: Bool
     let toggleMuted: () -> Void
     /// The song that is playing, if one is.
@@ -15,6 +14,7 @@ struct FeedHeader: View {
     var showSettings: () -> Void = {}
     /// Nil on the card at the end, where there is no post to put away.
     var story: StoryActions?
+    @State private var rows = FeedMenu.Rows()
 
     struct StoryActions {
         /// Nil where there is no other song.
@@ -25,29 +25,56 @@ struct FeedHeader: View {
     }
 
     var body: some View {
+        let _ = rows.lead = (showLoved, showSettings, story)
         TopLine(title: Wordmark.name, backToTop: backToTop) {
             ControlCapsule {
                 SpeakerButton(isMuted: isMuted, song: song, toggle: toggleMuted)
-                menu
+                FeedMenu(
+                    neverShowTitle: story?.neverShowTitle,
+                    song: story?.anotherSong == nil ? nil : song?.title, rows: rows
+                )
+                .equatable()
             }
         }
     }
+}
 
-    private var menu: some View {
+/// Compared by what it says, because the feed redraws whenever the library behind it moves
+/// on, and a menu rebuilt under a finger loses the tap.
+private struct FeedMenu: View, Equatable {
+    /// Where the rows lead now. The menu asks when one is tapped, so that it never acts on
+    /// the post it was opened over when another one stands there.
+    @MainActor
+    final class Rows {
+        var lead: (loved: () -> Void, settings: () -> Void, story: FeedHeader.StoryActions?)?
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// Nil on the card at the end.
+    let neverShowTitle: String?
+    /// Nil where there is no other.
+    let song: String?
+    let rows: Rows
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        a.neverShowTitle == b.neverShowTitle && a.song == b.song && a.rows === b.rows
+    }
+
+    var body: some View {
         Menu {
-            Button("Loved", systemImage: "heart", action: showLoved)
-            Button("Settings", systemImage: "gearshape", action: showSettings)
-            if let story {
+            Button("Loved", systemImage: "heart") { rows.lead?.loved() }
+            Button("Settings", systemImage: "gearshape") { rows.lead?.settings() }
+            if let neverShowTitle {
                 Divider()
-                Button("Hide this post", systemImage: "eye.slash", action: story.hide)
+                Button("Hide this post", systemImage: "eye.slash") { rows.lead?.story?.hide() }
                 // Nothing is lost, and it asks first, so it is not red.
-                Button(story.neverShowTitle, systemImage: "nosign", action: story.neverShow)
-                if let song, let anotherSong = story.anotherSong {
+                Button(neverShowTitle, systemImage: "nosign") { rows.lead?.story?.neverShow() }
+                if let song {
                     Divider()
-                    Button(action: anotherSong) {
+                    Button { rows.lead?.story?.anotherSong?() } label: {
                         Text("Another song")
                         // The largest words have no room for a second line each.
-                        if !typeSize.isAccessibilitySize { Text(song.title) }
+                        if !typeSize.isAccessibilitySize { Text(song) }
                         Image(systemName: "music.note")
                     }
                 }

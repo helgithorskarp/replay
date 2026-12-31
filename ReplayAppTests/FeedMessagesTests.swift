@@ -158,6 +158,102 @@ final class FeedMessagesTests: XCTestCase {
         }
     }
 
+    /// The way back to a hidden post would lie on "Back to the top", and take its taps.
+    func testNoMessageStandsOnTheButtonsBehindTheLastPost() async throws {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        state.checkpoint.lastCompletedAt = .now
+        model.replacePersistedStateForTesting(state)
+        let scene = try XCTUnwrap(PageSnapshot.scene)
+        let look = FeedLook(), pager = PagerState(kind: .feed)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: FeedFoot(pager: pager).environment(model).environment(look).ignoresSafeArea()
+        )
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func place(_ message: FeedMessage) async throws -> CGRect {
+            pager.messageFrame = nil
+            look.messages.withdraw(message)
+            try await Task.sleep(for: .milliseconds(400))
+            look.messages.say(message)
+            for _ in 0..<100 where pager.messageFrame == nil {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return try XCTUnwrap(pager.messageFrame)
+        }
+        let height = window.bounds.height
+        let line = height - ReplayStyle.footCentre
+        let onAPost = try await place(.hidden)
+        XCTAssertEqual(onAPost.midY, line, accuracy: 1, "in the place of the words")
+
+        look.isOnTail = true
+        for message in [FeedMessage.hidden, .almostFull] {
+            let atTheEnd = try await place(message)
+            // Two rows of buttons, where only some of the photographs were picked.
+            XCTAssertLessThan(
+                atTheEnd.maxY, height - ReplayStyle.pageButtonFloor - ReplayStyle.pageButton,
+                message.words
+            )
+            XCTAssertGreaterThan(atTheEnd.minY, ReplayStyle.headerFloor, message.words)
+            look.messages.withdraw(message)
+        }
+    }
+
+    /// The feed redraws whenever the library behind it moves on, and an open menu that says
+    /// the same is left alone. Its rows act on the post that stands there now.
+    func testAnOpenMenuActsOnThePostThatStandsThere() async throws {
+        let scene = try XCTUnwrap(PageSnapshot.scene)
+        var hidden: [String] = []
+        func header(_ post: String, never: String = "Never show this photo") -> some View {
+            FeedHeader(
+                isMuted: false, toggleMuted: {}, showLoved: {}, showSettings: {},
+                story: .init(
+                    anotherSong: nil, neverShowTitle: never,
+                    hide: { hidden.append(post) }, neverShow: {}
+                )
+            )
+        }
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: AnyView(header("a")))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func button() -> UIButton? {
+            func find(_ view: UIView) -> UIButton? {
+                if let button = view as? UIButton, button.menu != nil { return button }
+                return view.subviews.lazy.compactMap(find).first
+            }
+            return find(host.view)
+        }
+        func rows(of menu: UIMenu) -> [UIAction] {
+            menu.children.flatMap { ($0 as? UIMenu).map(rows) ?? [$0 as? UIAction].compactMap(\.self) }
+        }
+        func open() -> [UIAction] {
+            var seen: [UIAction] = []
+            button()?.contextMenuInteraction?.updateVisibleMenu { seen = rows(of: $0); return $0 }
+            return seen
+        }
+        for _ in 0..<100 where button() == nil { try await Task.sleep(for: .milliseconds(20)) }
+        try XCTUnwrap(button()).performPrimaryAction()
+        for _ in 0..<100 where open().isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        try await Task.sleep(for: .milliseconds(500))
+        let first = open()
+        XCTAssertEqual(first.count, 4)
+        for post in ["b", "c"] {
+            host.rootView = AnyView(header(post))
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        let hide = try XCTUnwrap(first.first { $0.title == "Hide this post" })
+        hide.performWithSender(nil, target: nil)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(hidden, ["c"])
+
+        host.rootView = AnyView(header("d", never: "Never show these photos"))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(open().contains { $0.title == "Never show these photos" })
+    }
+
     func testTheTopLeavesAndComesBack() async throws {
         let look = FeedLook()
         XCTAssertTrue(look.showsTop, "on the first post after opening")
