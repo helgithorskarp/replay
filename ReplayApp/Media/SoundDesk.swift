@@ -539,7 +539,7 @@ struct SoundDesk {
     mutating func interruptionEnded(mayResume: Bool) {
         guard isInterrupted else { return }
         isInterrupted = false
-        isClipPaused = choices.waitsForTap && isClipSoundOn
+        isClipPaused = isClipPaused && choices.waitsForTap && isClipSoundOn
         // Whatever took over is still going, and the reader chose it.
         if !mayResume { quieten() }
     }
@@ -589,7 +589,7 @@ struct SoundDesk {
         } else if anotherAppIsPlaying {
             quieten()
         }
-        isClipPaused = choices.waitsForTap && isClipSoundOn
+        isClipPaused = isClipPaused && choices.waitsForTap && isClipSoundOn
     }
 
     private mutating func quieten() {

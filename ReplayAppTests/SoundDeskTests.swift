@@ -624,6 +624,51 @@ final class SoundDeskTests: XCTestCase {
         XCTAssertEqual(desk.held, .playback)
     }
 
+    /// A look at a message or a call stops no clip that only moved. One that was heard
+    /// when the headphones came out still waits for its tap.
+    func testAfterAShortBreakOnlyAClipThatWasHeardWaitsForATap() {
+        func look(_ desk: inout SoundDesk, busy: Bool = false) {
+            desk.glance()
+            desk.leave()
+            run(&desk, 0.1)
+            desk.enter(awayFor: 20, anotherAppIsPlaying: busy)
+        }
+        func call(_ desk: inout SoundDesk) {
+            desk.interrupt()
+            desk.interruptionEnded(mayResume: true)
+        }
+        // One clip was tapped, and the headphones came out on the photograph after it.
+        var silent = tapped(muted: false)
+        silent.showClip(nil)
+        silent.showSong(second)
+        run(&silent, 2)
+        silent.headphonesRemoved()
+        silent.showClip("next")
+        silent.clipLoaded("next", hasSound: true)
+        run(&silent, 1)
+        var heard = tapped(muted: false)
+        heard.headphonesRemoved()
+
+        for pause in [{ look(&$0) }, call] as [(inout SoundDesk) -> Void] {
+            pause(&silent)
+            run(&silent, 1)
+            XCTAssertTrue(silent.shouldMove("next"))
+            XCTAssertTrue(silent.voices.isEmpty, "the feed still waits for a tap")
+            pause(&heard)
+            run(&heard, 1)
+            XCTAssertFalse(heard.shouldMove("clip"))
+            XCTAssertTrue(heard.voices.isEmpty)
+        }
+        silent.tapClip()
+        run(&silent, 1)
+        XCTAssertEqual(silent.gain(of: .clip("next")), 1)
+        // With something else playing its sound is no longer asked for, and it moves.
+        look(&heard, busy: true)
+        run(&heard, 1)
+        XCTAssertTrue(heard.shouldMove("clip"))
+        XCTAssertTrue(heard.voices.isEmpty)
+    }
+
     /// Much later the headphones are forgotten, and a tap on that clip is like any other.
     func testAfterALongBreakATapIsHeardThoughHeadphonesCameOut() {
         for seconds in [60, 600] as [Float] {
