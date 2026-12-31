@@ -1014,13 +1014,22 @@ struct OneDayTests {
         return (sketch.queue, ReplayPipeline.run(again).state.queue)
     }
 
+    /// The evenings of the days that were promised with their noon only. They wait for the next
+    /// visit, unless somebody has come to them meanwhile.
+    private func waiting(_ first: [PostSpec], _ second: [PostSpec]) -> Set<String> {
+        Set(first.flatMap(\.orderedAssetIDs)).subtracting(second.flatMap(\.orderedAssetIDs))
+    }
+
     /// The first feed tells noon and evening apart. The next one joins them, and somebody
     /// turned pages while it was made: what they saw comes back as they saw it, and what
     /// had joined it must not leave the feed with it.
     @Test func whatHadJoinedAPostTheReaderReachedIsStillThere() throws {
         let (first, second) = joinedWhileReading()
         #expect(first.count == 20)
-        #expect(Set(second.flatMap(\.orderedAssetIDs)).count == 20)
+        let waiting = waiting(first, second)
+        #expect(waiting.count == 3)
+        #expect(Set(waiting.map { $0.dropLast(2) })
+            == Set(first.prefix(3).flatMap(\.orderedAssetIDs).map { $0.dropLast(2) }))
         for depth in 4...20 {
             var state = Self.open(depth, of: first)
             state.seenDepth = depth
@@ -1033,7 +1042,9 @@ struct OneDayTests {
                 state: state
             )
             #expect(kept.prefix(depth).map(\.id) == first.prefix(depth).map(\.id))
-            #expect(kept.flatMap(\.orderedAssetIDs).sorted() == first.flatMap(\.orderedAssetIDs).sorted())
+            let left = waiting.subtracting(first.prefix(depth).flatMap(\.orderedAssetIDs))
+            #expect(kept.flatMap(\.orderedAssetIDs).sorted()
+                == first.flatMap(\.orderedAssetIDs).filter { !left.contains($0) }.sorted())
             #expect(Set(kept.map(\.id)).count == kept.count)
             // It says what it said before it was joined, and no more.
             for post in kept {
@@ -1304,8 +1315,10 @@ struct OneDayTests {
                 ).filter {
                     !posts.contains($0.id) && pictures.isDisjoint(with: $0.orderedAssetIDs)
                 }
+                let waits = waiting(first, second)
+                    .subtracting(current.prefix(depth - 1).flatMap(\.orderedAssetIDs))
                 #expect(left.flatMap(\.orderedAssetIDs).sorted()
-                    == current.flatMap(\.orderedAssetIDs).sorted())
+                    == current.flatMap(\.orderedAssetIDs).filter { !waits.contains($0) }.sorted())
                 #expect(left.prefix(depth - 1).map(\.id) == current.prefix(depth - 1).map(\.id))
                 #expect(Set(left.map(\.id)).count == left.count)
             }

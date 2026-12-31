@@ -17,13 +17,21 @@ final class LookLine {
 
     func next() -> String? {
         guard !isEmpty else { return nil }
-        defer { position += 1 }
+        defer {
+            position += 1
+            pass()
+        }
         return ids[position]
+    }
+
+    /// Goes by what was given out before the line got its present order.
+    private func pass() {
+        while position < ids.count, given.contains(ids[position]) { position += 1 }
     }
 
     /// The next few, so that their pixels can be fetched in time.
     func upcoming(_ count: Int) -> ArraySlice<String> {
-        isEmpty ? [] : ids[position..<min(ids.count, position + count)]
+        isEmpty ? [] : ids[position..<min(ids.count, position + count)].filter { !given.contains($0) }[...]
     }
 
     /// Those already given out are being looked at, and are not given out again.
@@ -34,6 +42,15 @@ final class LookLine {
         let moved = Set(first)
         ids = first + ids[position...].filter { !moved.contains($0) }
         position = 0
+    }
+
+    /// The whole line in another order, however long it is: of those already given out it finds
+    /// out when their turn comes, and not now, while a page moves.
+    func reorder(_ next: [String]) {
+        guard !isClosed else { return }
+        given.formUnion(ids[..<position])
+        (ids, position) = (next, 0)
+        pass()
     }
 
     func close() { isClosed = true }

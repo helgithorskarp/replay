@@ -90,6 +90,8 @@ extension AppModel {
     /// rather than waited for.
     ///
     /// - Parameter libraryIsRead, base, part: see `runPipeline`.
+    /// - Parameter plan: the stories the library is being looked at by. Those that are only
+    ///   begun are left out.
     /// - Parameter settled: posts the reader already has. They are not read
     ///   again and not judged again, but for what has joined them.
     /// - Parameter placing: puts the posts in the order they will be shown in,
@@ -108,6 +110,7 @@ extension AppModel {
         libraryIsRead: Bool = true,
         around base: [PostSpec]? = nil,
         near part: Set<String>? = nil,
+        storyByStory plan: StoryPlan? = nil,
         settled: Set<String> = [],
         passGen: Int,
         placing: (([PostSpec]) -> [PostSpec])? = nil,
@@ -120,12 +123,20 @@ extension AppModel {
         // What reading taught is put into the same feed. With the photographs that
         // were looked at meanwhile it would be another one, with an opening of its
         // own to read.
-        let known = Set(persisted.signals.keys)
+        var known = Set(persisted.signals.keys)
+        if let plan {
+            // One that nobody can get does not hold its story back.
+            let seen = known, tried = persisted.checkpoint.scoredAssetIDs
+            let told = persisted.feedState.queue.flatMap(\.orderedAssetIDs)
+            known = await Task.detached(priority: .userInitiated) {
+                seen.intersection(plan.ready(looked: seen.union(tried), told: told))
+            }.value
+        }
         @MainActor func arranged() async -> ReplayPipelineOutput {
             picturesInDoubt.arrangementBegins()
             var output = await runPipeline(
                 asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base,
-                near: part, madeOf: known
+                near: part, madeOf: known, isStoryByStory: plan != nil
             )
             // A story of an earlier sketch keeps its worth: nothing else is on that scale.
             if phase == .indexing, let worth = output.rankingResult.worth {
@@ -384,6 +395,11 @@ extension AppModel {
                 late.contains($0.id) && isCleared($0)
             },
             in: output.state.queue, state: reveal
+        )
+        // The rebuild knew nothing of these, and may tell one of their days again right behind.
+        output.state.queue = StreamingRevealPolicy.spaced(
+            output.state.queue, behind: reveal.revealedPostIDs.count,
+            window: Self.pipelineConfiguration.occasionSpacingPositions
         )
     }
 

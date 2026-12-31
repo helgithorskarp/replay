@@ -7,14 +7,17 @@ extension AppModel {
     /// Why a run through the photographs stopped before the end.
     enum PassInterruption { case atBoundary, workerCancelled, demoteAfterReveal }
 
-    /// Four lanes while somebody is waiting, two once they are reading: then
-    /// the scroll owns the main thread and the phone's warmth. Asked at every
-    /// dispatch, so a scan narrows itself the moment the feed opens. Fewer on a
-    /// phone that is hot or saving power (`ScanPace`), unless somebody waits: for
-    /// their first feed, or at the end of what has been read of it.
+    /// Four lanes while somebody is waiting. Once they are reading the scroll owns the
+    /// main thread and the phone's warmth: two, and four only while the page rests, the
+    /// phone is cool and the library behind it is not known yet. Asked at every dispatch, so
+    /// a scan narrows itself the moment a finger moves. Fewer on a phone that is hot or
+    /// saving power (`ScanPace`), unless somebody waits: for their first feed, or at the
+    /// end of what has been read of it.
     var scoringWidth: Int {
-        ScanPace.width(
-            full: phase == .indexing
+        let isResting = persisted.checkpoint.lastCompletedAt == nil
+            && PhoneState.heat == .nominal && !movesAPage.values.contains { $0() }
+        return ScanPace.width(
+            full: phase == .indexing || isResting
                 ? DeviceFeedDefaults.visionScoringWidth
                 : DeviceFeedDefaults.visionScoringWidthSettled,
             isHot: PhoneState.isHot,
@@ -294,68 +297,83 @@ extension AppModel {
         )
     }
 
-    /// Looks at the rest of the library behind the reader: the rest of the first
-    /// chapter, the clips one moment was looked at of, then everything in the order
-    /// it is worth.
+    /// Looks at the rest of the library behind the reader, story by story (`StoryPlan`):
+    /// first those whose posts they come to next.
     /// Beside it the posts ahead of them are read, and the feed is rebuilt now and
     /// then and only ever gets longer.
     func lookAtTheRest(passGen: Int) async -> PassInterruption? {
         // Nobody waits any more. Where there is nothing to show they stay as they are,
         // and that can be said at once.
         if !posts.isEmpty { putBackWhatNobodyLookedAt() }
-        let chapter = await chapterPlan(limit: chapterFrames)
+        // One moment of a clip did for the opening. The whole of it is looked at with its
+        // story. Of one whose film is in iCloud there is no more to see before it is chosen.
+        persisted.checkpoint.scoredAssetIDs.subtract(
+            persisted.signals.values.filter { $0.isGlance == true }
+                .map(\.assetID).filter { !isCopy($0) }
+        )
+        let scan = BehindTheReader(
+            plan: await storyPlan(), knownAtRebuild: persisted.checkpoint.scoredAssetIDs
+        )
         if await passShouldLeave(passGen: passGen, at: "plan") { return .atBoundary }
-
-        let behind = BehindTheReader()
-        async let ahead: Void = stayAhead(behind, passGen: passGen)
-        // New photographs before the rest of clips that are known already: they are
-        // what the feed grows from.
-        var stop = await look(
-            at: LookLine(chapter.frames), readsHeaders: true, glancesAtClips: true,
-            passGen: passGen
-        ) { _ in
-            behind.looked += 1
-            return behind.isAlone ? .atBoundary : nil
+        await lookNext(at: scan)
+        let count = scan.line.count
+        await FirstOpenTrace.shared.mark("plan.ready", [
+            "pending": Double(count),
+            "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
+            "stories": Double(scan.plan.stories.count),
+        ])
+        async let ahead: Void = stayAhead(scan, passGen: passGen)
+        let stop = await look(
+            at: scan.line, readsHeaders: true, passGen: passGen
+        ) { done in
+            noteLooked(done: done, of: count)
+            scan.looked += 1
+            return scan.isAlone ? .atBoundary : nil
         }
-        if stop == nil {
-            // Of a clip whose film is in iCloud there is no more to see before it is
-            // chosen.
-            let glanced = persisted.signals.values.filter { $0.isGlance == true }
-                .map(\.assetID).filter { !isCopy($0) }.sorted()
-            persisted.checkpoint.scoredAssetIDs.subtract(glanced)
-            stop = await look(
-                at: LookLine(glanced), readsHeaders: true, passGen: passGen
-            ) { _ in
-                behind.looked += 1
-                return behind.isAlone ? .atBoundary : nil
-            }
-        }
-        if stop == nil {
-            // The reader keeps the feed they have. This is only asked in which
-            // order the rest is worth looking at.
-            let plan = await runPipeline().promisePlan.orderedAssetIDs
-            let pending = plan.filter { !persisted.checkpoint.scoredAssetIDs.contains($0) }
-            await FirstOpenTrace.shared.mark("plan.ready", [
-                "pending": Double(pending.count),
-                "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
-                "calibPlanned": Double(calibrationPlannedIDs.count),
-            ])
-            stop = await look(
-                at: LookLine(pending), readsHeaders: true, passGen: passGen
-            ) { count in
-                noteLooked(done: count, of: pending.count)
-                behind.looked += 1
-                return behind.isAlone ? .atBoundary : nil
-            }
-        }
-        behind.isDone = true
+        scan.isDone = true
         await ahead
         return stop
+    }
+
+    /// The library in stories, by its dates and places and the journeys that are known.
+    private func storyPlan() async -> StoryPlan {
+        let readable = readableAssets(), journeys = knownJourneys ?? []
+        return await Task.detached(priority: .userInitiated) {
+            StoryPlan(assets: readable(), trips: journeys, deviceTimeZone: .current)
+        }.value
+    }
+
+    /// Puts the stories first whose posts stand in front of the reader.
+    private func lookNext(at scan: BehindTheReader) async {
+        let plan = scan.plan, looked = persisted.checkpoint.scoredAssetIDs
+        let seen = persisted.feedState.streamingReveal?.seenDepth ?? 0
+        let ahead = persisted.feedState.queue.dropFirst(max(0, seen - 1)).flatMap(\.orderedAssetIDs)
+        scan.line.reorder(await Task.detached(priority: .userInitiated) {
+            plan.order(looked: looked, ahead: ahead)
+        }.value)
     }
 
     /// What the scan tells the work that goes on beside it.
     @MainActor
     final class BehindTheReader {
+        var plan: StoryPlan
+        let line = LookLine([])
+        /// Those that had been looked at when the last rebuild began, in vain or not.
+        var knownAtRebuild: Set<String>
+        init(plan: StoryPlan, knownAtRebuild: Set<String>) {
+            self.plan = plan
+            self.knownAtRebuild = knownAtRebuild
+        }
+
+        /// With a few in hand a rebuild comes before reading further. So it does when the next
+        /// ones would tell more: they are good for that only until they are reached.
+        func wantsARebuild(ahead: ArraySlice<PostSpec>, known: Set<String>) -> Bool {
+            looked >= lookedAtRebuild + PassRerunSchedule.worthAnother
+                && (ahead.count <= PassRerunSchedule.postsInHand || plan.knowsMore(
+                    about: ahead.prefix(StoryPlan.postsAhead), looked: known, than: knownAtRebuild
+                ))
+        }
+
         /// How many were looked at behind the reader.
         var looked = 0
         /// How many there were at the last rebuild.
@@ -380,19 +398,19 @@ extension AppModel {
                 let count = Double(posts.count)
                 Task { await FirstOpenTrace.shared.mark("next.ready", ["published": count]) }
             }
-            // With a few in hand a rebuild comes before reading further.
-            let isShort = queue.count - reader <= PassRerunSchedule.postsInHand
-                && scan.looked >= scan.lookedAtRebuild + PassRerunSchedule.worthAnother
+            let isWanted = scan.wantsARebuild(
+                ahead: queue.dropFirst(reader), known: persisted.checkpoint.scoredAssetIDs
+            )
             if ready >= Self.readyIsPlenty || ready >= queue.count - reader,
                PassRerunSchedule.shouldRerun(
                    completed: scan.looked, nextRerunAt: nextRerunAt,
-                   readerPressure: isShort
+                   readerPressure: isWanted
                ) {
                 nextRerunAt = PassRerunSchedule.advanced(
                     nextRerunAt: nextRerunAt, completed: scan.looked
                 )
                 scan.lookedAtRebuild = scan.looked
-                await lengthenFeed(passGen: passGen)
+                await lengthenFeed(scan, passGen: passGen)
                 continue
             }
             if ready < Self.pipelineConfiguration.streamingRevealReaderMargin,
@@ -422,16 +440,21 @@ extension AppModel {
     ///
     /// It is read as far as they can already go and a little further, and the
     /// rest after it is in place, so nobody waits for the whole of it.
-    func lengthenFeed(passGen: Int) async {
+    func lengthenFeed(_ scan: BehindTheReader, passGen: Int) async {
         await FirstOpenTrace.shared.mark("rerun.start", [
             "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
         ])
         applyCameraMetadataUpdates(&stagedCameraHeaders)
+        scan.knownAtRebuild = persisted.checkpoint.scoredAssetIDs
+        let knewJourneys = knownJourneys != nil
         guard let output = await rebuiltFeed(
-            readingThrough: posts.count + 2, passGen: passGen
+            readingThrough: posts.count + 2, storyByStory: scan.plan, passGen: passGen
         ) else { return }
         let isLonger = clearedDepth(of: output.state.queue, isNew: true) >= posts.count
         if isLonger { apply(output) }
+        // A scan that was taken up again hears of the journeys from its first rebuild.
+        if !knewJourneys { scan.plan = await storyPlan() }
+        await lookNext(at: scan)
         await savePersisted()
         await FirstOpenTrace.shared.mark("rerun.done", [
             "scored": Double(persisted.checkpoint.scoredAssetIDs.count),

@@ -561,6 +561,38 @@ struct StreamingRevealTests {
 
     // MARK: - The waiver is the reader's (rank.lockIsTheSeenPrefix)
 
+    /// The reader came to a post while the feed was arranged again without it. What the new one
+    /// tells of that day goes behind the next ones.
+    @Test
+    func aRebuildDoesNotTellADayAgainRightBehindIt() {
+        func post(_ id: String, day: Int, days: Int = 1) -> PostSpec {
+            let start = Date(timeIntervalSince1970: 1_600_041_600 + Double(day) * 86_400 + 36_000)
+            var post = PostSpec.sample(id: id, assetIDs: [id])
+            post.captionInputs = CaptionInputs(
+                startDate: start, endDate: start.addingTimeInterval(Double(days - 1) * 86_400), season: .summer,
+                assetCount: 1
+            )
+            post.captionInputs?.deviceTimeZoneIdentifier = "GMT"
+            return post
+        }
+        func order(_ queue: [PostSpec], behind fixed: Int, window: Int = 2) -> [String] {
+            StreamingRevealPolicy.spaced(queue, behind: fixed, window: window).map(\.id)
+        }
+        let queue = [
+            post("a", day: 1), post("b", day: 2), post("b again", day: 2), post("c", day: 3), post("a again", day: 1),
+            post("d", day: 4),
+        ]
+        #expect(order(queue, behind: 2) == ["a", "b", "c", "a again", "b again", "d"])
+        // What was reached stays where it is, and nothing is said of a feed nobody reads yet.
+        #expect(order(queue, behind: 3).prefix(3) == ["a", "b", "b again"])
+        #expect(order(queue, behind: 0) == queue.map(\.id))
+        // Where there is nothing else it comes all the same.
+        #expect(order([post("a", day: 1), post("a again", day: 1)], behind: 1) == ["a", "a again"])
+        // A week holds many days.
+        let week = [post("a", day: 1), post("week", day: 0, days: 7), post("b", day: 2)]
+        #expect(order(week, behind: 1) == ["a", "week", "b"])
+    }
+
     /// `repairRetainedQueue` waives the telling limit, recipe dedup, per-asset cap, hero
     /// fraction, adjacency and cooldown for protected ids, because nothing the reader has
     /// read is repaired. The app locks the whole queue on settled passes, so the waiver

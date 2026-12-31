@@ -36,6 +36,9 @@ extension FeedRanker {
         // one is new, and has a place in front. In a month that was made in spring nobody
         // would meet it.
         guard !context.isFirstChapter, !context.feedIsFinished else { return ([], []) }
+        // A month, a kind of picture and a ground go on until the last one is known. A journey
+        // that has been looked at is over.
+        let isWaiting = context.isStoryByStory
         let choices = context.feedState.readerChoices, queue = context.feedState.queue
         func isJudged(_ spec: PostSpec) -> Bool {
             choices.isLoved(spec) || context.feedState.likedPostIDs.contains(spec.id)
@@ -91,7 +94,7 @@ extension FeedRanker {
             if its.count > 1 { join(its, byTheClock: oldest?.id == loved.orderedAssetIDs[0]) }
         }
 
-        if !RuleSwitches.isDisabled("rank.childByMonth"),
+        if !isWaiting, !RuleSwitches.isDisabled("rank.childByMonth"),
            let child = SmallChild(with: free.map(\.id), context: context, day: day) {
             // A month that is told takes in what came since, unless somebody has read it.
             let read = ReplayPipeline.seenPostIDs(in: context.feedState)
@@ -127,7 +130,7 @@ extension FeedRanker {
                 }
             }
         }
-        if !RuleSwitches.isDisabled("rank.lonesOfAKind") {
+        if !isWaiting, !RuleSwitches.isDisabled("rank.lonesOfAKind") {
             for group in lookalikes(among: free, context: context) { join(group, byTheClock: true) }
         }
         // Clips too. What came by message says when it came, and not when that was.
@@ -165,7 +168,7 @@ extension FeedRanker {
                 small(withHolidays: true), assetsByID: assetsByID, context: context, day: day
             ))
         }
-        if withJourneys, !RuleSwitches.isDisabled("rank.oneGroundOnePost") {
+        if withJourneys, !isWaiting, !RuleSwitches.isDisabled("rank.oneGroundOnePost") {
             join(grounds(among: small(), assetsByID: assetsByID, context: context, day: day))
         }
         selected.removeAll(where: Set(gone).contains)

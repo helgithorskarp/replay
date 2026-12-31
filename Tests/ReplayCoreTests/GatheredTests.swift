@@ -68,7 +68,8 @@ struct GatheredTests {
     private func feed(
         _ lone: [Lone], ahead: Int = 10, unseen: [Lone] = [], queue: [PostSpec] = [],
         of queued: [Lone] = [], choices: ReaderChoices = ReaderChoices(), liked: Set<String> = [],
-        read: Set<String> = [], first: Bool = false, finished: Bool = false, prints: Set<String> = []
+        read: Set<String> = [], first: Bool = false, finished: Bool = false, prints: Set<String> = [],
+        whileItIsRead: Bool = false
     ) -> (posts: [PostSpec], grown: [PostSpec]) {
         let others = (0..<ahead).map { n in
             (0..<2).map { Lone(id: "other\(n)-\($0)", day: -500 - Double(n), shows: [:]) }
@@ -110,7 +111,8 @@ struct GatheredTests {
             selected: &selected, prepared: &prepared, assetsByID: byID,
             context: RankingContext(
                 assets: assets, signals: signals, clusters: [], feedState: state,
-                deviceTimeZone: .gmt, isFirstChapter: first, feedIsFinished: finished,
+                deviceTimeZone: .gmt, isFirstChapter: first, isStoryByStory: whileItIsRead,
+                feedIsFinished: finished,
                 prints: prints, offered: Set(assets.map(\.stableID))
             )
         )
@@ -139,6 +141,12 @@ struct GatheredTests {
         ])
         #expect(feed.posts.map(\.headline) == ["May 2024", "May 2024", "May to June 2024", "June 2024", "June 2024"])
         #expect(feed.posts.allSatisfy { $0.subhead.isEmpty })
+    }
+
+    /// Pictures of that month may still come, and so may another bird.
+    @Test func nothingOfAMonthIsToldBeforeAllOfItIsKnown() {
+        #expect(feed(babies((0..<8).map { Double($0 * 3) }), whileItIsRead: true).posts.count == 8)
+        #expect(feed(birds([0, 30, 60]), whileItIsRead: true).posts.count == 3)
     }
 
     /// The clock of an old print tells when it was scanned, not when that child was small.
@@ -892,8 +900,12 @@ struct GatheredTests {
         again.retainedQueueIsLocked = true
         let second = ReplayPipeline.run(again).state.queue
         #expect(second.contains { $0.provenance.clusterID.hasPrefix("gathered:") })
+        // What the days of the three still have to say waits for the next visit, unless somebody
+        // comes to it meanwhile.
         let everything = first.flatMap(\.orderedAssetIDs).sorted()
-        #expect(second.flatMap(\.orderedAssetIDs).sorted() == everything)
+        let waiting = Set(everything).subtracting(second.flatMap(\.orderedAssetIDs))
+        #expect(waiting.count <= 3)
+        #expect(Set(second.flatMap(\.orderedAssetIDs)).isSubset(of: everything))
         for depth in 4...first.count {
             var state = open(depth)
             state.seenDepth = depth
@@ -903,7 +915,8 @@ struct GatheredTests {
                 state: state
             )
             #expect(kept.prefix(depth).map(\.id) == first.prefix(depth).map(\.id))
-            #expect(kept.flatMap(\.orderedAssetIDs).sorted() == everything)
+            let left = waiting.subtracting(first.prefix(depth).flatMap(\.orderedAssetIDs))
+            #expect(kept.flatMap(\.orderedAssetIDs).sorted() == everything.filter { !left.contains($0) })
             #expect(Set(kept.map(\.id)).count == kept.count)
         }
     }

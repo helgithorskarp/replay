@@ -72,7 +72,8 @@ struct JourneyTests {
     private func feed(
         _ posts: [[Picture]], library: [Picture] = atHome, ahead: Int = 10,
         place: String? = nil, arrived: Set<String> = [], loved: [PostSpec] = [],
-        elsewhere: Set<String> = [], withJourneys: Bool = true, namer: Bool = false
+        elsewhere: Set<String> = [], withJourneys: Bool = true, namer: Bool = false,
+        whileItIsRead: Bool = false
     ) throws -> [PostSpec] {
         let others = (0..<ahead).map { [Picture(id: "other\($0)", day: -500 - 9 * Double($0), spot: Self.home)] }
         var assets: [AssetRecord] = [], signals: [String: VisionSignals] = [:]
@@ -108,7 +109,7 @@ struct JourneyTests {
             selected: &selected, prepared: &prepared, assetsByID: byID,
             context: RankingContext(
                 assets: assets, signals: signals, clusters: [], feedState: state, deviceTimeZone: .gmt,
-                placeIdentity: places,
+                isStoryByStory: whileItIsRead, placeIdentity: places,
                 placeNamer: namer ? PlaceNamer(
                     resolver: try GazetteerFixture.resolver([
                         GazetteerFixture.town("Harbour City", -36.0, -12.0, population: 2_592_413),
@@ -146,6 +147,8 @@ struct JourneyTests {
         #expect(posts[0].id == "post a41")
         #expect(posts[0].madeOf?.map(\.orderedAssetIDs) == [["a41"], ["a40"], ["a43", "b43"]])
         #expect(try feed(week, withJourneys: false).count == 3)
+        // It is over, however much of the library nobody has looked at yet.
+        #expect(pictures(try feed(week, whileItIsRead: true)) == [["a43", "a40", "a41", "b43"]])
     }
 
     /// At home one day has nothing to do with the next, and neither where somebody goes all

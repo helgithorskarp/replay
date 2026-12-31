@@ -143,6 +143,44 @@ final class PassTests: XCTestCase {
         XCTAssertGreaterThan(model.persisted.checkpoint.scoredAssetIDs.count, 1, "and that is kept")
     }
 
+    /// The day of a post that stands in front of the reader is looked at to its end, then that
+    /// of the next one. What somebody has read of a day stays as it is, so half of one is no use.
+    func testBehindTheReaderEachDayIsLookedAtToItsEnd() async {
+        let noon = Calendar.current.startOfDay(for: .now).addingTimeInterval(43_200), each = 12
+        let library = (0..<60 * each).map { at in
+            AssetRecord(
+                stableID: "\(at / each)-\(at % each)", creationDate: noon.addingTimeInterval(
+                    Double(at % each) * 600 - Double(1 + at / each) * 5 * 86_400
+                ),
+                pixelWidth: 3_000, pixelHeight: 4_000, hasCameraMetadata: true
+            )
+        }
+        // The feed has opened on two photographs of each of these days. The first is read.
+        let told = [44, 31, 4, 52, 17, 40, 9, 26, 58]
+        let model = makeModel(library, posts: told.map { ["\($0)-2", "\($0)-7"] })
+        model.persisted.checkpoint.lastCompletedAt = nil
+        var reveal = StreamingRevealState()
+        (reveal.isOpen, reveal.seenDepth) = (true, 2)
+        model.persisted.feedState.streamingReveal = reveal
+        PhoneState.tell(["REPLAY_PACE": "200", "REPLAY_HEAT": "nominal"])
+        defer { PhoneState.tell() }
+        let pass = Task { _ = await model.lookAtTheRest(passGen: model.passGeneration) }
+        let start = ContinuousClock.now, before = model.persisted.checkpoint.scoredAssetIDs.count
+        while model.persisted.checkpoint.scoredAssetIDs.count < before + 45,
+              ContinuousClock.now - start < .seconds(20) {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        model.passGeneration &+= 1
+        pass.cancel()
+        await pass.value
+        let looked = Dictionary(grouping: model.persisted.checkpoint.scoredAssetIDs) {
+            Int($0.prefix { $0 != "-" }) ?? -1
+        }.mapValues(\.count)
+        XCTAssertEqual(Set(looked.keys), Set(told), "no other day")
+        XCTAssertEqual(told[1...4].map { looked[$0] }, Array(repeating: each, count: 4), "\(looked)")
+        XCTAssertEqual(told[6...].map { looked[$0] }, [2, 2, 2], "\(looked)")
+    }
+
     /// The first feed is ready while the app is behind another one, and what was still on its
     /// way is called off. The pass took that for a refusal and ended before the feed opened.
     func testWhatWasCalledOffBehindAnotherAppWasRefusedByNobody() async {

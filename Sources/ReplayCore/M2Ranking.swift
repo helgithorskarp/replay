@@ -107,6 +107,8 @@ public struct RankingContext: Sendable {
     /// This is a first feed, and most of the library has not been looked at yet. See
     /// `ReplayPipelineInput.isFirstChapter`.
     public var isFirstChapter: Bool
+    /// `ReplayPipelineInput.isStoryByStory`.
+    public var isStoryByStory: Bool
     /// The queue in `feedState` is a finished feed, and what is ranked here may only
     /// join it.
     public var feedIsFinished: Bool
@@ -187,6 +189,7 @@ public struct RankingContext: Sendable {
         seed: UInt64 = 0,
         evidenceFraction: Double = 1,
         isFirstChapter: Bool = false,
+        isStoryByStory: Bool = false,
         feedIsFinished: Bool = false,
         newAssetIDs: Set<String> = [],
         werePicked: Bool = false,
@@ -243,6 +246,7 @@ public struct RankingContext: Sendable {
         self.seed = seed
         self.evidenceFraction = evidenceFraction
         self.isFirstChapter = isFirstChapter
+        self.isStoryByStory = isStoryByStory
         self.feedIsFinished = feedIsFinished
         self.newAssetIDs = newAssetIDs
         self.werePicked = werePicked
@@ -1987,6 +1991,18 @@ public enum FeedRanker {
             gone: best.gone.union(repeats.taken), fuller: &fuller,
             assetsByID: withHearts, pageLaw: pageLaw, context: context
         )
+        let waiting = holdBackWhatWasTold(
+            selected: &selected, prepared: prepared, assetsByID: withHearts, context: context
+        )
+        waiting.forEach {
+            rejectionReasons[prepared[$0].candidate.id, default: []].insert("waits-for-the-next-visit")
+        }
+        if !waiting.isEmpty {
+            warnings.append(
+                "told days: \(waiting.count) posts wait for the next visit, because the reader has "
+                    + "another post of their day."
+            )
+        }
         if outings.count + completed.pictures > 0 {
             warnings.append(
                 "whole days: \(outings.count) posts went into the post of their outing, and "

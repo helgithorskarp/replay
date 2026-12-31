@@ -63,12 +63,14 @@ public enum DeviceFeedDefaults {
     /// to fifteen seconds sooner, on the same number of posts.
     public static let readingWidthWhileLooking: Int = 1
 
-    /// The same knob once the reader is inside the feed.
+    /// The same knob once the reader is inside the feed and a page moves, or the phone is no
+    /// longer cool.
     ///
     /// Narrower for exactly the reason `runPipeline` drops to `.utility` once
     /// the feed is up: the scroll owns the main thread and the thermal budget,
     /// and an indexer that races to idle behind a reader is an indexer that
-    /// drops frames under their thumb. Backfill passes over a completed index
-    /// are small enough that the difference costs nothing.
+    /// drops frames under their thumb. While a page rests a library that is read for the
+    /// first time gets all the lanes: whoever scrolls faster than it is read sees half of
+    /// their days. Behind a finished feed there is little to look at and no hurry.
     public static let visionScoringWidthSettled: Int = 2
 }

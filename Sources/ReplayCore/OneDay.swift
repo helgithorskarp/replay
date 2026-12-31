@@ -234,8 +234,15 @@ extension FeedRanker {
               !inOneTown || [own, guest].compactMap(\.captionInputs?.placeName)
                   .allSatisfy({ $0 == named.spec.captionInputs?.placeName }) else { return nil }
         if asAnOuting {
-            // A heading that said where it was goes on saying where.
-            func ground(_ spec: PostSpec) -> String? { spec.captionInputs?.venueName ?? spec.captionInputs?.placeName }
+            // A heading that said where it was goes on saying where. Of two quarters it says the
+            // city, once the feed is arranged, so the words are asked that will stand there.
+            func ground(_ spec: PostSpec) -> String? {
+                let members = spec.orderedAssetIDs.compactMap { assetsByID[$0] }
+                let said = context.placeNamer.map {
+                    $0.withItsJourney($0.withoutHome(spec, of: members), of: members)
+                } ?? spec
+                return said.captionInputs?.venueName ?? said.captionInputs?.placeName
+            }
             return ground(named.spec) == nil && (ground(own) ?? ground(guest)) != nil ? nil : post
         }
         let emptiest = [post.spec, own, guest].map {

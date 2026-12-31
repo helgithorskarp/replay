@@ -44,4 +44,23 @@ final class LookLineTests: XCTestCase {
         XCTAssertNil(line.next())
         XCTAssertEqual(line.count, 0)
     }
+
+    /// Behind the reader the whole line gets another order now and then. Those that are being
+    /// looked at stand in it, because nobody knows them yet, and are not looked at twice.
+    func testTheWholeLineInAnotherOrder() {
+        let line = LookLine([])
+        line.reorder(["a", "b", "c", "d", "e"])
+        XCTAssertEqual([line.next(), line.next()], ["a", "b"])
+        line.reorder(["b", "e", "a", "d", "c"])
+        XCTAssertEqual(line.upcoming(3), ["e", "d"])
+        XCTAssertEqual([line.next(), line.next()], ["e", "d"])
+        line.reorder(["d", "e"])
+        XCTAssertTrue(line.isEmpty)
+        XCTAssertNil(line.next())
+        line.reorder(["e", "c"])
+        XCTAssertEqual([line.next(), line.next()], ["c", nil])
+        line.close()
+        line.reorder(["f"])
+        XCTAssertNil(line.next())
+    }
 }

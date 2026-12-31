@@ -25,6 +25,8 @@ struct WholeDayTests {
         var isUpright = false
         /// What the pauses between the pictures make one occasion.
         var occasion = "day"
+        /// So many degrees north of where the day out went.
+        var north = 0.0
     }
 
     /// As many pictures, ten minutes apart, that have nothing in common.
@@ -44,13 +46,15 @@ struct WholeDayTests {
     private static let home = Coordinate(latitude: 10, longitude: 20)
     private static let width = 64
 
-    private static func post(_ name: String, _ shots: [Shot], place: String?) -> PreparedPost {
+    private static func post(
+        _ name: String, _ shots: [Shot], place: String?, isRead: Bool = true
+    ) -> PreparedPost {
         let dates = shots.map { start.addingTimeInterval($0.minute * 60) }, ids = shots.map(\.id)
         var inputs = CaptionInputs(
             startDate: dates.min()!, endDate: dates.max()!, season: .summer, assetCount: ids.count
         )
         // Read off a sign, so it goes where nothing says it any more.
-        (inputs.placeName, inputs.placeWasRead) = (place, place != nil)
+        (inputs.placeName, inputs.placeWasRead) = (place, place != nil && isRead)
         inputs.deviceTimeZoneIdentifier = "GMT"
         let shape: PostArchetype = ids.count == 1 ? .heroShot : .montage
         return PreparedPost(
@@ -81,7 +85,7 @@ struct WholeDayTests {
     private func feed(
         _ posts: [[Shot]], leaving left: [Shot] = [], choices: ReaderChoices = ReaderChoices(),
         liked: Set<String> = [], gone: Set<String> = [], hidden: [Shot] = [], first: Bool = false,
-        places: [Int: String] = [:]
+        places: [Int: String] = [:], towns: PlaceNameResolver? = nil
     ) -> (before: [PostSpec], after: [PostSpec]) {
         // Somebody lives at one place and has been taking a picture a week there.
         var assets = (1...40).map { week in
@@ -94,7 +98,7 @@ struct WholeDayTests {
         for shot in posts.flatMap({ $0 }) + left + hidden {
             assets.append(AssetRecord(
                 stableID: shot.id, creationDate: Self.start.addingTimeInterval(shot.minute * 60),
-                coordinate: Coordinate(latitude: shot.isOut ? 12 : 10, longitude: 20),
+                coordinate: Coordinate(latitude: (shot.isOut ? 12 : 10) + shot.north, longitude: 20),
                 timeZoneIdentifier: "UTC", hasCameraMetadata: true
             ))
             assets[assets.count - 1].pixelWidth = shot.isUpright ? 3_024 : 4_032
@@ -122,16 +126,21 @@ struct WholeDayTests {
         state.readerChoices = choices
         state.likedPostIDs = liked
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        let identity = PlaceIdentity.build(assets: assets, deviceTimeZone: .gmt)
         let context = RankingContext(
             assets: assets, signals: signals, clusters: [], feedState: state,
             referenceDate: Self.start.addingTimeInterval(86_400 * 60), deviceTimeZone: .gmt,
-            configuration: configuration, isFirstChapter: first,
-            placeIdentity: PlaceIdentity.build(assets: assets, deviceTimeZone: .gmt),
+            configuration: configuration, isFirstChapter: first, placeIdentity: identity,
+            placeNamer: towns.map {
+                PlaceNamer(
+                    resolver: $0, assets: assets, signals: signals, placeIdentity: identity, deviceTimeZone: .gmt
+                )
+            },
             faceAreaBar: 0.003, eventOfAsset: events, worthByID: worth,
             sameShot: SameShot.Context(assets: byID, signals: signals, configuration: configuration),
             offered: Set(left.map(\.id)).subtracting(hidden.map(\.id)), telling: { _, _ in nil }
         )
-        var prepared = posts.enumerated().map { Self.post("p\($0)", $1, place: places[$0]) }
+        var prepared = posts.enumerated().map { Self.post("p\($0)", $1, place: places[$0], isRead: towns == nil) }
         var selected = Array(prepared.indices)
         var descriptors = prepared.map {
             FeedRanker.storyDescriptor(
@@ -241,6 +250,23 @@ struct WholeDayTests {
         #expect(feed([one, two]).after.count == 1)
         // Nobody can tell the two of them by this name.
         #expect(feed([one, two], places: [0: "Weston Bay"]).after.count == 2)
+    }
+
+    /// An afternoon in a quarter of a city and in the middle of it was in the city. That is said
+    /// when the feed is arranged, and asked here already. In two towns it was in neither.
+    @Test func ofTwoQuartersTheHeadingSaysTheCity() throws {
+        let towns = try GazetteerFixture.resolver([
+            GazetteerFixture.town("Great Haven", 12, 20, population: 9_000_000),
+            GazetteerFixture.town("Old Quay", 11.89, 20, population: 330_000),
+            GazetteerFixture.town("North Haven", 12.6, 20, population: 60_000),
+        ])
+        func posts(_ north: Double, _ name: String) -> Int {
+            let one = Self.shots(3, "a", from: 0, axis: 0)
+            let two = Shot(id: "b", minute: 80, axis: 8, north: north)
+            return feed([one, [two]], places: [0: "Great Haven", 1: name], towns: towns).after.count
+        }
+        #expect(posts(-0.11, "Old Quay") == 1)
+        #expect(posts(0.6, "North Haven") == 2)
     }
 
     /// Somebody has looked at it and said something about it.

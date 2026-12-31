@@ -271,6 +271,31 @@ public enum StreamingRevealPolicy {
         )
     }
 
+    /// A rebuild does not know the posts somebody came to while it was being made. They stand in
+    /// front of its own now, and one of those may tell the same day again. It goes behind the
+    /// next ones that do not, until a screenful lies between the two.
+    ///
+    /// - Parameter fixed: so many posts from the front keep their places.
+    public static func spaced(_ queue: [PostSpec], behind fixed: Int, window: Int) -> [PostSpec] {
+        guard window > 0, fixed > 0, fixed < queue.count,
+              !RuleSwitches.isDisabled("stream.keepsItsDistance") else { return queue }
+        /// The days of a post that is about one or two of them.
+        func days(_ post: PostSpec) -> Set<DateComponents> {
+            guard let inputs = post.captionInputs, TimePlaceCaption.localDays(inputs) <= 2 else { return [] }
+            let ends = TimePlaceCaption.localEnds(inputs)
+            return [ends.start, ends.end]
+        }
+        var order = Array(queue.prefix(fixed)), left = Array(queue.dropFirst(fixed))
+        var told = order.map(days)
+        while !left.isEmpty {
+            let near = Set(told.suffix(window).joined())
+            let next = left.prefix(2 * window).firstIndex { near.isDisjoint(with: days($0)) } ?? 0
+            told.append(days(left[next]))
+            order.append(left.remove(at: next))
+        }
+        return order
+    }
+
     /// Somebody hides a post while a rebuild puts it into one with others. They have not met
     /// that one, and it must not go for what was hidden: the others stand in its place as
     /// posts of their own. Of a post that was hidden after it was joined, every part was.

@@ -11,6 +11,13 @@ import ReplayCore
 ///   REPLAY_SIM_SMILE=0.12        seconds a lane needs to see who smiles
 ///   REPLAY_SIM_SMILES=8          of how many posts it is asked before the feed opens
 ///   REPLAY_SIM_PAGE=3            seconds the reader gives each post
+///   REPLAY_SIM_POSTS=40          how far the reader goes
+///   REPLAY_SIM_TURNS=<path>      a list of the seconds at which somebody reached each post,
+///                                instead of `PAGE` and `POSTS`
+///   REPLAY_SIM_SETTLED=4         lanes that work behind them
+///   REPLAY_SIM_LOOK2, WORDS2     what a look and a reading cost there
+///   REPLAY_SIM_ARRANGE2=17       seconds an arrangement takes there, and for each photograph
+///   REPLAY_SIM_ARRANGE2_LOOK     that was looked at so much more
 ///   REPLAY_SIM_DRAG=1            how much slower the lanes are beside an arrangement
 ///   REPLAY_SIM_FEED=<path>       writes the feed the reader was given, for
 ///                                `REPLAY_GIVEN` in `replay-diag`
@@ -26,10 +33,12 @@ struct FirstMinute {
     var signals: [String: VisionSignals]
     var configuration: TuningConfiguration
     /// How much of the library an arrangement knows.
-    enum Stage { case firstChapter, onTheWay, wholeLibrary }
-    /// Arranges a feed from what is known, around the posts that are promised.
+    enum Stage { case firstChapter, storyByStory, wholeLibrary }
+    /// Arranges a feed from what is known, around the posts that are promised. The reader
+    /// has been to the first `reached` of those.
     var arrange: (
-        _ signals: [String: VisionSignals], _ promised: [PostSpec], _ stage: Stage
+        _ signals: [String: VisionSignals], _ promised: [PostSpec], _ reached: Int,
+        _ stage: Stage
     ) -> ReplayPipelineOutput
     var lookSeconds: Double
     var wordSeconds: Double
@@ -45,12 +54,26 @@ struct FirstMinute {
     var fixedDoor: OpeningDoor?
     var drag = 1.0
     var framesAtFirst = OpeningScanPlan.framesAtFirst
+    var deviceTimeZone = TimeZone.gmt
+    /// When somebody reached each post, in seconds since the start.
+    var turns: [Double] = []
+    /// A page moves for a few moments only, and a phone that is not warm uses all of them.
+    var settledLanes = DeviceFeedDefaults.visionScoringWidth
+    /// What a look and a reading cost once the feed is open: they give way to the reader.
+    var settledLook: Double?
+    var settledWords: Double?
+    /// What an arrangement takes behind the reader: so much, and so much for each photograph
+    /// that was looked at. The app arranges two or three times, whenever reading taught it
+    /// something.
+    var settledArranging: (least: Double, perLook: Double)?
 
     struct Outcome {
         var openedAt = 0.0
         var looked = 0
         var looksSpent = 0
         var arrangements = 0
+        /// When each arrangement behind the reader began and was there.
+        var rebuilds: [(from: Double, until: Double)] = []
         /// The photographs the globe opened on, in order.
         var told: [String] = []
         /// Photographs in which somebody looked who smiles, other takes of which the crop
@@ -64,6 +87,15 @@ struct FirstMinute {
         var chapter: [String] = []
         var waits: [(post: Int, seconds: Double)] = []
         var pages: [PostSpec] = []
+        /// The posts as somebody met them. One of these may leave the feed behind their back.
+        var met: [PostSpec] = []
+        /// When each photograph was known, and when each post was reached or promised.
+        var knownAt: [String: Double] = [:]
+        var promisedAt: [String: Double] = [:]
+        /// When the arrangement began in which a post was promised.
+        var composedAt: [String: Double] = [:]
+        var endedAt = 0.0
+        var reached = 0
     }
 
     /// Fitted to what a phone recorded: two seconds for fifteen thousand
@@ -125,8 +157,6 @@ struct FirstMinute {
         var smiled = Set<String>()
         var measured = Set<String>()
         var toAsk: [Job] = []
-        // The library behind the chapter.
-        var rest: [String] = []
         var insideAsked = Set<String>()
 
         var readerIsFree = 0.0
@@ -140,6 +170,10 @@ struct FirstMinute {
         var arrangedAt = 0
         var arrangedPosts = 0
         var queue: [PostSpec] = []
+        /// When the arrangement began that made this queue.
+        var queueBegan = 0.0
+        /// What was known when the last one behind the reader began.
+        var knownBefore = Set<String>()
         var isOpen = false
         // Only the words of the opening are missing.
         var isFinishing = false
@@ -171,16 +205,42 @@ struct FirstMinute {
                 toRead.append(id)
             }
         }
+        var trips: [[String]] = []
+        var plan = StoryPlan(assets: [], trips: [], deviceTimeZone: deviceTimeZone)
+        /// Whether what comes next can be told better than when it was arranged.
+        func knowsMore() -> Bool {
+            plan.knowsMore(
+                about: queue.dropFirst(reader + 1).prefix(StoryPlan.postsAhead),
+                looked: Set(known.keys).subtracting(glanced), than: knownBefore
+            )
+        }
+        /// The library again, the stories in front of the reader first.
+        func planAnew() {
+            line = plan.order(
+                looked: asked.subtracting(glanced),
+                ahead: queue.dropFirst(reader).flatMap(\.orderedAssetIDs)
+            )
+            insideAsked.formUnion(line)
+        }
         func arrange(around promised: [PostSpec]) {
             outcome.arrangements += 1
             days.arrangeAgain()
             held = nil
-            let took = arrangingSeconds(looked: known.count) * (isOpen ? 1.5 : 1)
+            var took = arrangingSeconds(looked: known.count) * (isOpen ? 1.5 : 1)
+            if isOpen, let settledArranging {
+                took = settledArranging.least + settledArranging.perLook * Double(known.count)
+            }
             let isAll = line.isEmpty && known.count == asked.count
+            let ready = isOpen && !isAll ? plan.ready(
+                looked: Set(known.keys), told: queue.flatMap(\.orderedAssetIDs)
+            ) : Set(known.keys)
             let output = self.arrange(
-                known, promised,
-                !isOpen ? .firstChapter : isAll ? .wholeLibrary : .onTheWay
+                known.filter { ready.contains($0.key) }, promised,
+                queue.prefix(reader + 1).count { post in promised.contains { $0.id == post.id } },
+                !isOpen ? .firstChapter : isAll ? .wholeLibrary : .storyByStory
             )
+            trips = output.lensClusters.filter { $0.lens == .trip }.map(\.assetIDs)
+            if isOpen { knownBefore = Set(known.keys) }
             making = Making(
                 ready: now + took, looked: known.count,
                 posts: output.state.queue, startedAt: now,
@@ -189,6 +249,7 @@ struct FirstMinute {
                 worth: output.rankingResult.worth ?? [:],
                 known: Set(known.keys), promised: Set(promised.map(\.id))
             )
+            if isOpen { outcome.rebuilds.append((now, now + took)) }
             arrangedPosts = making?.posts.count ?? 0
             arrangedAt = known.count
         }
@@ -206,6 +267,7 @@ struct FirstMinute {
         }
         func look(at id: String, _ signal: VisionSignals?) {
             known[id] = signal
+            outcome.knownAt[id] = now
             if !smiled.contains(id) { known[id]?.expression = nil }
             if !measured.contains(id) { known[id]?.framing = nil }
         }
@@ -216,6 +278,8 @@ struct FirstMinute {
         func open(on made: Making) {
             isOpen = true
             queue = made.posts
+            outcome.met = Array(queue.prefix(1))
+            queueBegan = made.startedAt
             reveal = StreamingRevealPolicy.open(
                 reveal, assembledQueueIDs: queue.map(\.id),
                 publishedDepth: cleared(queue)
@@ -227,17 +291,12 @@ struct FirstMinute {
             outcome.opening = queue
             outcome.chapter = order
             lookedBefore = known.count
-            turnsAt = now + 0.7 + pageSeconds
+            turnsAt = turns.count > 1 ? max(now + 0.7, turns[1]) : now + 0.7 + pageSeconds
             // The pass starts over at a lower priority.
             resumesAt = now + 1
-            let second = OpeningScanPlan.order(
-                assets: readable, limit: DeviceFeedDefaults.chapterFrames
-            )
-            let first = Set(second)
-            line = second.filter { !asked.contains($0) }
-            rest = readable.map(\.stableID).filter {
-                !first.contains($0) && !asked.contains($0)
-            }
+            plan = StoryPlan(assets: readable, trips: trips, deviceTimeZone: deviceTimeZone)
+            knownBefore = Set(known.keys)
+            planAnew()
         }
 
         while true {
@@ -264,13 +323,6 @@ struct FirstMinute {
                     measure(id)
                     outcome.crops += 1
                 }
-            }
-            if isOpen, line.isEmpty {
-                // The rest of the clips, then the library, whose clips are looked at
-                // whole.
-                line = order.filter(glanced.contains).filter { !insideAsked.contains($0) } + rest
-                insideAsked.formUnion(line)
-                rest = []
             }
             let nothingIsLeft = line.isEmpty && known.count == asked.count
             let published = cleared(queue)
@@ -365,7 +417,7 @@ struct FirstMinute {
                         making?.ready = now + arrangingSeconds(looked: made.looked)
                         if isHappier {
                             let again = self.arrange(
-                                known.filter { made.known.contains($0.key) }, [],
+                                known.filter { made.known.contains($0.key) }, [], 0,
                                 .firstChapter
                             )
                             let posts = WaitStories.holdingBack(
@@ -394,17 +446,32 @@ struct FirstMinute {
                     // What the reader got to meanwhile stays, and what this one made
                     // of the same photographs gives way.
                     let promised = Set(reveal.revealedPostIDs)
-                    let next = StreamingRevealPolicy.keeping(
-                        reached: queue.filter {
-                            promised.contains($0.id) && !made.promised.contains($0.id)
-                        },
-                        in: made.posts, state: reveal
+                    let late = queue.filter {
+                        promised.contains($0.id) && !made.promised.contains($0.id)
+                    }
+                    var next = StreamingRevealPolicy.keeping(
+                        reached: late,
+                        in: StreamingRevealPolicy.withoutCompany(
+                            forReached: queue, in: made.posts, state: reveal
+                        ),
+                        state: reveal
                     )
+                    if !late.isEmpty {
+                        next = StreamingRevealPolicy.spaced(
+                            next, behind: reveal.revealedPostIDs.count,
+                            window: configuration.occasionSpacingPositions
+                        )
+                    }
                     if next.count < published {
                         making = nil
                     } else if cleared(next) >= min(next.count, published + (published < queue.count ? 0 : 1)) {
+                        // Whoever stands at a post stays there when one behind them leaves.
+                        let here = queue[reader].id
                         queue = next
+                        reader = queue.firstIndex { $0.id == here } ?? min(reader, queue.count - 1)
+                        queueBegan = made.startedAt
                         making = nil
+                        planAnew()
                     } else {
                         read(next.prefix(cleared(next) + 2))
                     }
@@ -428,7 +495,9 @@ struct FirstMinute {
                         stuckSince = nil
                     }
                     reader += 1
-                    turnsAt = now + pageSeconds
+                    outcome.met.append(queue[reader])
+                    turnsAt = turns.count > outcome.met.count
+                        ? max(now, turns[outcome.met.count]) : now + (turns.isEmpty ? pageSeconds : 1e6)
                     reveal = StreamingRevealPolicy.recordSeen(
                         state: reveal, depth: reader + 1,
                         assembledQueueIDs: queue.map(\.id), publishedDepth: published,
@@ -440,7 +509,12 @@ struct FirstMinute {
                 } else if stuckSince == nil {
                     stuckSince = now
                 }
-                if reader + 1 >= wanted { break }
+                if turns.isEmpty, reader + 1 >= wanted { break }
+            }
+            if !turns.isEmpty, isOpen, nothingIsLeft, making == nil, arrangedAt == known.count,
+               outcome.met.count >= turns.count
+                   || cleared(queue) == queue.count && reader + 1 >= queue.count {
+                break
             }
 
             // A better one is due: what is still unread of this one can wait.
@@ -460,10 +534,10 @@ struct FirstMinute {
                     if isDue { arrange(around: []) }
                 } else if now >= resumesAt, known.count > arrangedAt || !line.isEmpty {
                     let since = known.count - lookedBefore
-                    let isShort = queue.count - reader <= PassRerunSchedule.postsInHand
-                        && known.count >= arrangedAt + PassRerunSchedule.worthAnother
+                    let isWanted = known.count >= arrangedAt + PassRerunSchedule.worthAnother
+                        && (queue.count - reader <= PassRerunSchedule.postsInHand || knowsMore())
                     if PassRerunSchedule.shouldRerun(
-                        completed: since, nextRerunAt: nextRerun, readerPressure: isShort
+                        completed: since, nextRerunAt: nextRerun, readerPressure: isWanted
                     ) || nothingIsLeft {
                         nextRerun = PassRerunSchedule.advanced(
                             nextRerunAt: nextRerun, completed: since
@@ -478,7 +552,7 @@ struct FirstMinute {
             if isResumed, making.map({ $0.ready > now }) ?? true, toRead.isEmpty {
                 read(queue.prefix(reader + 24).dropFirst(cleared(queue)).prefix(2))
             }
-            let width = isOpen ? DeviceFeedDefaults.visionScoringWidthSettled : lanes.count
+            let width = isOpen ? settledLanes : lanes.count
             let isClose = isOpen && cleared(queue) - reader <= 8
             let readers = isOpen ? (isClose ? width : 1)
                 : isFinishing ? width : min(width, readingLanes)
@@ -507,6 +581,8 @@ struct FirstMinute {
                 }
                 guard let job else { break }
                 let looks = Double(DeviceFeedDefaults.clipSamples)
+                let lookSeconds = isOpen ? settledLook ?? self.lookSeconds : self.lookSeconds
+                let wordSeconds = isOpen ? settledWords ?? self.wordSeconds : self.wordSeconds
                 let took: Double = switch job {
                 case .look: lookSeconds
                 case .inside: lookSeconds * looks
@@ -526,6 +602,10 @@ struct FirstMinute {
                 lanes[lane] = (done, job)
             }
 
+            for id in reveal.revealedPostIDs where outcome.promisedAt[id] == nil {
+                outcome.promisedAt[id] = now
+                outcome.composedAt[id] = queueBegan
+            }
             var next = min(turnsAt > now ? turnsAt : .infinity, resumesAt > now ? resumesAt : .infinity)
             if let ready = making?.ready, ready > now { next = min(next, ready) }
             if !isOpen { next = min(next, storyAt, door.nextStep(after: now) ?? .infinity) }
@@ -534,7 +614,10 @@ struct FirstMinute {
             now = next
         }
         if let since = stuckSince { outcome.waits.append((reader + 1, now - since)) }
-        outcome.pages = Array(queue.prefix(max(reader + 1, 12)))
+        outcome.pages = turns.isEmpty
+            ? Array(queue.prefix(max(reader + 1, 12))) : outcome.met + queue.dropFirst(reader + 1)
+        outcome.reached = turns.isEmpty ? reader + 1 : outcome.met.count
+        outcome.endedAt = now
         return outcome
     }
 

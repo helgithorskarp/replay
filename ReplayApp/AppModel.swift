@@ -303,13 +303,20 @@ final class AppModel {
     /// permanently unscorable media stops holding real stories back.
     @ObservationIgnored var visionPassAttemptedAll = false
     /// The pinned calibration sample (see CalibrationPopulation): chosen
-    /// once per pass from the full metadata, scored ahead of everything via
-    /// the plan's frontload, and frozen for every rerun including the final
-    /// one — so no statistical threshold can drift between assemblies.
+    /// once per pass from the full metadata, and frozen. The thresholds are
+    /// measured over it as soon as all of it has been looked at, and no
+    /// longer change with what is looked at after that.
     @ObservationIgnored var calibrationSampleIDs: [String] = []
     /// The sample members the plan actually schedules (metadata-prefiltered
     /// members never score and must not hold calibration readiness hostage).
     @ObservationIgnored var calibrationPlannedIDs: Set<String> = []
+
+    /// The photographs of every journey the last arrangement knew of. Nil before the first.
+    @ObservationIgnored var knownJourneys: [[String]]?
+
+    /// Whether a finger is moving a page of the feed, or of the loved posts over it, or one is
+    /// still on its way. What works behind the reader makes room for that.
+    @ObservationIgnored var movesAPage: [FeedPagerView.Kind: () -> Bool] = [:]
     /// How many readable photographs make a first chapter. Grows only when a
     /// roll is so full of things nobody would post that the first ones do not
     /// make a feed. See `AppModel+FirstChapter`.
@@ -1107,8 +1114,7 @@ final class AppModel {
             return
         }
 
-        // The sample every pinned threshold is measured over, drawn from metadata
-        // alone and scored first once somebody has a feed to read meanwhile.
+        // The sample every pinned threshold is measured over, drawn from metadata alone.
         await drawCalibrationSample()
 
         if isMakingFirstChapter,
@@ -2268,13 +2274,14 @@ final class AppModel {
     /// a catch-up still has photographs to read, so a moment is not told from
     /// half of its pictures. `around` ranks against these posts instead of the
     /// feed that is up. `near` leaves the rest of the library out (`Surroundings`),
-    /// `madeOf` what was looked at since.
+    /// `madeOf` what was looked at since. `isStoryByStory`: see `ReplayPipelineInput`.
     func runPipeline(
         asWholeFeed: Bool = false,
         libraryIsRead: Bool = true,
         around base: [PostSpec]? = nil,
         near part: Set<String>? = nil,
-        madeOf known: Set<String>? = nil
+        madeOf known: Set<String>? = nil,
+        isStoryByStory: Bool = false
     ) async -> ReplayPipelineOutput {
         rebuildsRunning += 1
         defer { rebuildsRunning -= 1 }
@@ -2286,6 +2293,10 @@ final class AppModel {
             given.isFirstChapter = true
         }
         if !libraryIsRead { given.visionScoringComplete = false }
+        if isStoryByStory {
+            given.visionScoringComplete = true
+            given.isStoryByStory = true
+        }
         if let base { given.feedState.queue = base }
         let whole = given
         let input = part == nil && known == nil ? whole : await Task.detached(
@@ -2341,6 +2352,9 @@ final class AppModel {
             ReplayPipeline.run(input) { _ in beat() }
         }.value
         notePassHeartbeat()
+        if part == nil {
+            knownJourneys = output.lensClusters.filter { $0.lens == .trip }.map(\.assetIDs)
+        }
         let took = start.duration(to: .now)
         rebuildSeconds = Double(took.components.seconds)
             + Double(took.components.attoseconds) / 1e18
@@ -2523,9 +2537,8 @@ final class AppModel {
     }()
 
     /// True once every plannable calibration-sample member has been
-    /// attempted — the moment the pinned thresholds become available and the
-    /// reveal gate may consider opening. A completed index is trivially
-    /// ready: everything scorable was attempted.
+    /// attempted: from then on the pinned thresholds are available. A
+    /// completed index is trivially ready: everything scorable was attempted.
     var calibrationReady: Bool {
         if persisted.checkpoint.lastCompletedAt != nil { return true }
         return !calibrationPlannedIDs.isEmpty
@@ -2535,10 +2548,10 @@ final class AppModel {
             }
     }
 
-    /// The pinned statistical population, once the sample is done. nil until
-    /// then — and nothing is revealed until then either, so no drifting
-    /// threshold is ever user-visible. The sampler is deterministic, so a
-    /// relaunch on a completed index rebuilds the exact same population.
+    /// The pinned statistical population, once the sample is done. Nil until
+    /// then: what is arranged before goes by what is known. The sampler is
+    /// deterministic, so a relaunch on a completed index rebuilds the exact
+    /// same population.
     func currentCalibration() -> CalibrationPopulation? {
         guard calibrationReady else { return nil }
         if calibrationSampleIDs.isEmpty {

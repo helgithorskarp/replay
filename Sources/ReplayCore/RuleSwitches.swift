@@ -95,7 +95,7 @@ public enum RuleSwitches {
         "opening.slowPhone", "opening.wholeDays",
         // foreign (2): what a missing camera's name says.
         "foreign.enough", "foreign.unopenedAreOwn",
-        // gen (35): `kindPartitionDrawFloor` and `kindWholePartitionPacing` are seams
+        // gen (36): `kindPartitionDrawFloor` and `kindWholePartitionPacing` are seams
         // on the kind-split redesign, exempt from the budget. They retire with it.
         "gen.bagsAreYourOwnFilm",
         "gen.chapterMergeCorroborates", "gen.chaptersOwnTheirCluster",
@@ -141,7 +141,7 @@ public enum RuleSwitches {
         "provenance.placeIsWitness", "provenance.putOnTop",
         // own life (2): which posts and pictures are not the reader's own.
         "rank.ownLifeFrames", "rank.ownLifePosts",
-        // rank (75): `foldFindsRoom` answers one question, "has the target room for
+        // rank (78): `foldFindsRoom` answers one question, "has the target room for
         // these frames?", including the archetype refusal.
         "rank.aNightHasOnePost", "rank.absorbAcrossOccasions", "rank.absorbStranded",
         "rank.aggregateLensHonesty", "rank.aliveClipsWinSeats",
@@ -171,6 +171,7 @@ public enum RuleSwitches {
         "rank.openerGuardClusterSpacing", "rank.openerKeepsItsWorth", "rank.openerQualityFirst",
         "rank.openerSpacing", "rank.openerSpacingAfford",
         "rank.openingPrefersPeople",
+        "rank.promisedPostsGrow",
         "rank.recurringSubjectBudget", "rank.sameShotSweep", "rank.semanticEventCooldown",
         "rank.budgetByPrint", "rank.petShare", "rank.refusedStepAside",
         "rank.sequenceBySubject",
@@ -180,6 +181,7 @@ public enum RuleSwitches {
         "rank.storefrontNamers",
         "rank.tellingsDoNotInterleave",
         "rank.thenAndNowCap",
+        "rank.toldDaysWait",
         "rank.tripIsOccasion", "rank.verdictAtTheMint",
         // reader (2)
         "reader.navigationChain", "reader.theBillIsNotTheVenue",
@@ -191,8 +193,8 @@ public enum RuleSwitches {
         // sizes (4): what makes an album of pictures in the size of a page.
         "sizes.albumsByPause", "sizes.albumsInADay", "sizes.finishedAlbums",
         "sizes.heartsCount",
-        // stream (6)
-        "stream.lockIsAPromise", "stream.retirementResetsTheReader",
+        // stream (7)
+        "stream.keepsItsDistance", "stream.lockIsAPromise", "stream.retirementResetsTheReader",
         "stream.rulesEpoch", "stream.shownOutlivesTwin",
         "stream.shownOutlivesWalls", "stream.unreadOutlivesTwin",
         // verdict (8): repeats inside one post are handled by the draw, the page cap

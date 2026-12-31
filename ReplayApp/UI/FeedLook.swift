@@ -383,7 +383,7 @@ final class FeedLookGestures: NSObject, UIGestureRecognizerDelegate {
             > hold.minimumPressDuration + 0.15
     }
 
-    private var isScrolling: Bool {
+    var isScrolling: Bool {
         scrollViews.contains { $0.isDragging || $0.isDecelerating }
     }
 

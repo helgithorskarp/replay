@@ -1839,7 +1839,7 @@ extension FeedRanker {
         }
 
         // The animal of the house by season, between all the others.
-        if isComplete, !RuleSwitches.isDisabled("last.petBySeason") {
+        if isComplete, !context.isStoryByStory, !RuleSwitches.isDisabled("last.petBySeason") {
             let up = context.feedState.queue
             let born = seasons(
                 of: animals.filter {
@@ -2121,6 +2121,14 @@ extension FeedRanker {
         }
         func withWhatStands() -> FullerFeed {
             outcome.standing = standing().map { ($0, read.contains($0.id)) }
+            // While the library is read nobody touches what somebody has been to. What stands
+            // further down was promised, and may get more of its day until they come to it.
+            if context.isStoryByStory, !RuleSwitches.isDisabled("rank.promisedPostsGrow") {
+                let reached = context.feedState.streamingReveal?.reachedPostIDs ?? []
+                outcome.standing = context.feedState.queue.filter { !reached.contains($0.id) }.map { old in
+                    (outcome.rejoined.first { $0.id == old.id } ?? old, false)
+                }
+            }
             return outcome
         }
         /// The same with these pictures too. As what `giveBack` brings: when they are deleted,
@@ -2831,6 +2839,9 @@ extension FeedRanker {
         }
         guard !filler.isEmpty else { return }
         selected.removeAll(where: filler.contains)
+        // While the library is read there is always more to come. They wait for the end of
+        // it as long as the reader has others in front of them.
+        if context.isStoryByStory, selected.count >= PassRerunSchedule.postsInHand { return }
         weave(
             filler, into: &selected,
             from: min(selected.count * 2 / 3, selected.count - filler.count),

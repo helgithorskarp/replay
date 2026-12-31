@@ -446,7 +446,7 @@ extension AppModel {
 
     /// The photographs worth looking at that have not failed to load, to be asked
     /// for off the main actor.
-    private func readableAssets() -> @Sendable () -> [AssetRecord] {
+    func readableAssets() -> @Sendable () -> [AssetRecord] {
         let assets = persisted.assets
         let failed = Set(persisted.ioFailureReasons.keys)
         let exclusions = MetadataExclusions(feedState: persisted.feedState)

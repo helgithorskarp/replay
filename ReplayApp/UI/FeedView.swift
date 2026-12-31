@@ -676,6 +676,9 @@ struct FeedPagerView: UIViewRepresentable {
                 },
                 didLetGo: { [weak self] in self?.applyDeferredUpdateIfNeeded() }
             )
+            parent.model.movesAPage[parent.kind] = { [weak self] in
+                self?.lookGestures?.isScrolling ?? false
+            }
 
             collectionView.addGestureRecognizer(CaptionPress { [weak self] point in
                 // At the accessibility sizes the room of the words reaches under

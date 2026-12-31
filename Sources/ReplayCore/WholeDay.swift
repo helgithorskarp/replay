@@ -321,7 +321,8 @@ extension FeedRanker {
         let hidden = Set(context.feedState.readerChoices.hidden.flatMap(\.assetIDs))
         // What stands in the feed was asked when it was made. Until somebody has been to it, it
         // takes in what came since.
-        let since = fuller.standing.isEmpty ? [] : context.newAssetIDs.intersection(context.photographedSince())
+        let since = fuller.standing.isEmpty ? [] : context.isStoryByStory ? context.offered
+            : context.newAssetIDs.intersection(context.photographedSince())
         let standing = since.isEmpty ? [] : fuller.standing.filter { !$0.wasSeen }.map(\.post)
         let posts = selected.map { (index: Int?.some($0), spec: prepared[$0].spec) }
             + standing.map { (index: nil, spec: $0) }
@@ -382,7 +383,8 @@ extension FeedRanker {
                 let isBeside = looks.contains { $0.pause <= aFewMinutes || $0.look <= besideIt }
                 // What came after a post was made is told however full that is.
                 let bar = (isBeside ? plainest : elsewhereInTheDay)
-                    + (post.count <= 4 || its.index == nil ? 0 : post.count <= 7 ? 0.15 : 0.30)
+                    + (post.count <= 4 || its.index == nil && context.feedIsFinished ? 0
+                        : post.count <= 7 ? 0.15 : 0.30)
                 let value = book.value(id), day = book.day(id) ?? 0
                 guard value >= bar,
                       !(post + (day - 1...day + 1).flatMap { shownOf[$0] ?? [] }).contains(where: {
@@ -452,5 +454,45 @@ extension FeedRanker {
         }
         if !more.isEmpty, spec.archetype == .heroShot { spec.archetype = .montage }
         return spec
+    }
+}
+
+/// What a day still has to tell when its post stands in front of the reader already.
+///
+/// While a library is read for the first time the posts somebody has reached stay as they
+/// are, whatever is found out about their days. The rest of such a day used to come as a
+/// second post, twenty posts later, that looked much like the first. It comes now only where
+/// it shows something else. Anything less waits until the feed is made anew.
+extension FeedRanker {
+    /// So many pictures nobody has seen the like of make a post of a day that was told. Two do
+    /// where there are no others.
+    private static let anotherScene = 3
+
+    /// Returns the posts that wait.
+    static func holdBackWhatWasTold(
+        selected: inout [Int], prepared: [PreparedPost], assetsByID: [String: AssetRecord],
+        context: RankingContext
+    ) -> [Int] {
+        let state = context.feedState, queue = state.queue
+        guard state.streamingReveal?.isOpen == true, !queue.isEmpty, !context.isFirstChapter,
+              !context.feedIsFinished, !RuleSwitches.isDisabled("rank.toldDaysWait") else { return [] }
+        let book = DayBook(assetsByID: assetsByID, context: context)
+        var toldOf: [Int: [String]] = [:]
+        for id in queue.flatMap(\.orderedAssetIDs) {
+            if let day = book.day(id) { toldOf[day, default: []].append(id) }
+        }
+        let choices = context.feedState.readerChoices
+        let waiting = selected.filter { index in
+            let spec = prepared[index].spec, ids = spec.orderedAssetIDs
+            guard spec.archetype != .thenAndNow, !choices.isLoved(spec),
+                  !ids.contains(where: { assetsByID[$0]?.isFavorite == true }) else { return false }
+            let days = ids.compactMap(book.day)
+            guard !days.isEmpty, days.allSatisfy({ toldOf[$0] != nil }) else { return false }
+            let seen = Set(days).flatMap { toldOf[$0] ?? [] }
+            return ids.count { id in !seen.contains { book.look(id, $0) < oneSubject } }
+                < min(anotherScene, max(2, ids.count))
+        }
+        selected.removeAll(where: Set(waiting).contains)
+        return waiting
     }
 }

@@ -1,0 +1,114 @@
+import Foundation
+import Testing
+@testable import ReplayCore
+
+/// The order in which a library is looked at behind somebody who reads. All of it is invented.
+/// Times are hours from the midnight before a Monday.
+@Suite("The library, story by story")
+struct StoryPlanTests {
+    private static let monday = Date(timeIntervalSince1970: 1_600_041_600)
+    private static let home = Coordinate(latitude: 10, longitude: 10)
+    private static let away = Coordinate(latitude: 12, longitude: 14)
+    private static let week = 7.0 * 24
+
+    /// `count` photographs, six minutes apart.
+    private static func shots(
+        _ name: String, from hour: Double, count: Int = 4, at place: Coordinate = home, screenshot: Bool = false
+    ) -> [AssetRecord] {
+        (0..<count).map {
+            AssetRecord(
+                stableID: "\(name)\($0)", creationDate: monday.addingTimeInterval((hour + Double($0) / 10) * 3_600),
+                coordinate: screenshot ? nil : place, timeZoneIdentifier: "GMT", pixelWidth: 4_000, pixelHeight: 3_000,
+                isScreenshot: screenshot
+            )
+        }
+    }
+    private static func plan(_ roll: [AssetRecord], trips: [[String]] = []) -> StoryPlan {
+        StoryPlan(assets: roll.shuffled(), trips: trips, deviceTimeZone: .gmt)
+    }
+    private static func post(_ ids: String...) -> PostSpec { .sample(id: ids.joined(), assetIDs: ids) }
+    private static func names(_ ids: [String]) -> [String] {
+        ids.reduce(into: []) { names, id in
+            let name = String(id.prefix { !$0.isNumber })
+            if names.last != name { names.append(name) }
+        }
+    }
+
+    /// Morning, evening and what came after midnight are one day. The next morning is another.
+    @Test func aDayIsAStory() {
+        let day = Self.shots("morning", from: 9) + Self.shots("evening", from: 20) + Self.shots("night", from: 26)
+        let plan = Self.plan(day + Self.shots("next", from: 34))
+        #expect(plan.stories.map(Set.init) == [Set(day.map(\.stableID)), ["next0", "next1", "next2", "next3"]])
+        // By the clock of the place where it was taken.
+        #expect(plan.stories.first == day.map(\.stableID))
+    }
+
+    /// One of many hundred photographs would keep everything else waiting.
+    @Test func aJourneyIsAStoryUnlessItIsVeryLong() {
+        let days = (0..<3).map { Self.shots("day", from: 9 + 24 * Double($0), count: 1, at: Self.away) }
+            .enumerated().map { at, shots in shots.map { shot in var shot = shot; shot.stableID = "day\(at)"; return shot } }
+        let trip = days.joined().map(\.stableID)
+        #expect(Self.plan(Array(days.joined())).stories.count == 3)
+        #expect(Self.plan(Array(days.joined()), trips: [trip]).stories == [trip])
+        let long = (0..<7).flatMap { Self.shots("long\($0)x", from: 6 + 24 * Double($0), count: 100, at: Self.away) }
+        #expect(Self.plan(long, trips: [long.map(\.stableID)]).stories.count == 7)
+    }
+
+    /// What the reader comes to next, in that order, and each to its end. Nothing twice, and all.
+    @Test func whatStandsInFrontOfTheReaderComesFirst() {
+        let roll = ["a", "b", "c", "d", "e"].enumerated().flatMap { at, name in
+            Self.shots(name, from: 10 + Double(at) * Self.week)
+        }
+        let screens = Self.shots("screen", from: 40, screenshot: true)
+        let plan = Self.plan(roll + screens)
+        let order = plan.order(looked: ["d1", "a3"], ahead: ["d1", "b2", "d0"])
+        #expect(Self.names(order).prefix(2) == ["d", "b"])
+        #expect(order.prefix(7) == ["d0", "d2", "d3", "b0", "b1", "b2", "b3"])
+        #expect(Self.names(order).last == "screen")
+        #expect(order.count == Set(order).count)
+        #expect(Set(order) == Set((roll + screens).map(\.stableID)).subtracting(["d1", "a3"]))
+    }
+
+    /// Three days like any other of one summer, and one of another year.
+    @Test func theOthersAreSpreadOverTheYears() {
+        let roll = Self.shots("a", from: 10) + Self.shots("b", from: 10 + Self.week)
+            + Self.shots("c", from: 10 + 2 * Self.week) + Self.shots("old", from: 10 - 104 * Self.week)
+        #expect(Self.names(Self.plan(roll).order(looked: [])).prefix(2).contains("old"))
+    }
+
+    /// A day of which half is known waits, unless a post of it stands in the feed already.
+    @Test func aFeedIsMadeOfWholeStories() {
+        let plan = Self.plan(Self.shots("a", from: 10) + Self.shots("b", from: 10 + Self.week))
+        let looked: Set = ["a0", "a1", "a2", "a3", "b0", "b1"]
+        #expect(plan.ready(looked: looked, told: []) == ["a0", "a1", "a2", "a3"])
+        #expect(plan.ready(looked: looked, told: ["b1"]) == looked)
+    }
+
+    /// Only when the whole of them is known, and part of it was not.
+    @Test func thePostsAheadCanBeToldBetterOnceTheirDaysAreKnown() {
+        let plan = Self.plan(Self.shots("a", from: 10) + Self.shots("b", from: 10 + Self.week))
+        let before: Set = ["a0", "a1", "b0", "b1", "b2", "b3"]
+        let a = Self.post("a0", "a1"), b = Self.post("b0", "b1")
+        #expect(!plan.knowsMore(about: [a, b], looked: before.union(["a2"]), than: before))
+        #expect(plan.knowsMore(about: [a, b], looked: before.union(["a2", "a3"]), than: before))
+        #expect(!plan.knowsMore(about: [b], looked: before.union(["a2", "a3"]), than: before))
+        #expect(!plan.knowsMore(about: [PostSpec](), looked: before, than: before))
+    }
+
+    /// A season goes on for months, so its last pictures are looked at long after its first. It
+    /// is told when all of it is known, and never from the half that is.
+    @Test func whatGoesOnForMonthsWaitsForItsLastPicture() {
+        let (assets, signals) = InventedRoll.days(30, framesPerDay: 1)
+        func seasons(knowing known: Int) -> Set<String> {
+            var input = InventedRoll.input(
+                assets: assets,
+                signals: signals.filter { Int($0.key.split(separator: "-")[1])! < known }
+            )
+            input.isStoryByStory = true
+            return Set(ReplayPipeline.run(input).readyClusterIDs)
+        }
+        #expect(seasons(knowing: 30).isSuperset(of: ["season:winter:2023", "season:summer:2024"]))
+        #expect(seasons(knowing: 25).contains("season:winter:2023"))
+        #expect(!seasons(knowing: 25).contains("season:summer:2024"))
+    }
+}

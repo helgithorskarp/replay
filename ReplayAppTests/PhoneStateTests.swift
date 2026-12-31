@@ -197,6 +197,80 @@ final class PhoneStateTests: XCTestCase {
         try await phone.end()
     }
 
+    // MARK: Behind the reader
+
+    /// All lanes read a library nobody knows yet, while the page rests. A finger on it, a phone
+    /// that is no longer cool and a feed that is finished leave two.
+    func testAllLanesReadANewLibraryWhileThePageRests() {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        PhoneState.tell(["REPLAY_HEAT": "nominal", "REPLAY_LOW_POWER": "0"])
+        model.phase = .ready
+        XCTAssertEqual(model.scoringWidth, DeviceFeedDefaults.visionScoringWidth)
+        var isMoving = true
+        model.movesAPage[.feed] = { isMoving }
+        model.movesAPage[.loved] = { false }
+        XCTAssertEqual(model.scoringWidth, DeviceFeedDefaults.visionScoringWidthSettled)
+        isMoving = false
+        XCTAssertEqual(model.scoringWidth, DeviceFeedDefaults.visionScoringWidth)
+        PhoneState.tell(["REPLAY_HEAT": "fair", "REPLAY_LOW_POWER": "0"])
+        XCTAssertEqual(model.scoringWidth, DeviceFeedDefaults.visionScoringWidthSettled)
+        PhoneState.tell(["REPLAY_HEAT": "nominal", "REPLAY_LOW_POWER": "0"])
+        model.persisted.checkpoint.lastCompletedAt = .now
+        XCTAssertEqual(model.scoringWidth, DeviceFeedDefaults.visionScoringWidthSettled)
+    }
+
+    /// One that nobody can get is as good as known: its day is told without it, and the feed is
+    /// not arranged again and again because of it.
+    func testAPhotographNobodyCanGetHoldsNoDayBack() async throws {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        model.musicLibrary = try MusicLibrary.load()
+        var state = PersistedReplayState()
+        // Two days of six. The last of the first is in iCloud, and at the last of the second
+        // nobody has looked yet.
+        let noon = Calendar.current.startOfDay(for: .now).addingTimeInterval(-500 * 86_400 + 43_200)
+        state.assets = (0..<12).map {
+            AssetRecord(
+                stableID: "\($0)", creationDate: noon
+                    .addingTimeInterval(Double($0 / 6) * 9 * 86_400 + Double($0 % 6) * 1_200),
+                pixelWidth: 3_000, pixelHeight: 4_000, hasCameraMetadata: true
+            )
+        }
+        for at in 0..<12 where at % 6 < 5 {
+            var signals = VisionSignals(
+                assetID: "\(at)", aestheticScore: 0.7 + Double(at % 6) / 20,
+                faceRects: [NormalizedRect(x: 0.35, y: 0.3, width: 0.22, height: 0.26)],
+                sceneLabels: [SceneLabel("people", confidence: 0.8)],
+                featureVector: (0..<96).map { $0 == at ? 1 : 0 }
+            )
+            (signals.textReadLongestSide, signals.framing) = (1_024, PhotoFraming())
+            state.signals["\(at)"] = signals
+        }
+        state.checkpoint.scoredAssetIDs = Set((0..<11).map(String.init))
+        state.ioFailureReasons["5"] = "could-not-be-looked-at"
+        model.replacePersistedStateForTesting(state)
+        let plan = StoryPlan(assets: state.assets, trips: [], deviceTimeZone: .current)
+        let made = await model.rebuiltFeed(
+            readingThrough: 8, storyByStory: plan, passGen: model.passGeneration
+        )
+        let queue = try XCTUnwrap(made).state.queue
+        XCTAssertEqual(Set(queue.flatMap(\.orderedAssetIDs)), ["0", "1", "2", "3", "4"])
+
+        func post(_ ids: String...) -> PostSpec {
+            PostSpec(
+                id: ids[0], archetype: .photoDump, orderedAssetIDs: ids, cropRects: [:], headline: "",
+                subhead: "", trackID: "track", seed: 1,
+                provenance: PostProvenance(lens: .day, clusterID: ids[0], candidateID: ids[0]), cohesionScore: 1
+            )
+        }
+        let others = (0..<30).map { post("other-\($0)") }, known = state.checkpoint.scoredAssetIDs
+        let scan = AppModel.BehindTheReader(plan: plan, knownAtRebuild: known)
+        scan.looked = PassRerunSchedule.worthAnother
+        XCTAssertFalse(scan.wantsARebuild(ahead: ([post("0", "1"), post("6", "7")] + others)[...], known: known))
+        XCTAssertTrue(scan.wantsARebuild(ahead: ([post("6", "7")] + others)[...], known: known.union(["11"])))
+        XCTAssertFalse(scan.wantsARebuild(ahead: ([post("0", "1")] + others)[...], known: known.union(["11"])))
+        XCTAssertTrue(scan.wantsARebuild(ahead: others[..<4], known: known), "it runs out")
+    }
+
     // MARK: The end of what is ready
 
     /// "New posts appear here by themselves", and a phone that locks itself ends the work. One

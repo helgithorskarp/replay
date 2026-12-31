@@ -239,6 +239,23 @@ struct KindPartitionContractTests {
             ) == ["kind0"],
             "both seen is a tie, and a tie belongs to the whole telling"
         )
+        // While a library is read for the first time the whole may only be promised.
+        #expect(
+            ReplayPipeline.kindPartitionRepairs(
+                queue, protectedIDs: ["parent", "kind0"], reachedIDs: ["kind0"]
+            ) == ["parent"]
+        )
+        #expect(
+            ReplayPipeline.kindPartitionRepairs(
+                queue, protectedIDs: ["parent", "kind0"], reachedIDs: ["parent"]
+            ) == ["kind0"]
+        )
+        #expect(
+            ReplayPipeline.kindPartitionRepairs(
+                queue, protectedIDs: ["parent", "kind0"], reachedIDs: ["parent", "kind0"]
+            ).isEmpty,
+            "what a read post showed would be told again"
+        )
         // The folded rename again.
         let folded = [
             kpQueued(

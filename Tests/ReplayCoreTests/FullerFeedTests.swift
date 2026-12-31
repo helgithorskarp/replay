@@ -69,7 +69,8 @@ struct FullerFeedTests {
         banished: [Frame] = [], pageless: Set<String> = [], loose: Double? = nil,
         read: Bool = false, grounds: [GazetteerFixture.Row] = [], already: Int = 0,
         finished: Bool = false, new: Set<String> = [], names: [Int: String] = [:],
-        shapes: [Int: PostArchetype] = [:], together: Bool = false, picked: Bool = false
+        shapes: [Int: PostArchetype] = [:], together: Bool = false, picked: Bool = false,
+        whileItIsRead: Bool = false
     ) -> [[String]] {
         var assets: [AssetRecord] = []
         var hidden: [AssetRecord] = []
@@ -152,8 +153,8 @@ struct FullerFeedTests {
             assets: assets, signals: signals, clusters: [], feedState: state,
             referenceDate: start.addingTimeInterval(86_400 * 400),
             deviceTimeZone: .gmt, configuration: configuration,
-            evidenceFraction: looked, isFirstChapter: first, feedIsFinished: finished,
-            newAssetIDs: new, werePicked: picked,
+            evidenceFraction: looked, isFirstChapter: first, isStoryByStory: whileItIsRead,
+            feedIsFinished: finished, newAssetIDs: new, werePicked: picked,
             placeNamer: (try? GazetteerFixture.resolver(grounds)).map {
                 PlaceNamer(
                     resolver: $0, assets: assets, signals: signals, placeIdentity: .empty,
@@ -1504,6 +1505,23 @@ struct FullerFeedTests {
 
     /// Where such posts are nearly as many as all the others, they do not wait to stand side
     /// by side. They begin behind the first screenful.
+    /// While the library is read there is always more to come, so filler waits for the end of
+    /// it. Whoever has few posts in front of them gets what there is.
+    @Test func whileTheLibraryIsReadFillerWaitsForItsEnd() {
+        let lone = (0..<3).map { Frame(
+            id: "lone\($0)", day: 300 + 3 * $0, axis: 2 * $0, turned: .pi / 2, worth: 0.7, faces: 2
+        ) }
+        func told(beside posts: Int, whileItIsRead: Bool) -> Int {
+            feed(
+                Array(pairs.prefix(posts)), leaving: lone, together: true, whileItIsRead: whileItIsRead
+            ).joined().count { $0.hasPrefix("lone") }
+        }
+        #expect(told(beside: 21, whileItIsRead: false) > 0)
+        #expect(told(beside: 21, whileItIsRead: true) == 0)
+        #expect(told(beside: 12, whileItIsRead: true) == told(beside: 12, whileItIsRead: false))
+        #expect(told(beside: 12, whileItIsRead: true) > 0)
+    }
+
     @Test func inASmallLibraryFillerIsSpread() {
         let lone = (0..<10).map { Frame(
             id: "u\($0)", day: 300 + 3 * $0, axis: 2 * $0, turned: .pi / 2, worth: 0.7, faces: 2

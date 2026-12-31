@@ -111,7 +111,7 @@ public enum OpeningScanPlan {
     }
 
     /// Two to a year is as fine as "spread over the years" needs to be.
-    private static func halfYear(_ asset: AssetRecord) -> Int {
+    static func halfYear(_ asset: AssetRecord) -> Int {
         Int((asset.creationDate.timeIntervalSince1970 / (365.25 * 43_200)).rounded(.down))
     }
 
@@ -165,7 +165,7 @@ public enum OpeningScanPlan {
     }
 
     /// What has to be known about the whole library before one day can be judged.
-    private struct Roll {
+    struct Roll {
         /// Days the library was at each place, on a grid of about a kilometre.
         private var daysAtPlace: [Place: Int] = [:]
         private var mostDaysAtOnePlace = 1

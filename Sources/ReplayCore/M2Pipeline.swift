@@ -30,6 +30,10 @@ public struct ReplayPipelineInput: Sendable {
     /// True for a first feed, arranged while the library is still being looked at. It
     /// counts as complete, or nothing would be shown, and more is known a minute later.
     public var isFirstChapter: Bool
+    /// True while the library behind a reader is looked at story by story (`StoryPlan`). The
+    /// signals are those of stories known to their end, which are told as in a finished feed.
+    /// What spans months waits until all of it is known.
+    public var isStoryByStory = false
     /// Pinned statistical population for every distribution-calibrated
     /// threshold (see `CalibrationPopulation`). nil computes the statistics
     /// from the live inputs — the historical behavior, and the right one
@@ -714,6 +718,7 @@ public enum ReplayPipeline {
             workingFeedState.queue,
             configuration: input.configuration,
             protectedIDs: repairProtectedIDs,
+            reachedIDs: input.feedState.streamingReveal?.reachedPostIDs ?? [],
             isFinished: input.retainedQueueIsFinished
         )
         workingFeedState.lastShownPositions = [:]
@@ -907,6 +912,7 @@ public enum ReplayPipeline {
             workingFeedState.queue,
             configuration: input.configuration,
             protectedIDs: repairProtectedIDs,
+            reachedIDs: input.feedState.streamingReveal?.reachedPostIDs ?? [],
             isFinished: input.retainedQueueIsFinished
         )
         workingFeedState.lastShownPositions = [:]
@@ -945,6 +951,11 @@ public enum ReplayPipeline {
             )
         }()
         var heldSingleAssetClusters = 0
+        func spansMonths(_ cluster: ClusterCandidate) -> Bool {
+            let dates = cluster.assetIDs.compactMap { includedAssetsByID[$0]?.creationDate }
+            guard let first = dates.min(), let last = dates.max() else { return false }
+            return last.timeIntervalSince(first) > 31 * 86_400
+        }
         let readinessJudged = lensClusters.map { cluster -> (cluster: ClusterCandidate?, held: Bool) in
             var cluster = cluster
             // This is the streaming boundary: missing signals remain in the
@@ -958,6 +969,7 @@ public enum ReplayPipeline {
             let unscoredCount = cluster.assetIDs.reduce(into: 0) {
                 if !actuallyScored.contains($1) { $0 += 1 }
             }
+            if unscoredCount > 0, input.isStoryByStory, spansMonths(cluster) { return (nil, false) }
             if unscoredCount > 0, !input.visionScoringComplete {
                 let eligibleCount = scoredMembers.count + unscoredCount
                 let required = min(
@@ -1049,6 +1061,7 @@ public enum ReplayPipeline {
             workingFeedState.queue,
             configuration: input.configuration,
             protectedIDs: repairProtectedIDs,
+            reachedIDs: input.feedState.streamingReveal?.reachedPostIDs ?? [],
             isFinished: input.retainedQueueIsFinished
         )
         if !input.retainedQueueIsLocked {
@@ -1294,6 +1307,7 @@ public enum ReplayPipeline {
                     : Double(input.signals.count)
                         / Double(max(1, input.assets.count)),
                 isFirstChapter: input.isFirstChapter,
+                isStoryByStory: input.isStoryByStory,
                 feedIsFinished: feedIsFinished,
                 newAssetIDs: input.newAssetIDs,
                 werePicked: werePicked,
@@ -1915,9 +1929,15 @@ public enum ReplayPipeline {
     /// parent removes the parent; a tie goes to the parent, which tells the
     /// occasion whole. After one repair the condition is false, so no post moves on
     /// later runs. Behind `rank.kindsShipWholeOrNotAtAll`.
+    ///
+    /// While a library is read for the first time a post may be promised long before
+    /// anybody comes to it. What somebody has been to (`reachedIDs`) wins over that.
+    /// Where it is the whole and a part of it, nothing leaves any more: the pictures of
+    /// a post that left behind their back would be told to them again.
     static func kindPartitionRepairs(
         _ queue: [PostSpec],
-        protectedIDs: Set<String>
+        protectedIDs: Set<String>,
+        reachedIDs: Set<String> = []
     ) -> Set<String> {
         guard !RuleSwitches.isDisabled("rank.kindsShipWholeOrNotAtAll") else {
             return []
@@ -1938,9 +1958,14 @@ public enum ReplayPipeline {
         var dropped: Set<String> = []
         for (group, kinds) in kindsByGroup {
             guard let parents = parentsByGroup[group] else { continue }
+            let isReadInPart = kinds.contains(where: reachedIDs.contains)
+            let isReadWhole = parents.contains(where: reachedIDs.contains)
+            if isReadInPart, isReadWhole { continue }
             let seenKind = kinds.contains { protectedIDs.contains($0) }
             let seenParent = parents.contains { protectedIDs.contains($0) }
-            dropped.formUnion(seenKind && !seenParent ? parents : kinds)
+            dropped.formUnion(
+                isReadInPart || !isReadWhole && seenKind && !seenParent ? parents : kinds
+            )
         }
         return dropped
     }
@@ -1949,6 +1974,7 @@ public enum ReplayPipeline {
         _ queue: [PostSpec],
         configuration: TuningConfiguration,
         protectedIDs: Set<String> = [],
+        reachedIDs: Set<String> = [],
         isFinished: Bool = false
     ) -> [PostSpec] {
         guard !isFinished else { return queue }
@@ -1975,7 +2001,7 @@ public enum ReplayPipeline {
         // its own parent is not a post the reader may keep, whichever of the
         // two they have already seen. See `kindPartitionRepairs`.
         let halvesBesideTheirParent = kindPartitionRepairs(
-            queue, protectedIDs: protectedIDs
+            queue, protectedIDs: protectedIDs, reachedIDs: reachedIDs
         )
         for post in queue {
             guard !halvesBesideTheirParent.contains(post.id) else { continue }

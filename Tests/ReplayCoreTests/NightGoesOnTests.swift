@@ -12,6 +12,8 @@ import Testing
         var minutes: [Double]
         /// It was on a journey, so many hours west of the phone.
         var hoursWest = 0
+        /// These look much like its first picture.
+        var alike = Set<Int>()
         var testDescription: String { name }
     }
 
@@ -37,6 +39,8 @@ import Testing
         for (at, asset) in assets.enumerated() {
             var vector = [Double](repeating: 0, count: 96)
             vector[at] = 1
+            let shot = at - assets.count + party.minutes.count
+            if party.alike.contains(shot) { (vector[at], vector[at - shot]) = (0.6, 0.8) }
             signals[asset.stableID]?.featureVector = vector
         }
         return (assets, signals)
@@ -44,7 +48,8 @@ import Testing
 
     private func feed(
         of party: Party, on day: String = "2024-03-09", behind standing: Bool = false,
-        openedAfter opened: Int = 0, reading isRead: Bool = false, hiding hidden: [PostSpec] = []
+        openedAfter opened: Int = 0, reading isRead: Bool = false, hiding hidden: [PostSpec] = [],
+        whileItIsRead isFirstTime: Bool = false
     ) throws -> [PostSpec] {
         let (assets, signals) = try library(party, on: day)
         func isNew(_ id: String) -> Bool { id.hasPrefix("party-") && Int(id.dropFirst(6))! >= opened }
@@ -61,14 +66,25 @@ import Testing
             if let state {
                 input.feedState = state
                 input.retainedQueueIsLocked = true
-                input.retainedQueueIsFinished = true
+                input.retainedQueueIsFinished = !isFirstTime
                 input.newAssetIDs = Set(assets.map(\.stableID).filter(isNew))
+            }
+            if isFirstTime, let queue = state?.queue {
+                input.isStoryByStory = true
+                // All of them are promised. Somebody has come to the one of the party, or to the
+                // one before it.
+                let its = queue.firstIndex { $0.orderedAssetIDs.contains("party-0") }!
+                var reveal = StreamingRevealState()
+                (reveal.isOpen, reveal.revealedPostIDs) = (true, queue.map(\.id))
+                reveal.seenDepth = isRead ? its + 1 : its
+                #expect(its > 0)
+                input.feedState.streamingReveal = reveal
             }
             return ReplayPipeline.run(input).state
         }
         var before = standing || opened > 0
             ? made(of: assets.filter { !isNew($0.stableID) }, around: nil) : nil
-        if isRead { before = before.map { TellingHistory.markSeen(throughDepth: $0.queue.count, in: $0) } }
+        if isRead, !isFirstTime { before = before.map { TellingHistory.markSeen(throughDepth: $0.queue.count, in: $0) } }
         return made(of: assets, around: before).queue
     }
 
@@ -111,6 +127,24 @@ import Testing
         let party = Party(name: "six, and three more", minutes: [10, 20, 40, 60, 80, 100, 130, 145, 160])
         let posts = try feed(of: party, openedAfter: 6, reading: isRead).map(own).filter { !$0.isEmpty }
         #expect(posts == (isRead ? [Array(0..<6), Array(6..<9)] : [Array(0..<9)]))
+    }
+
+    /// The library is still being read, and the day of a post is known to its end by now. Nobody
+    /// has come to that post, so it tells the rest too. What was read stays as it was. The rest
+    /// is another post where each of it shows something else, and else it waits.
+    @Test func aDayThatIsReadToItsEndIsToldToItsEnd() throws {
+        func posts(_ later: [Double], reading isRead: Bool, alike: Set<Int> = []) throws -> [[Int]] {
+            try feed(
+                of: Party(name: "six, and more", minutes: [10, 20, 40, 60, 80, 100] + later, alike: alike),
+                openedAfter: 6, reading: isRead, whileItIsRead: true
+            ).map(own).filter { !$0.isEmpty }
+        }
+        #expect(try posts([130, 145], reading: false) == [Array(0..<8)])
+        #expect(try posts([130, 145], reading: true) == [Array(0..<6), [6, 7]])
+        #expect(try posts([130, 145, 160], reading: true) == [Array(0..<6), [6, 7, 8]])
+        #expect(try posts([130, 145, 160], reading: true, alike: [7]) == [Array(0..<6)])
+        #expect(try posts([130, 145], reading: true, alike: [7]) == [Array(0..<6)])
+        #expect(try posts([130], reading: true) == [Array(0..<6)])
     }
 
     /// Whenever it is opened: nothing is told twice.
