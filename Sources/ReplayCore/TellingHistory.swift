@@ -31,11 +31,24 @@ public enum TellingHistory {
             // the reader reaching a post that ranking banked earlier is
             // precisely the upgrade the flag exists to carry.
             if wasSeen {
+                var before = records[index]
+                let now = Set(post.orderedAssetIDs)
                 // What was on screen, which may be more than the post was made with.
-                records[index].assetIDs = Set(post.orderedAssetIDs)
-                    .union(records[index].wasSeen ? records[index].assetIDs : [])
+                records[index].assetIDs = now.union(before.wasSeen ? before.assetIDs : [])
                 records[index].wasSeen = true
-                records[index].seenAt = seenAt ?? records[index].seenAt
+                records[index].seenAt = seenAt ?? before.seenAt
+                // They read it in the feed before this one, and with other photographs. Those
+                // were not on the screen now, so they keep a telling and a date of their own.
+                before.assetIDs.subtract(now)
+                if before.wasSeen, let anew = state.readThroughAt,
+                   (before.seenAt ?? .distantPast) < anew,
+                   let first = before.assetIDs.sorted().first(where: { id in
+                       !records.contains { $0.seed == post.seed && $0.openingAssetID == id }
+                   }) {
+                    before.openingAssetID = first
+                    records[index].assetIDs = now
+                    records.insert(before, at: index)
+                }
             }
         } else {
             records.append(TellingRecord(

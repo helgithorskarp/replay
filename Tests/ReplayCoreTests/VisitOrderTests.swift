@@ -131,6 +131,40 @@ struct VisitOrderTests {
         #expect(state.readThroughAt == now)
     }
 
+    /// The old post told a whole day, and the new feed tells it in two. Whoever has read one of
+    /// them has not read the other.
+    @Test
+    func whatOnlyTheOldPostHeldIsNotReadInTheNewFeed() {
+        let whole = post("day", assets: ["a", "b", "c", "d"])
+        var state = FeedState(queue: [whole], tellingHistory: history([(whole, 30)]))
+        state.startsAgain(at: now.addingTimeInterval(-day))
+        state.queue = [post("day", assets: ["a", "b"]), post("evening", assets: ["c", "d"])]
+        state = TellingHistory.markSeen(postIDs: ["day"], at: now, in: state)
+        func read(since: Date?) -> [String: Date] {
+            VisitOrder.readDates(
+                queue: state.queue, tellingHistory: state.tellingHistory, since: since
+            )
+        }
+        #expect(read(since: state.readThroughAt) == ["day": now])
+        // In the old one they have, and nothing that was on the screen is new.
+        #expect(read(since: nil) == ["day": now, "evening": now.addingTimeInterval(-30 * day)])
+        #expect(VisitOrder.shown(in: state.tellingHistory) == ["a", "b", "c", "d"])
+
+        // Read once more it stays that way, also when an arrangement comes in between.
+        state = state.carryingPipelineResult(state)
+        state = TellingHistory.markSeen(
+            postIDs: ["day"], at: now.addingTimeInterval(60), in: state
+        )
+        #expect(read(since: state.readThroughAt) == ["day": now.addingTimeInterval(60)])
+        // A picture that leaves a post they are reading was on the screen all the same.
+        state.queue[0] = post("day", assets: ["a"])
+        state = TellingHistory.markSeen(
+            postIDs: ["day"], at: now.addingTimeInterval(120), in: state
+        )
+        state.queue[1] = post("evening", assets: ["b"])
+        #expect(read(since: state.readThroughAt).keys.sorted() == ["day", "evening"])
+    }
+
     @Test
     func newPhotographsLeadThreeAtATime() {
         let posts = "abcdefgh".map { post(String($0)) }
