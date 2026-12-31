@@ -152,18 +152,28 @@ extension FeedRanker {
             else { return nil }
             return its.map { abs(date(id).timeIntervalSince(date($0))) }.min()
         }
+        // The earlier of two always stands before the other here, and a join moves nobody.
+        let place = Dictionary(uniqueKeysWithValues: selected.enumerated().map { ($1, $0) })
+        func pair(_ one: Int, _ two: Int) -> (gap: TimeInterval, first: Int, second: Int)? {
+            let (first, second) = place[one]! < place[two]! ? (one, two) : (two, one)
+            return (gap(first, second) ?? gap(second, first)).map { ($0, first, second) }
+        }
         for isOff in [RuleSwitches.isDisabled("rank.oneDayOnePost"),
                       RuleSwitches.isDisabled("rank.oneTripOnePost")] {
-            while !isOff, let (_, index, other, post) = selected.enumerated().flatMap({ at, index in
-                selected.dropFirst(at + 1).compactMap { other in
-                    (gap(index, other) ?? gap(other, index)).flatMap { gap in
-                        together(
-                            prepared[index], prepared[other], assetsByID: assetsByID,
-                            pageLaw: pageLaw, context: context
-                        ).map { (gap, index, other, $0) }
-                    }
-                }
-            }).min(by: { $0.0 < $1.0 }) {
+            // Every two posts are compared once, and after a join only the one that grew is
+            // compared again: a feed of many hundred posts has a million pairs.
+            var pairs = isOff ? [] : selected.enumerated().flatMap { at, index in
+                selected.dropFirst(at + 1).compactMap { pair(index, $0) }
+            }
+            while let next = pairs.indices.min(by: {
+                (pairs[$0].gap, place[pairs[$0].first]!, place[pairs[$0].second]!)
+                    < (pairs[$1].gap, place[pairs[$1].first]!, place[pairs[$1].second]!)
+            }) {
+                let (_, index, other) = pairs.remove(at: next)
+                guard let post = together(
+                    prepared[index], prepared[other], assetsByID: assetsByID,
+                    pageLaw: pageLaw, context: context
+                ) else { continue }
                 prepared[index] = post
                 reseat(
                     post.spec.orderedAssetIDs, at: index, prepared: &prepared,
@@ -173,6 +183,10 @@ extension FeedRanker {
                 daysOf[index] = days(index)
                 selected.removeAll { $0 == other }
                 gone.append(other)
+                pairs.removeAll {
+                    [index, other].contains($0.first) || [index, other].contains($0.second)
+                }
+                pairs += selected.compactMap { $0 == index ? nil : pair(index, $0) }
             }
             onATrip = true
         }

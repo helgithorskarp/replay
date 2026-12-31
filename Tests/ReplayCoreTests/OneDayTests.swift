@@ -191,6 +191,28 @@ struct OneDayTests {
         #expect(feed[0].provenance.clusterID == "occasion:day:gate:folded")
     }
 
+    /// Every join was once followed by a look at all pairs of posts again. A feed in which
+    /// half of them go into another took minutes longer than one that stays as it is.
+    @Test func aLongFeedIsNotComparedAnewAfterEveryJoin() throws {
+        func feed(apart: Double) throws -> (posts: [[String]], seconds: Double) {
+            let posts = (0..<150).flatMap { day in
+                [("a", 12.0, 0.0), ("b", 17.0, apart)].map { name, hour, off in
+                    alone("\(name)\(day)", Double(day) * 24 + hour, day % 60, off: off)
+                }
+            }
+            var began = timespec(), ended = timespec()
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &began)
+            let told = pictures(try self.feed(posts))
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ended)
+            return (told, Double(ended.tv_sec - began.tv_sec)
+                + Double(ended.tv_nsec - began.tv_nsec) / 1e9)
+        }
+        let asItIs = try feed(apart: 0.9), joined = try feed(apart: 0.7)
+        #expect(asItIs.posts.count == 300)
+        #expect(joined.posts == (0..<150).map { ["a\($0)", "b\($0)"] })
+        #expect(joined.seconds < 15 * asItIs.seconds)
+    }
+
     /// Pictures of one day may have nothing to do with each other.
     @Test func aDayInCommonIsNotEnough() throws {
         #expect(try two(hours: 0.5, apart: 1.1) == together)
