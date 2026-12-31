@@ -367,6 +367,42 @@ final class PageWordsTests: XCTestCase {
         }
     }
 
+    /// iOS ended the app on the last page of a post, and the photograph of that page is deleted
+    /// since. The feed shows the first one, and share and the earth are about that one too.
+    func testAPageThatIsGoneIsNotTheOneTheyAreAt() async throws {
+        let key = AppModel.resumePageDefaultsKey, before = UserDefaults.standard.object(forKey: key)
+        addTeardownBlock { @MainActor in UserDefaults.standard.set(before, forKey: key) }
+        let (model, post) = try trip(place: nil, way: Self.way)
+        UserDefaults.standard.set([post.id, "4"], forKey: key)
+        model.goBackToThePage(of: post.id)
+        XCTAssertEqual(model.plannedPages(for: post).count, 4)
+        let window = try open(model, on: model.carouselPage(for: post.id), of: post)
+        for _ in 0..<200 where pager(in: window).flatMap(look) == nil { try await Task.sleep(for: .milliseconds(50)) }
+        let look = try XCTUnwrap(pager(in: window).flatMap(look))
+        look.leaveTop()
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(model.restingOn?.page, 0)
+        XCTAssertEqual(model.carouselPage(for: post.id), 0)
+        let page = letters(in: window)
+        XCTAssertGreaterThan(page.count, 200)
+        var worst: Int?
+        // On a busy Mac the moment can be missed.
+        for _ in 0..<10 where worst == nil {
+            look.showOnTheEarth(post, of: .feed, in: model)
+            let visit = try XCTUnwrap(look.visit)
+            for _ in 0..<500 where visit.stage != .standing { try await Task.sleep(for: .milliseconds(10)) }
+            visit.open()
+            for _ in 0..<500 where visit.stage != .opening { try await Task.sleep(for: .milliseconds(2)) }
+            try await Task.sleep(for: .milliseconds(300))
+            while look.visit != nil {
+                let now = letters(in: window)
+                if look.visit != nil { worst = max(worst ?? 0, now.subtracting(page).count) }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        XCTAssertLessThan(try XCTUnwrap(worst), page.count / 10, "other words over the earth")
+    }
+
     private func open(
         _ model: AppModel, on page: Int, of post: PostSpec, at size: UIContentSizeCategory = .large
     ) throws -> UIWindow {

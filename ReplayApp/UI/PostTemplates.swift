@@ -69,6 +69,10 @@ struct PostTemplate: View {
         .onAppear {
             restoreCarouselPage()
             normalizeSelection()
+            // A remembered page that is gone is nowhere: share and the earth go by this one.
+            if isActive, !pages.indices.contains(model.carouselPage(for: post.id)) {
+                model.recordCarouselPage(selectedIndex, for: post.id)
+            }
             prepareVisibleMedia()
         }
         .onChange(of: selectedIndex) { _, newValue in

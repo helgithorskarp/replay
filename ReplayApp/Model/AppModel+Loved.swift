@@ -44,10 +44,13 @@ extension AppModel {
                 .map { HeartTakenAway(loved: $0, from: post) }
             persisted.feedState.likedPostIDs.subtract(ids.union([post.id]))
         } else {
-            // Given back to the post it was taken from a moment ago, that was a slip, and it is
-            // where it was. On another post, also one that tells all of that, it is a new one.
+            // Given back a moment later to the post it was taken from, or to its own, that was a
+            // slip, and it is where it was. On another post, also one that tells all of that, it
+            // is a new one.
             heartsTakenAway.removeAll { !$0.mayBeASlip }
-            let slips = heartsTakenAway.filter { post.tellsTheSameStory(as: $0.from) }.map(\.loved)
+            let slips = heartsTakenAway.filter {
+                post.tellsTheSameStory(as: $0.from) || post.tellsTheSameStory(as: $0.loved.post)
+            }.map(\.loved)
             heartsTakenAway.removeAll { slips.contains($0.loved) }
             persisted.feedState.readerChoices.giveBack(slips)
             if slips.isEmpty { persisted.feedState.readerChoices.love(post, at: .now) }

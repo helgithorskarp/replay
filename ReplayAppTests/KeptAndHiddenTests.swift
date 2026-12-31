@@ -301,6 +301,22 @@ final class KeptAndHiddenTests: XCTestCase {
         }
     }
 
+    /// One tap on the day took its heart and that of a smaller post of it. The small one gets
+    /// its own back, by a tap on itself.
+    func testAHeartThatWentWithAnotherIsGivenBackToItsOwnPost() {
+        let day = post("day", ["1", "2", "3"]), half = post("half", ["1", "2"]), other = post("b", ["4"])
+        let model = model([day, half, other])
+        for (hours, post) in zip([3.0, 2, 1], [half, day, other]) {
+            model.persisted.feedState.readerChoices.love(post, at: .now.addingTimeInterval(-hours * 3_600))
+        }
+        let given = model.persisted.feedState.readerChoices.loved.last
+        model.toggleLike(day)
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["b"])
+        model.toggleLike(half)
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["b", "half"], "where it was")
+        XCTAssertEqual(model.persisted.feedState.readerChoices.loved.last, given, "with its date")
+    }
+
     /// Days later it is no slip. They love what they see, with every photograph in it.
     func testAHeartGivenLaterIsANewHeart() {
         let posts = ["a", "b"].map { post($0, [$0 + "1", $0 + "2"]) }
