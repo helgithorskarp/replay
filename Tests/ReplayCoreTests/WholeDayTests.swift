@@ -357,6 +357,42 @@ struct WholeDayTests {
         #expect(told(Self.shots(2, "b", from: 541, axis: 5)).count == 2)
     }
 
+    /// Two days in one town with a few pictures of each are one post, and nothing gets lost.
+    /// A day with more to tell is a story by itself, and so is one of another stay. (Two of three
+    /// pictures at most are gathered with their journey: `gather`.)
+    @Test func twoSmallPostsOfAShortStayAreOne() throws {
+        let towns = try GazetteerFixture.resolver([
+            GazetteerFixture.town("Great Haven", 12, 20, population: 330_000),
+            GazetteerFixture.town("North Haven", 14, 20, population: 330_000),
+        ])
+        let others = (0..<10).map {
+            [Shot(id: "o\($0)", minute: -Double(100 + 9 * $0) * 24 * 60, axis: 20 + $0, isOut: false)]
+        }
+        let day = 24 * 60.0, first = Self.shots(4, "a", from: 0, axis: 0)
+        func told(
+            _ second: [Shot], _ third: [Shot] = [], in town: String = "Great Haven",
+            holiday: String? = nil, now: Double = 40
+        ) -> [Int] {
+            let posts = others + [first, second] + (third.isEmpty ? [] : [third])
+            let after = feed(
+                posts, places: [10: "Great Haven", 11: town, 12: "Great Haven"], towns: towns,
+                holidays: holiday.map { [11: $0] } ?? [:], now: now * day
+            ).after
+            return pictures(after).dropFirst(10).map(\.count)
+        }
+        let second = Self.shots(2, "b", from: 2 * day, axis: 5)
+        #expect(told(second) == [6])
+        #expect(told(Self.shots(2, "b", from: 3 * day + 60, axis: 5)) == [4, 2])
+        #expect(told(Self.shots(3, "b", from: 2 * day, axis: 5)) == [4, 3])
+        #expect(told(second, Self.shots(8, "c", from: day, axis: 8)) == [4, 2, 8])
+        #expect(told(second, holiday: "New Year's Eve") == [4, 2])
+        #expect(told(second, now: 2.5) == [4, 2], "the second day is not over")
+        let north = second.map { shot in var shot = shot; shot.north = 2; return shot }
+        #expect(told(north, in: "North Haven") == [4, 2])
+        let home = second.map { shot in var shot = shot; shot.isOut = false; return shot }
+        #expect(told(home) == [4, 2])
+    }
+
     /// A post that said where it was goes on saying it.
     @Test func theHeadingKeepsItsPlace() {
         let one = Self.shots(3, "a", from: 0, axis: 0), two = Self.shots(3, "b", from: 60, axis: 8)

@@ -1996,8 +1996,8 @@ public enum FeedRanker {
             gone: best.gone.union(repeats.taken), fuller: &fuller,
             assetsByID: withHearts, pageLaw: pageLaw, context: context
         )
-        // What a journey left over can be of a day that has a post of its own. The two are one,
-        // once nothing more comes to that day.
+        // What a journey left over can be of a day that has a post of its own, and a weekend can
+        // be two posts of a few pictures. The two are one, once nothing more comes to either.
         let dayless = tellTheOuting(
             selected: &selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,

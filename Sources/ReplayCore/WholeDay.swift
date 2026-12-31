@@ -249,15 +249,39 @@ extension FeedRanker {
                 && (journey.days.count <= 3 || !Set(journey.ids.compactMap(book.day))
                     .isDisjoint(with: day.ids.compactMap(book.day)))
         }
+        /// The days away from home that each post of the feed tells.
+        let stays = !inItsJourney ? [] : (selected.map { prepared[$0].spec } + fuller.standing.map(\.post))
+            .filter { book.isAway($0.orderedAssetIDs) }
+            .map { (id: $0.id, days: Set($0.orderedAssetIDs.compactMap(book.day))) }
+        /// Two small posts of one town, two days apart at most, are one stay when no other post
+        /// tells of it.
+        func isAShortStay(_ one: Piece, _ two: Piece) -> Bool {
+            guard inItsJourney, !RuleSwitches.isDisabled("rank.shortStayIsOnePost"),
+                  one.index != nil, one.isAway, two.isAway, isOver(one), isOver(two),
+                  !namesItsDay(one), !namesItsDay(two),
+                  one.ids.count + two.ids.count <= mostOfAShortStay else { return false }
+            let first = min(one.days.lowerBound, two.days.lowerBound)
+            let last = max(one.days.upperBound, two.days.upperBound)
+            guard last - first <= 3,
+                  let town = ground(of: one.spec, assetsByID: assetsByID, context: context),
+                  town == ground(of: two.spec, assetsByID: assetsByID, context: context) else { return false }
+            return !stays.contains { stay in
+                stay.id != one.spec.id && stay.id != two.spec.id
+                    && stay.days.contains { first - 2...last + 2 ~= $0 }
+            }
+        }
         func pause(_ one: Piece, _ two: Piece) -> TimeInterval? {
             let small = min(one.ids.count, two.ids.count), both = one.ids.count + two.ids.count
-            guard !inItsJourney || one.index != nil && (isOneStory(one, two) || isOneStory(two, one)),
+            let isAStay = isAShortStay(one, two), reach = isAStay ? 2 : 1
+            guard !inItsJourney || isAStay
+                    || one.index != nil && (isOneStory(one, two) || isOneStory(two, one)),
                   two.index != nil, both <= (small <= 3 ? mostWithLeftovers : mostOfADay),
-                  one.days.lowerBound - 1 <= two.days.upperBound,
-                  two.days.lowerBound - 1 <= one.days.upperBound,
+                  one.days.lowerBound - reach <= two.days.upperBound,
+                  two.days.lowerBound - reach <= one.days.upperBound,
                   context.phone(of: one.spec) == context.phone(of: two.spec)
             else { return nil }
             let (pause, look) = book.between(one.ids, two.ids)
+            if isAStay { return pause }
             if one.wasSeen {
                 return two.ids.count <= 3 && pause <= OneNight.longestPause
                     && book.isTheNight(of: one.spec, two.spec) ? pause : nil
@@ -346,6 +370,9 @@ extension FeedRanker {
     private static let ofTheOtherFrames = EditorOverrides.double("WHOLE_CLIP", 0.1)
     private static let anotherView = 0.9
     private static let surelyMeant = EditorOverrides.double("WHOLE_DOUBT", 0.35)
+    /// Two posts of one stay may have so many pictures together to be one. A day with more is
+    /// a story by itself.
+    private static let mostOfAShortStay = Int(EditorOverrides.double("WHOLE_STAY", 6))
     /// So many hours apart two posts are still of one happening when the camera never rested.
     private static let goesOnFor = EditorOverrides.double("WHOLE_ON", 3)
     /// Of one day, pictures nearer than this show the same scene.
