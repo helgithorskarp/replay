@@ -231,6 +231,7 @@ extension AppModel {
                 var whole = post
                 whole.orderedAssetIDs.append("")
                 whole.madeOf = nil
+                var isNamedAnew = false
                 if post.archetype != .thenAndNow { whole.archetype = .heroShot }
                 if let namer, let facts = post.captionInputs, !facts.placeWasRead,
                    !newPlace.isDisjoint(with: post.orderedAssetIDs),
@@ -238,6 +239,7 @@ extension AppModel {
                     let name = namer.name(for: post.orderedAssetIDs.compactMap { known[$0] })
                     whole.captionInputs?.placeName = name.town
                     whole.captionInputs?.venueName = name.venue
+                    isNamedAnew = true
                 }
                 guard var now = whole.removing(
                     [""], assets: known, deviceTimeZone: .current,
@@ -254,7 +256,10 @@ extension AppModel {
                     (now.captionInputs, now.captionFamily) = (inputs, caption.copy.family)
                     now.captionNamesNothing = caption.namesNothing
                 }
-                return now
+                guard isNamedAnew, let namer else { return now }
+                // What it is made of has a say in whether a land is true of all of it.
+                (now.archetype, now.madeOf) = (post.archetype, post.madeOf)
+                return namer.finishing(now, of: members)
             }
         }.value
         func now(_ post: PostSpec) -> PostSpec {

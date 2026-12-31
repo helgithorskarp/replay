@@ -1704,6 +1704,54 @@ final class PassTests: XCTestCase {
         XCTAssertFalse(model.persisted.feedState.queue[0].headline.contains("Harbour"))
     }
 
+    /// Somebody moves a picture a little within a park, or at home, where they have few pictures.
+    /// The heading says what it says after every arrangement: the park, and not their town.
+    func testAPlaceThatWasPutRightIsSaidAsInEveryPost() async throws {
+        let park = [Coordinate(latitude: 44.6, longitude: -110.5), Coordinate(latitude: 44.75, longitude: -110.3)]
+        let town = Coordinate(latitude: 51.0632, longitude: -1.308)
+        // At home once a month, which makes it the home of a small library.
+        let records = (0..<10).map { at in
+            var record = Self.photograph("home-\(at)", minute: -at * 43_200)
+            record.coordinate = town
+            return record
+        } + park.enumerated().map { at, spot in
+            var record = Self.photograph("park-\(at)", minute: at * 60 - 20_000)
+            record.coordinate = spot
+            return record
+        }
+        let model = makeModel(
+            records, posts: [["park-0", "park-1"], ["home-0"]], read: ["park-0", "park-1", "home-0"]
+        )
+        for at in 0..<2 {
+            let members = model.persisted.feedState.queue[at].orderedAssetIDs
+                .compactMap { model.assetsByStableID[$0] }
+            var inputs = CaptionInputs(
+                startDate: members[0].creationDate, endDate: members.last!.creationDate, season: .spring,
+                deviceTimeZoneIdentifier: TimeZone.current.identifier, assetCount: members.count
+            )
+            inputs.venueName = at == 0 ? "Yellowstone" : nil
+            model.persisted.feedState.queue[at].captionInputs = inputs
+        }
+        model.persisted.feedState.readerChoices.love(model.persisted.feedState.queue[0], at: .now)
+        for at in model.persisted.assets.indices where ["park-1", "home-0"].contains(model.persisted.assets[at].stableID) {
+            model.persisted.assets[at].coordinate?.latitude += 0.002
+        }
+        model.rebuildAssetIndex()
+        // Without the last word the town is there, or this would prove nothing.
+        let namer = try PlaceNamer(
+            resolver: XCTUnwrap(AppModel.placeNames), assets: model.persisted.assets, signals: [:],
+            placeIdentity: .build(assets: model.persisted.assets, deviceTimeZone: .current),
+            deviceTimeZone: .current
+        )
+        XCTAssertNotNil(namer.name(for: [try XCTUnwrap(model.assetsByStableID["home-0"])]).town)
+        await model.tellAgain(newDay: [], newPlace: ["park-1", "home-0"])
+        let posts = model.persisted.feedState.queue
+        XCTAssertEqual(posts[0].headline, "Yellowstone")
+        XCTAssertEqual(model.persisted.feedState.readerChoices.loved.first?.post.headline, "Yellowstone")
+        XCTAssertNil(posts[1].captionInputs?.placeName, "nobody is told where they live")
+        XCTAssertEqual(posts[1].caption().place, nil)
+    }
+
     /// Cropped on another device, so the new picture is only in iCloud. It is read when there
     /// is Wi-Fi, and until then its post is what it was.
     func testACropThatIsOnlyInICloudIsReadWhenThereIsWiFi() async throws {
