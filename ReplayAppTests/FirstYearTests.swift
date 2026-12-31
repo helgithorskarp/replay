@@ -1,4 +1,5 @@
 #if DEBUG
+import os
 import Photos
 import ReplayCore
 import XCTest
@@ -141,6 +142,46 @@ final class FirstYearTests: XCTestCase {
         let night = model.nightPass()
         XCTAssertEqual(model.indexTask, night, "or nobody could call it off")
         await night.value
+    }
+
+    /// Photos does not answer, and the pass is given up. There is still a feed to be made,
+    /// and whoever comes back must not stay on the wait.
+    @MainActor
+    func testAFeedIsStillOwedWhenThePhotoLibraryNeverAnswered() async throws {
+        let model = makeModel([Self.day(2019), Self.day(2021)])
+        model.persistence = AppPersistence(root: FileManager.default.temporaryDirectory
+            .appending(path: "year-\(UUID().uuidString)"))
+        model.photoAuthorization = .authorized
+        AppModel.libraryAnswersWithin = .milliseconds(100)
+        defer { AppModel.libraryAnswersWithin = .seconds(60) }
+        // The pass stands still before it has the list of the library.
+        let isSilent = OSAllocatedUnfairLock(initialState: true)
+        model.embeddingLoad = Task {
+            while isSilent.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        model.begin(with: Self.start(2021))
+        XCTAssertNotNil(model.passWatchdogTask, "or nobody notices")
+        XCTAssertFalse(
+            model.persisted.checkpoint.hasDeferredLibraryChange,
+            "a pass that finds it there arranges everything twice"
+        )
+        for _ in 0..<100 where !model.isIndexing { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(model.isIndexing)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertFalse(model.passHasReadTheLibrary)
+        XCTAssertTrue(model.isBehind, "opened again, it is asked for")
+
+        let passes = model.passesEnteredThisProcess
+        model.lastPassHeartbeat = .now - .seconds(130)
+        model.ensurePassAlive()
+        isSilent.withLock { $0 = false }
+        for _ in 0..<500 where model.passesEnteredThisProcess == passes {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertGreaterThan(model.passesEnteredThisProcess, passes, "a wait that nobody ends")
+        model.passGeneration &+= 1
+        model.passWatchdogTask?.cancel()
+        model.indexTask?.cancel()
     }
 
     /// Killed right after the choice: the index still has the old feed.

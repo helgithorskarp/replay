@@ -58,11 +58,30 @@ extension AppModel {
         }
         phase = .indexing
         saveReaderSoon()
+        writeDownThatAFeedIsOwed()
         guard isIndexing else { return launchIndex(reason: .exclusionsChanged) }
         // What runs is making the old feed. It stops where it can, and this comes next.
         retainPendingIndexReason(.exclusionsChanged)
         indexTask?.cancel()
     }
+
+    /// The pass that makes it can wait for a photo library that never answers. It is given
+    /// up then, and whoever comes back to the app has to know that there is still a feed to
+    /// be made. Not written down at once: a pass that finds it there arranges everything
+    /// twice.
+    private func writeDownThatAFeedIsOwed() {
+        startPassWatchdogIfNeeded()
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.libraryAnswersWithin)
+            guard let self, phase == .indexing,
+                  !passHasReadTheLibrary || pendingIndexReason != nil,
+                  PipelineRules.retiresQueue(persisted.feedState) else { return }
+            persisted.checkpoint.hasDeferredLibraryChange = true
+        }
+    }
+
+    /// Shorter than a pass has before it is given up. A test does not wait so long.
+    static var libraryAnswersWithin = Duration.seconds(60)
 
     // MARK: What it is made of
 
