@@ -265,8 +265,9 @@ struct GatheredTests {
         #expect(told(Array(days.prefix(4)), far: [1], nowhere: [0]) == [["d0", "d6", "d9"], ["d3"]])
         // Whoever moves house in the middle of it has a month here and one there.
         #expect(told(days, far: [3, 4, 5]) == [["d0", "d3", "d6"], ["d9", "d12", "d15"]])
-        // Those that know no place are not far away.
+        // Those that know no place are not far away, and make no month of a journey.
         #expect(told(days, far: [1, 2], nowhere: [4, 5]) == [["d0", "d9", "d12", "d15"], ["d3"], ["d6"]])
+        #expect(told([0, 12, 15, 35, 44], far: [2], nowhere: [1, 3]) == [["d0", "d12", "d15"], ["d35"], ["d44"]])
         #expect(told((0..<12).map { Double($0 * 3) }, far: [1, 3, 5, 7, 9, 11]) == [
             ["d0", "d6", "d12", "d18"], ["d3", "d9", "d15", "d21"], ["d24", "d27", "d30", "d33"],
         ])

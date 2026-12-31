@@ -601,21 +601,24 @@ extension FeedRanker {
 
         /// A month as it is told: by itself where all of it was taken in one region, else one for
         /// each region that has enough. Where a region has too few of this month, those known to
-        /// have been taken there next fill it up, and then those that know no place, so a week
-        /// elsewhere leaves home its month. Where no region has enough the month stays as it was.
+        /// have been taken there next fill it up, so a week elsewhere leaves home its month. One
+        /// that knows no place may be of the region where most of the month was, and of no other.
+        /// Where no region has enough the month stays as it was.
         func months(of month: [Lone], from alone: [Lone], least: Int) -> [[Lone]] {
             var rest = month, told: [[Lone]] = []
             func without(_ gone: [Lone], _ all: [Lone]) -> [Lone] {
                 all.filter { one in !gone.contains { $0.index == one.index } }
             }
             while !rest.isEmpty {
-                let region = inOneRegion(rest)
+                let region = inOneRegion(rest), isMain = rest.count == month.count
                 var here = region
                 rest = without(region, rest)
                 let others = without(region + told.joined(), alone)
                 let near = inOneRegion(others, with: region.map(\.id))
-                for more in [near.filter { spots[$0.id] != nil }, near] where here.count < least {
-                    here = self.month(from: region + more, joining: [])
+                for isKnown in [true, false] where here.count < least && (isKnown || isMain) {
+                    here = self.month(
+                        from: region + near.filter { !isKnown || spots[$0.id] != nil }, joining: []
+                    )
                 }
                 guard here.count >= least else { continue }
                 told.append(here)
