@@ -297,6 +297,7 @@ final class AppModel {
     @ObservationIgnored var embeddingsCouldNotBeRead = false
     /// The small grey picture of each photo, for "is this the same shot".
     @ObservationIgnored var plates: [String: GreyPlate] = [:]
+    @ObservationIgnored var printsInMemory = PrintsInMemory()
     /// True once the current pass has attempted Vision on every planned
     /// asset, letting Core's streaming-readiness gate stand down so
     /// permanently unscorable media stops holding real stories back.

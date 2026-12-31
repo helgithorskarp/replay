@@ -241,6 +241,7 @@ extension AppModel {
                 plates[assetID] = plate
                 try? await persistence.appendPlate(assetID: assetID, plate: plate)
             }
+            printsInMemory.ids.insert(assetID)
         } else if persisted.signals[assetID] != nil {
             // Asked again only for its vector, and it is in iCloud today. What
             // was seen in it is still true, and so is the post it is in.
@@ -248,7 +249,9 @@ extension AppModel {
                 result.failureReason ?? Self.deferredFetchReason
         } else {
             persisted.cropHints.removeValue(forKey: assetID)
-            fullEmbeddings.removeValue(forKey: assetID)
+            if fullEmbeddings.removeValue(forKey: assetID) != nil {
+                printsInMemory.ids.insert(assetID)
+            }
             plates.removeValue(forKey: assetID)
             // Why it could not be looked at decides how it heals: something
             // went wrong and it is tried again, or its pixels are in iCloud
@@ -272,6 +275,7 @@ extension AppModel {
             // Said now and not at the end: this is the progress being lost.
             if Self.isOutOfRoom(error), !storageIsFull { storageIsFull = true }
         }
+        await exchangePrints()
         // Worker seconds, not wall clock: divided by the length of the pass
         // they give the width the phone really achieved.
         await StageProfiler.shared.record(

@@ -153,5 +153,6 @@ extension AppModel {
         photoLibrary.stopFetchingAhead()
         photoLibrary.invalidateAssetCache()
         DisplayImageCache.shared.purge()
+        Task { await exchangePrints(of: 1) }
     }
 }
