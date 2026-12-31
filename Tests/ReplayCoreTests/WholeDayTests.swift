@@ -92,7 +92,8 @@ struct WholeDayTests {
         _ posts: [[Shot]], leaving left: [Shot] = [], choices: ReaderChoices = ReaderChoices(),
         liked: Set<String> = [], gone: Set<String> = [], hidden: [Shot] = [], first: Bool = false,
         places: [Int: String] = [:], towns: PlaceNameResolver? = nil, holidays: [Int: String] = [:],
-        promised: [Shot] = [], standing: [Shot] = [], now: Double = 60 * 24 * 60, venues: [Int: String] = [:]
+        promised: [Shot] = [], standing: [Shot] = [], now: Double = 60 * 24 * 60, venues: [Int: String] = [:],
+        otherPhones: Set<Int> = []
     ) -> (before: [PostSpec], after: [PostSpec]) {
         // Somebody lives at one place and has been taking a picture a week there.
         var assets = (1...40).map { week in
@@ -189,12 +190,6 @@ struct WholeDayTests {
             context: context
         )
         #expect(went.count + selected.count + state.queue.count == before.count)
-        for (index, venue) in venues { prepared[index].spec.captionInputs?.venueName = venue }
-        let parts = FeedRanker.tellInParts(
-            selected: &selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
-            candidateRecipes: &recipes, assetsByID: byID, context: context
-        )
-        went += parts.gone
         let came = FeedRanker.completeTheDays(
             selected: selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
             candidateRecipes: &recipes, gone: gone, fuller: &fuller, assetsByID: byID, pageLaw: law,
@@ -205,10 +200,19 @@ struct WholeDayTests {
             candidateRecipes: &recipes, fuller: &fuller, inItsJourney: true, assetsByID: byID, pageLaw: law,
             context: context
         )
+        for (index, venue) in venues { prepared[index].spec.captionInputs?.venueName = venue }
+        for index in otherPhones { prepared[index].spec.provenance.eventIDs = ["day-elsewhere"] }
+        let parts = FeedRanker.tellInParts(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
+            candidateRecipes: &recipes, assetsByID: byID, context: context
+        )
         let after = told()
-        #expect(after.count + dayless.count + went.count == before.count + parts.born.count)
+        // Only what somebody hid does not come back with the rest of its day.
+        let isAll = choices.hidden.isEmpty
+        #expect(after.count + dayless.count + went.count + parts.gone.count == before.count + parts.born.count)
         #expect(Set(after.map(\.id)).count == after.count)
-        #expect(after.flatMap(\.orderedAssetIDs).count == before.flatMap(\.orderedAssetIDs).count + came.pictures)
+        #expect(!isAll || after.flatMap(\.orderedAssetIDs).count
+            == before.flatMap(\.orderedAssetIDs).count + came.pictures)
         #expect(Set(after.flatMap(\.orderedAssetIDs)).count == after.flatMap(\.orderedAssetIDs).count)
         return (before, after)
     }
@@ -650,6 +654,9 @@ struct WholeDayTests {
         #expect(feed([morning + more]).after.count == 2)
         #expect(feed([morning + more], venues: [0: "Great Park"]).after.count == 1)
         #expect(feed([Self.shots(14, "a", from: 0, axis: 0, every: 20)]).after.count == 1)
+        // The same number of posts with other pictures in them is no gain.
+        let two = [morning + Array(more.prefix(7)), Self.shots(2, "c", from: 13 * 60, axis: 24, faces: 0)]
+        #expect(pictures(feed(two).after) == pictures(feed(two).before))
         // Three of the evening are no post of their own.
         #expect(feed([Self.shots(11, "a", from: 0, axis: 0) + Self.shots(3, "b", from: 9 * 60, axis: 16)]).after.count == 1)
     }
@@ -661,19 +668,181 @@ struct WholeDayTests {
         #expect(feed([day]).after.map(\.orderedAssetIDs.count).sorted() == [9, 11])
     }
 
+    /// Three parts with a clear rest between them and nothing else that tells them apart: not
+    /// cut in the middle of one, only because that would make two halves.
+    @Test func aLongDayIsCutWhereItRested() {
+        let day = (0..<3).flatMap { Self.shots(8, "s\($0)", from: Double($0) * 170, axis: 8 * $0) }.map {
+            var shot = $0
+            // Each opens and ends on the same view, so what comes after a rest is nothing new.
+            if shot.id.hasSuffix("0") || shot.id.hasSuffix("7") { (shot.off, shot.axis) = (0, 0) }
+            return shot
+        }
+        let parts = feed([day]).after.map { Set($0.orderedAssetIDs.map { $0.prefix(2) }) }
+        #expect(parts.count == 3 && parts.allSatisfy { $0.count == 1 })
+    }
+
     /// What somebody loves stays whole, and a new part never takes the id of what was hidden.
     @Test func aPartIsNobodyElse() {
         let day = Self.wedding, whole = day.dressing + day.dancing
-        let post = Self.post("p0", whole, place: nil).spec
-        let loved = ReaderChoices(loved: [LovedPost(post: post, lovedAt: Self.start)])
-        #expect(feed([whole], choices: loved).after.count == 1)
+        #expect(feed([whole], choices: Self.loving(whole)).after.count == 1)
         let others = Self.shots(4, "old", from: -9_000, axis: 26)
         for number in 1...2 {
-            var old = Self.post("old", others, place: nil).spec
-            old.id = "post:p0#turn\(number)"
-            let hidden = ReaderChoices(hidden: [HiddenChoice(post: old, hiddenAt: Self.start, isStory: true)])
-            let after = feed([whole], choices: hidden, hidden: others).after
-            #expect(after.count == 2 && !after.contains { $0.id == old.id })
+            let old = Self.loving(others, as: "post:p0#turn\(number)").loved[0].post
+            for choices in [
+                ReaderChoices(hidden: [HiddenChoice(post: old, hiddenAt: Self.start, isStory: true)]),
+                Self.loving(others, as: old.id),
+            ] {
+                let after = feed([whole], choices: choices, hidden: others).after
+                #expect(after.count == 2 && !after.contains { $0.id == old.id })
+            }
         }
+    }
+
+    private static func loving(_ shots: [Shot], as id: String = "p0") -> ReaderChoices {
+        ReaderChoices(loved: [LovedPost(post: post(id, shots, place: nil).spec, lovedAt: start)])
+    }
+
+    /// The feed is made anew, and one post under the old id shows the whole day. The heart is on
+    /// the church, so that comes back as it was loved, and the rest of the day has its parts.
+    @Test func aLovedPartComesBackAndTheRestIsCut() throws {
+        let day = Self.wedding, whole = day.dressing + day.church + day.dancing
+        let church = [day.church[3]] + day.church[..<3] + day.church[4...]
+        for liked in [Set<String>(), ["p0"]] {
+            let after = feed([whole], choices: Self.loving(church), liked: liked).after
+            #expect(after.count == 3)
+            let loved = try #require(after.first { $0.id == "p0" })
+            #expect(loved.orderedAssetIDs == church.map(\.id))
+            #expect(Set(after.map { Set($0.orderedAssetIDs) })
+                == Set([day.dressing, day.church, day.dancing].map { Set($0.map(\.id)) }))
+        }
+        // A post as an older version told it: the dressing and the dancing under one heart.
+        let both = day.dressing + day.dancing
+        let after = feed([whole], choices: Self.loving(both)).after
+        #expect(after.first { $0.id == "p0" }?.orderedAssetIDs == both.map(\.id) && after.count == 2)
+        // One of the day that nobody loved is no reason to break a loved post up, nor to lose it.
+        #expect(feed([whole], choices: Self.loving(Array(whole.dropLast()))).after.count == 1)
+    }
+
+    /// One part was loved in a post of its own. It says when it was, so the two around it are
+    /// still told apart, and nobody touches it.
+    @Test func aLovedPostBetweenTheTwo() throws {
+        let day = Self.wedding, church = Array(day.church.reversed())
+        let after = feed([church, day.dressing + day.dancing], choices: Self.loving(church, as: "p0")).after
+        #expect(after.first { $0.id == "p0" }?.orderedAssetIDs == church.map(\.id))
+        #expect(after.map(\.orderedAssetIDs.count).sorted() == [7, 8, 8])
+        // The way there was in the other post, and too short for one. Then all stays as it was.
+        let way = feed([Array(day.church.dropFirst(2)), day.dressing + day.church.prefix(2) + day.dancing],
+                       choices: Self.loving(Array(day.church.dropFirst(2)))).after
+        #expect(way.count == 2)
+    }
+
+    /// The day is not cut between two pictures under one heart, or no post would show both.
+    @Test func aSmallHeartIsNotCutInTwo() {
+        let day = Self.wedding, pair = [day.dressing[6], day.church[0]]
+        let after = feed([day.dressing + day.church + day.dancing], choices: Self.loving(pair)).after
+        #expect(after.map(\.orderedAssetIDs.count).sorted() == [8, 15])
+        #expect(after.first { $0.id == "p0" }?.orderedAssetIDs.contains("church0") == true)
+    }
+
+    /// The id says nothing of other photographs, and nobody else wears their heart.
+    @Test func aHeartIsNotOnWhatOnlyHasItsId() {
+        let day = Self.wedding, others = Self.shots(5, "old", from: -9_000, axis: 26)
+        let after = feed([day.dressing + day.church + day.dancing], choices: Self.loving(others), hidden: others).after
+        #expect(after.count == 3 && !after.contains { $0.id == "p0" })
+    }
+
+    /// Stops of four pictures, so many hours and degrees apart, that have nothing in common.
+    private static func stops(_ count: Int, hours: Double, north: Double, more: Int = 0) -> [Shot] {
+        (0..<count).flatMap { stop in
+            var its = shots(4 + (stop == 0 ? more : 0), "s\(stop)", from: Double(stop) * (30 + hours * 60), axis: 5 * stop)
+            for at in its.indices { its[at].north = Double(stop % 2) * north }
+            return its
+        }
+    }
+
+    /// A walk from one place to the next in one town is one outing. Only what is too long for a
+    /// post is told in two, and by the clock.
+    @Test func aWalkThroughATownIsNoTurn() throws {
+        #expect(feed([Self.stops(3, hours: 0.75, north: 0.015, more: 1)]).after.count == 1)
+        let sea = Self.stops(4, hours: 0.75, north: 0.015, more: 1), order = sea.map(\.id)
+        let after = feed([sea]).after
+        #expect(after.count == 2)
+        let first = try #require(after.first { $0.orderedAssetIDs.contains("s00") }).orderedAssetIDs
+        #expect(Set(first) == Set(order.prefix(first.count)) && (4...13).contains(first.count))
+        // To the next town, or a long rest and then something else, is a turn.
+        #expect(feed([Self.stops(3, hours: 0.75, north: 0.2, more: 1)]).after.count == 2)
+        #expect(feed([Self.stops(3, hours: 1.5, north: 0, more: 1)]).after.count == 2)
+    }
+
+    /// Somebody opens the app at noon. The two posts of the morning are its two parts, and not
+    /// some of the first with the second.
+    @Test func twoPostsBecomeTheTwoParts() {
+        let day = Self.wedding
+        let after = feed([Array(day.dressing[..<5]) + day.church, Array(day.dressing[5...])], now: 6 * 60).after
+        #expect(Set(after.map { Set($0.orderedAssetIDs) })
+            == Set([day.dressing, day.church].map { Set($0.map(\.id)) }))
+    }
+
+    /// However often a day turned, it has no more parts than its length asks for.
+    @Test func aDayHasNoMorePartsThanItIsLong() {
+        #expect(feed([Self.stops(4, hours: 2, north: 0.2, more: 1)]).after.count == 2)
+        #expect(feed([Self.stops(5, hours: 2, north: 0.2, more: 2)]).after.count == 3)
+        // Nor fewer posts than it had.
+        let lone = (0..<3).map { [Shot(id: "l\($0)", minute: 700 + Double($0) * 130, axis: 28 + $0, faces: 0, isOut: false)] }
+        #expect(feed([Self.stops(3, hours: 2, north: 0, more: 1)] + lone).after.count == 4)
+    }
+
+    /// In a small library the parts of the day do not all stand at its end. Something else stands
+    /// between them, and the last post stays the last.
+    @Test func otherPostsStandBetweenTheParts() {
+        let day = Self.wedding, whole = day.dressing + day.church + day.dancing
+        func order(_ others: Int, at place: Int) -> [String] {
+            var posts = (0..<others).map {
+                [Shot(id: "o\($0)", minute: -Double(100 + 9 * $0) * 24 * 60, axis: 20 + $0 % 10, isOut: false)]
+            }
+            posts.insert(whole, at: place)
+            return feed(posts).after.map { $0.orderedAssetIDs.count == 1 ? "." : String($0.orderedAssetIDs.contains("dress0") ? "1" : $0.orderedAssetIDs.contains("church0") ? "2" : "3") }
+        }
+        // The church keeps the place of the whole, for it has more of it than the others.
+        #expect(order(10, at: 8).joined() == "...2...1...3.")
+        #expect(order(10, at: 0).joined() == "2....1.....3.")
+        // Where there is hardly anything else they follow each other as they were.
+        #expect(order(2, at: 1).joined() == ".123.")
+        #expect(order(0, at: 0).joined() == "123")
+    }
+
+    /// What another phone saw in another town, the animal, the last hours of an evening, a day
+    /// with a name: none of it is taken apart or put together here.
+    @Test func whatElseADayIsAskedFor() {
+        let day = Self.wedding, both = day.dressing + day.dancing
+        let there = Self.shots(4, "there", from: 180, axis: 26), cat = Self.shots(4, "cat", from: 180, axis: 26, animal: true)
+        for (posts, phones) in [([both, there], Set([1])), ([both, cat], [])] {
+            let after = feed(posts, otherPhones: phones).after
+            #expect(after.count == 3 && after.contains { $0.orderedAssetIDs == posts[1].map(\.id) })
+        }
+        // Dancing until after midnight belongs to the evening, and alone it would be another date.
+        let late = Self.shots(8, "late", from: 14.5 * 60, axis: 16)
+        #expect(feed([day.dressing + late]).after.count == 1)
+        #expect(feed([both], holidays: [0: "New Year's Day"]).after.allSatisfy { $0.captionInputs?.holiday != nil })
+    }
+
+    /// Where a day that never turned rested most is not known before it is over. A turn is one
+    /// whatever comes after it.
+    @Test func aDayThatGoesOnIsOnlyCutWhereItTurned() {
+        let long = Self.shots(20, "a", from: 0, axis: 0), day = Self.wedding
+        #expect(feed([long], now: 5 * 60).after.count == 1)
+        #expect(feed([long], now: 28 * 60).after.count == 2)
+        #expect(feed([day.dressing + day.church], now: 6 * 60).after.count == 2)
+    }
+
+    /// Some of what was hidden may stand among much else. By itself it would be back, so when
+    /// the day is cut the reader sees the rest of it.
+    @Test func whatWasHiddenIsNoPartByItself() {
+        let day = Self.wedding
+        let hidden = ReaderChoices(hidden: [HiddenChoice(
+            post: Self.post("gone", Array(day.dancing.prefix(4)), place: nil).spec, hiddenAt: Self.start, isStory: true
+        )])
+        #expect(pictures(feed([day.dressing + day.dancing], choices: hidden).after).map(Set.init)
+            == [Set(day.dressing.map(\.id))])
     }
 }

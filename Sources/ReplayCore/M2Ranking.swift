@@ -1979,15 +1979,6 @@ public enum FeedRanker {
         reached.forEach {
             rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-with-its-outing")
         }
-        let turned = tellInParts(
-            selected: &selected, prepared: &prepared, descriptors: &descriptors,
-            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
-            assetsByID: withHearts, context: context
-        )
-        turned.gone.forEach {
-            rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-by-the-parts-of-its-day")
-        }
-        base = withScores(base, for: prepared.indices)
         let completed = completeTheDays(
             selected: selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
@@ -2034,6 +2025,15 @@ public enum FeedRanker {
         letFillerWait(
             in: &selected, prepared: prepared, assetsByID: withHearts, context: context
         )
+        let turned = tellInParts(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            assetsByID: withHearts, context: context
+        )
+        turned.gone.forEach {
+            rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-by-the-parts-of-its-day")
+        }
+        base = withScores(base, for: prepared.indices)
         if repeats.frames + repeats.withdrawn.count + repeats.sources
             + repeats.betterTakes.count > 0 {
             warnings.append(

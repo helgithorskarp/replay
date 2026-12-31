@@ -82,6 +82,17 @@ extension FeedRanker {
             return isOfOneDate(headed(evening, with: late.orderedAssetIDs))
         }
 
+        /// Whether these pictures of a post alone have its date over them, and the name of its
+        /// holiday. What was left of an evening after midnight would be told as the next day.
+        func keepsItsWords(_ spec: PostSpec, showing ids: [String]) -> Bool {
+            var part = spec
+            part.orderedAssetIDs = ids
+            FeedRanker.refreshCaptionAfterTrim(&part, assetsByID: assetsByID, context: context)
+            guard let whole = spec.captionInputs, let own = part.captionInputs else { return true }
+            return (whole.holiday == nil || whole.holiday == own.holiday)
+                && TimePlaceCaption.localEnds(whole).start == TimePlaceCaption.localEnds(own).start
+        }
+
         func look(_ id: String, _ other: String) -> Double {
             guard let one = context.signals[id]?.look, let two = context.signals[other]?.look
             else { return 2 }
@@ -163,12 +174,12 @@ extension FeedRanker {
     /// Whether a post tells a day, or a few of a journey, and nobody has judged it yet. One that
     /// was put together from a month tells a day too where all of it is of that day.
     private static func mayBeCompleted(
-        _ spec: PostSpec, book: DayBook, isAJourney: Bool = false
+        _ spec: PostSpec, book: DayBook, isAJourney: Bool = false, lovedOrNot: Bool = false
     ) -> Bool {
         let context = book.context, state = context.feedState, choices = state.readerChoices
         return spec.archetype != .thenAndNow
             && (isAJourney || isAboutADay(spec) || Set(spec.orderedAssetIDs.map(book.day)).count == 1)
-            && !choices.isLoved(spec) && !state.likedPostIDs.contains(spec.id)
+            && (lovedOrNot || !choices.isLoved(spec) && !state.likedPostIDs.contains(spec.id))
             && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
             && !spec.orderedAssetIDs.contains { context.prints.contains($0) || context.arrived.contains($0) }
     }
@@ -608,24 +619,25 @@ extension FeedRanker {
 /// post of the same day. On a wedding from morning to night that made one post of the dressing
 /// and the dancing, and another of the church between the two. Where a post has become too full,
 /// its day is laid out by the clock once more and cut where it really turned: somebody went
-/// somewhere else, or put the phone away for long, or what came after a pause looks like nothing
+/// to another town, or put the phone away for long, or what came after a pause looks like nothing
 /// before it. No picture comes or goes. The first feed is asked too, because what somebody has
-/// read there stays as it is.
+/// read there stays as it is. It comes last: whatever joins posts would join the parts again.
 extension FeedRanker {
     /// A post this full is looked at, and one with more than the second of them is too long
     /// even where the day never turned.
     private static let tooFull = Int(EditorOverrides.double("PARTS_FROM", Double(mostOfADay + 1)))
     private static let muchTooFull = mostWithLeftovers
-    /// So many pictures are a post by themselves.
+    /// So many pictures are a post by themselves. A day has a part for every so many.
     private static let leastOfAPart = 4
+    private static let usualPart = Int(EditorOverrides.double("PARTS_USUAL", 7))
     private static let mostPartsOfADay = 6
-    /// Kilometres to another place, after half an hour without a photograph.
-    private static let anotherPlace = 1.0
+    /// Kilometres to another town, after half an hour without a photograph.
+    private static let anotherTown = EditorOverrides.double("PARTS_FAR", 10)
     private static let onTheWay = 0.5
     /// Hours of rest that part a day in one place, and those that do where it also looks
     /// different from then on.
     private static let longRest = 4.0
-    private static let shortRest = EditorOverrides.double("PARTS_REST", 0.6)
+    private static let shortRest = EditorOverrides.double("PARTS_REST", 1.25)
     private static let anotherLook = EditorOverrides.double("PARTS_LOOK", 0.75)
 
     /// Returns the posts that went and the ones that are new.
@@ -639,10 +651,16 @@ extension FeedRanker {
               selected.contains(where: { prepared[$0].spec.orderedAssetIDs.count >= tooFull })
         else { return ([], []) }
         let book = DayBook(assetsByID: assetsByID, context: context)
-        var posts: [Int: [Int]] = [:]
-        for index in selected where mayBeCompleted(prepared[index].spec, book: book) {
-            let days = Set(prepared[index].spec.orderedAssetIDs.compactMap(book.day))
-            if days.count == 1, let day = days.first { posts[day, default: []].append(index) }
+        let choices = context.feedState.readerChoices, hearts = choices.loved.map(\.post)
+        // By day. The pictures of another phone are a day of their own, and so are those of an animal.
+        var posts: [String: [Int]] = [:]
+        for index in selected where mayBeCompleted(prepared[index].spec, book: book, lovedOrNot: true) {
+            let spec = prepared[index].spec, days = Set(spec.orderedAssetIDs.compactMap(book.day))
+            guard days.count == 1, let day = days.first,
+                  !context.feedState.likedPostIDs.contains(spec.id) || hearts.contains(where: { $0.id == spec.id })
+            else { continue }
+            let isAnimal = book.isAboutAnimals(spec.orderedAssetIDs)
+            posts["\(day) \(context.phone(of: spec)) \(isAnimal)", default: []].append(index)
         }
         var gone: [Int] = [], born: [Int] = []
         for (_, its) in posts.sorted(by: { $0.key < $1.key })
@@ -651,61 +669,96 @@ extension FeedRanker {
             let grounds = Set(its.map { prepared[$0].spec.captionInputs?.venueName })
             let ids = Set(its.flatMap { prepared[$0].spec.orderedAssetIDs })
                 .sorted { (book.date($0), $0) < (book.date($1), $1) }
+            let old = its.map { prepared[$0] }, told = old.map { Set($0.spec.orderedAssetIDs) }
+            // A heart is on photographs. A post that only has the id of a loved one is not loved.
+            let loved = told.filter { ids in hearts.contains { Set($0.orderedAssetIDs) == ids } }
             guard grounds.count > 1 || grounds.contains(nil),
-                  case let parts = parts(of: ids, book: book), parts.count > 1 else { continue }
-            // Each part goes on in the post that shows most of it, and the others are new.
+                  case let turned = parts(of: ids, forAsManyAs: its.count, book: book),
+                  case let parts = keepingWhatIsLoved(turned.parts, hearts: hearts, book: book),
+                  // As many posts as before are better where each is one part now, or one was too long.
+                  parts.count > 1, parts.count > its.count || parts.count == its.count
+                      && (turned.isAll || told.contains { $0.count > muchTooFull }),
+                  Set(parts.map { Set($0) }) != Set(told),
+                  Set(loved).isSubset(of: parts.map { Set($0) }), parts.allSatisfy({ part in
+                      old.indices.allSatisfy {
+                          told[$0].isDisjoint(with: part) || book.keepsItsWords(old[$0].spec, showing: part)
+                      }
+                  }) else { continue }
+            // Each part goes on in the post that shows most of it, and the others are new. Only
+            // what somebody loved goes on under the id that they loved it by.
             let shared = parts.indices.flatMap { part in
-                its.enumerated().map { order, index in
-                    (part: part, index: index, order: order,
-                     count: prepared[index].spec.orderedAssetIDs.count(where: parts[part].contains))
+                told.indices.map { (part: part, from: $0, count: told[$0].intersection(parts[part]).count) }
+            }.filter { $0.count > 0 }.sorted { ($1.count, $0.part, $0.from) < ($0.count, $1.part, $1.from) }
+            var home: [Int: Int] = [:]
+            for isLoved in [true, false] {
+                for one in shared where home[one.part] == nil && !home.values.contains(one.from) {
+                    let loved = hearts.filter { $0.id == old[one.from].spec.id }.map {
+                        Set($0.orderedAssetIDs).intersection(ids)
+                    }
+                    if loved.isEmpty != isLoved, loved.allSatisfy({ !$0.isEmpty && $0.isSubset(of: parts[one.part]) }) {
+                        home[one.part] = one.from
+                    }
                 }
-            }.filter { $0.count > 0 }.sorted { ($1.count, $0.part, $0.order) < ($0.count, $1.part, $1.order) }
-            var free = its, home: [Int: Int] = [:]
-            for one in shared where home[one.part] == nil && free.contains(one.index) {
-                home[one.part] = one.index
-                free.removeAll { $0 == one.index }
             }
-            let old = its.map { prepared[$0] }
-            for (number, part) in parts.enumerated() {
-                guard let from = shared.first(where: { $0.part == number }) else { continue }
-                let index = home[number] ?? prepared.count
+            var whole: [Int] = []
+            // What was hidden may stand among much else, but it is not back by itself.
+            for (number, part) in parts.enumerated() where !choices.mostlyRepeatsAHiddenStory(part) {
+                guard let from = home[number] ?? shared.first(where: { $0.part == number })?.from else { continue }
+                let index = home[number] == nil ? prepared.count : its[from]
                 if home[number] == nil {
                     prepared.append(anotherPart(
-                        of: old[from.order], showing: part, from: number + 1, among: prepared, context: context
+                        of: old[from], showing: part, from: number + 1, among: prepared, context: context
                     ))
-                    descriptors.append(descriptors[from.index])
+                    descriptors.append(descriptors[its[from]])
                     candidateAssetSets.append([])
                     candidateRecipes.append("")
                     born.append(index)
                 }
-                let first = home[number] == nil ? nil : prepared[index].spec.orderedAssetIDs.first
-                let opener = first.flatMap { part.contains($0) ? $0 : nil }
-                    ?? openingFrame(of: part, desk: book.desk) ?? part[0]
+                whole.append(index)
+                if home[number] != nil, told[from] == Set(part) { continue }
+                let events = Set(part.compactMap { context.eventOfAsset[$0] }).sorted()
+                if !events.isEmpty {
+                    (prepared[index].spec.provenance.eventIDs, prepared[index].candidate.eventIDs) = (events, events)
+                }
+                if old[from].spec.archetype == .heroShot {
+                    (prepared[index].spec.archetype, prepared[index].candidate.archetype) = (.montage, .montage)
+                }
                 prepared[index].spec.madeOf = nil
                 prepared[index].spec.layout = nil
                 for other in old {
                     prepared[index].spec.cropRects.merge(other.spec.cropRects) { own, _ in own }
                     prepared[index].spec.videoTrims.merge(other.spec.videoTrims) { own, _ in own }
                 }
+                let isAsLoved = hearts.contains { part.starts(with: $0.orderedAssetIDs) }
+                let first = isAsLoved ? part[0] : home[number] == nil ? nil : prepared[index].spec.orderedAssetIDs.first
+                let opener = first.flatMap { part.contains($0) ? $0 : nil }
+                    ?? openingFrame(of: part, desk: book.desk) ?? part[0]
                 reseat(
                     [opener] + part.filter { $0 != opener }, at: index, prepared: &prepared,
                     descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
                     candidateRecipes: &candidateRecipes, assetsByID: assetsByID, context: context
                 )
             }
-            gone += free
+            let place = (selected.firstIndex(where: its.contains) ?? 0) + 1
+            selected.insert(contentsOf: whole.filter { !its.contains($0) }, at: place)
+            gone += its.filter { !whole.contains($0) }
+            selected.removeAll(where: gone.contains)
+            func start(_ at: Int) -> Date { prepared[at].spec.orderedAssetIDs.map(book.date).min() ?? .distantPast }
+            setApart(
+                selected.filter { prepared[$0].spec.orderedAssetIDs.allSatisfy { book.day($0) == book.day(ids[0]) } }
+                    .sorted { (start($0), $0) < (start($1), $1) },
+                in: &selected, window: max(1, context.configuration.occasionSpacingPositions)
+            )
         }
-        selected.removeAll(where: Set(gone).contains)
-        weave(
-            born, into: &selected, prepared: prepared, assetsByID: assetsByID, context: context,
-            isAboutCompanion: { book.isAboutAnimals($0.orderedAssetIDs) }
-        )
         return (gone, born)
     }
 
     /// The pictures of a day, in the order they were taken, cut where the day turned. The
-    /// clearest turns come first, and every part keeps enough for a post.
-    private static func parts(of ids: [String], book: DayBook) -> [[String]] {
+    /// clearest turns come first, and every part keeps enough for a post. Also whether it is
+    /// cut at all of them.
+    private static func parts(
+        of ids: [String], forAsManyAs posts: Int, book: DayBook
+    ) -> (parts: [[String]], isAll: Bool) {
         /// Hours without a photograph before this one.
         let rests = [0] + zip(ids, ids.dropFirst()).map { book.silence([$0], [$1]) / anHour }
         /// How clearly the day turns at this picture, or nil.
@@ -714,7 +767,7 @@ extension FeedRanker {
             func spot(_ id: String) -> Coordinate? { book.assetsByID[id]?.coordinate }
             if rest >= onTheWay, let start = before.reversed().lazy.compactMap(spot).first,
                let end = after.lazy.compactMap(spot).first,
-               ReplayGeography.distanceKilometers(from: start, to: end) >= anotherPlace { return 24 + rest }
+               ReplayGeography.distanceKilometers(from: start, to: end) >= anotherTown { return 24 + rest }
             if rest >= longRest { return rest }
             let isAnotherLook = before.suffix(leastOfAPart).allSatisfy { one in
                 after.prefix(leastOfAPart).allSatisfy { book.look(one, $0) >= anotherLook }
@@ -722,18 +775,65 @@ extension FeedRanker {
             return rest >= shortRest && isAnotherLook ? rest : nil
         }
         var cuts = [0, ids.count]
+        let most = min(mostPartsOfADay, max(2, posts, ids.count / usualPart))
         let turns = ids.indices.dropFirst().compactMap { at in turn(at: at).map { (at: at, by: $0) } }
-        for next in turns.sorted(by: { ($1.by, $0.at) < ($0.by, $1.at) }) where cuts.count <= mostPartsOfADay {
+        for next in turns.sorted(by: { ($1.by, $0.at) < ($0.by, $1.at) }) where cuts.count <= most {
             let trial = (cuts + [next.at]).sorted()
             if zip(trial, trial.dropFirst()).allSatisfy({ $1 - $0 >= leastOfAPart }) { cuts = trial }
         }
         // What never turned and is more than anybody swipes through parts where it rested most.
-        while cuts.count <= mostPartsOfADay,
-              let long = zip(cuts, cuts.dropFirst()).first(where: { $1 - $0 > muchTooFull }),
-              let widest = (long.0 + leastOfAPart...long.1 - leastOfAPart).max(by: { rests[$0] < rests[$1] }) {
+        // Nobody knows where that is before the day is over.
+        let isOver = ids.allSatisfy { book.context.referenceDate.timeIntervalSince(book.date($0)) >= 24 * anHour }
+        while isOver, cuts.count <= mostPartsOfADay,
+              let long = zip(cuts, cuts.dropFirst()).first(where: { $1 - $0 > muchTooFull }) {
+            let places = Array(long.0 + leastOfAPart...long.1 - leastOfAPart)
+            // Of rests much alike one that leaves two posts and not three.
+            let clear = places.filter { place in places.allSatisfy { rests[$0] <= 2 * rests[place] } }
+            let halves = clear.filter { max($0 - long.0, long.1 - $0) <= muchTooFull }
+            guard let widest = (halves.isEmpty ? clear : halves).max(by: { rests[$0] < rests[$1] }) else { break }
             cuts = (cuts + [widest]).sorted()
         }
-        return zip(cuts, cuts.dropFirst()).map { Array(ids[$0..<$1]) }
+        return (zip(cuts, cuts.dropFirst()).map { Array(ids[$0..<$1]) }, turns.allSatisfy { cuts.contains($0.at) })
+    }
+
+    /// The same parts, but what somebody loved of this day is one of them, as they loved it.
+    /// Two or three pictures are no part, so there the day is not cut between them.
+    private static func keepingWhatIsLoved(
+        _ parts: [[String]], hearts: [PostSpec], book: DayBook
+    ) -> [[String]] {
+        var loved: [[String]] = [], rest = parts
+        for heart in hearts where parts.count > 1 && Set(heart.orderedAssetIDs.compactMap(book.day)).count == 1 {
+            let theirs = heart.orderedAssetIDs.filter(Set(rest.joined()).contains)
+            let touched = rest.indices.filter { !Set(theirs).isDisjoint(with: rest[$0]) }
+            guard let first = touched.first, let last = touched.last,
+                  Set(loved.joined()).isDisjoint(with: heart.orderedAssetIDs) else { continue }
+            if theirs.count < leastOfAPart {
+                rest.replaceSubrange(first...last, with: [Array(rest[first...last].joined())])
+            } else {
+                // Too few that are left of a part stay with them.
+                rest = rest.map { $0.filter { !theirs.contains($0) } }
+                loved.append(theirs + rest.filter { $0.count < leastOfAPart }.joined())
+                rest.removeAll { $0.count < leastOfAPart }
+            }
+        }
+        func start(_ part: [String]) -> Date { part.map(book.date).min() ?? .distantPast }
+        return (loved + rest).sorted { start($0) < start($1) }
+    }
+
+    /// Puts other posts between those of one day, given by the clock, the one that stood first in front of the
+    /// others. In a short feed they begin sooner, or they would all stand at its end. The last
+    /// post stays the last. Where there is too little else they follow each other by the clock.
+    private static func setApart(_ day: [Int], in selected: inout [Int], window: Int) {
+        guard day.count > 1, let first = selected.firstIndex(where: day.contains) else { return }
+        let others = selected.filter { !day.contains($0) }, gaps = day.count - 1
+        let room = others.count - 1, isAlone = room < gaps
+        let head = isAlone ? min(first, others.count) : min(first, max(0, room - 3 * gaps))
+        let span = isAlone ? 0 : min(room - head, window * gaps)
+        let order = isAlone ? day : [selected[first]] + day.filter { $0 != selected[first] }
+        selected = others
+        for (turn, index) in order.enumerated().reversed() {
+            selected.insert(index, at: head + turn * span / gaps)
+        }
     }
 
     /// A post for a part of the day that has none. Two posts with one id end the app, and under
@@ -744,12 +844,11 @@ extension FeedRanker {
     ) -> PreparedPost {
         let choices = context.feedState.readerChoices
         let standing = Set(others.map(\.spec.id) + context.feedState.queue.map(\.id))
-        let chosen = choices.loved.map { ($0.post.id, $0.post.orderedAssetIDs) }
-            + choices.hidden.map { ($0.post.id, $0.post.orderedAssetIDs) }
+            .union(choices.hidden.map(\.post.id)).union(context.feedState.hiddenPostIDs ?? [])
         var number = first
         func name() -> String { "\(post.candidate.id)#turn\(number)" }
-        while standing.contains("post:\(name())") || chosen.contains(where: { id, theirs in
-            id == "post:\(name())" && ids.count(where: theirs.contains) * 2 < ids.count
+        while standing.contains("post:\(name())") || choices.loved.contains(where: {
+            $0.id == "post:\(name())" && !Set($0.post.orderedAssetIDs).isSubset(of: ids)
         }) { number += 1 }
         var part = post
         part.candidate.id = name()
@@ -760,11 +859,6 @@ extension FeedRanker {
         part.spec.seed = part.candidate.noveltySeed
         part.spec.provenance.candidateID = part.candidate.id
         part.spec.provenance.clusterID += ":turn-\(number)"
-        let events = Set(ids.compactMap { context.eventOfAsset[$0] })
-        if !events.isEmpty {
-            part.spec.provenance.eventIDs = events.sorted()
-            part.candidate.eventIDs = events.sorted()
-        }
         return part
     }
 }
