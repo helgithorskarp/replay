@@ -485,9 +485,12 @@ extension AppModel {
         let filmsOnTheirWay = OSAllocatedUnfairLock(initialState: Set<String>())
         var isCalledOff = false
         let hadWiFi = DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork
+        // On a phone that is dangerously hot it stands still, as the looking does, but for
+        // what the reader is about to get to.
+        var isTooHot: Bool { PhoneState.heat == .critical && !isWaiting && !isShortOfPosts }
         await withTaskGroup(of: ReadPhotograph?.self) { group in
             @MainActor func dispatch() {
-                let wanted = width()
+                let wanted = isTooHot ? 0 : width()
                 lanesReading += wanted - lanes
                 lanes = wanted
                 while running < lanes, !isOutdated(), let record = waiting.first {
@@ -547,7 +550,8 @@ extension AppModel {
                     }
                 }
             }
-            /// Somebody looks at the clock while every lane waits for iCloud.
+            /// Somebody looks at the clock while every lane waits for iCloud, or for the phone
+            /// to cool down.
             func tick() {
                 group.addTask {
                     try? await Task.sleep(for: .milliseconds(250))
@@ -556,7 +560,8 @@ extension AppModel {
             }
             dispatch()
             tick()
-            while running > 0, let answer = await group.next() {
+            while running > 0 || !waiting.isEmpty && !isCalledOff && !isOutdated(),
+                  let answer = await group.next() {
                 guard !Task.isCancelled, passGen == passGeneration else {
                     group.cancelAll()
                     return
@@ -573,7 +578,14 @@ extension AppModel {
                     (Array(coming.values) + sent.values).forEach { $0.cancel() }
                     for id in filmsOnTheirWay.withLock({ $0 }) { films[id]?.cancel() }
                 }
-                if answer == nil, !isCalledOff { tick() }
+                if answer == nil, !isCalledOff {
+                    tick()
+                    if running == 0 {
+                        // Standing still on purpose is not a pass that hangs.
+                        notePassHeartbeat()
+                        dispatch()
+                    }
+                }
                 guard var result = answer else { continue }
                 sent[result.assetID] = nil
                 films[result.assetID] = nil

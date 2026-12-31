@@ -294,6 +294,58 @@ final class PassTests: XCTestCase {
         XCTAssertTrue(hasEnded)
     }
 
+    // MARK: The heat
+
+    /// Reading costs more than all the looking does together. On a phone that is dangerously
+    /// hot it stands still too, but for the posts the reader is about to get to.
+    func testAPhoneTooHotReadsOnlyWhatComesNext() async throws {
+        defer { PhoneState.tell() }
+        let ids = (0..<24).map { "p\($0)" }
+        func model() -> AppModel {
+            makeModel(
+                ids.enumerated().map { Self.photograph($1, minute: $0 * 5) }, posts: ids.map { [$0] }
+            )
+        }
+        func standsStill(_ phone: AppModel) async throws -> Int {
+            _ = await ends(within: 10) {
+                while phone.isShortOfPosts || phone.lanesReading > 0 {
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+            }
+            let ready = phone.clearedDepth
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertEqual(phone.clearedDepth, ready, "it stands still")
+            let heartbeat = try XCTUnwrap(phone.lastPassHeartbeat)
+            XCTAssertLessThan(heartbeat.duration(to: .now), .seconds(0.9), "on purpose")
+            return ready
+        }
+        PhoneState.tell(["REPLAY_HEAT": "critical"])
+        let phone = model()
+        let reading = Task { await phone.readTheRestOfTheFeed(passGen: phone.passGeneration) }
+        let first = try await standsStill(phone)
+        XCTAssertTrue((9...12).contains(first), "\(first) posts ahead of somebody who begins")
+        // Somebody turns the pages, and never comes to an end that is only the heat's.
+        var reveal = StreamingRevealState()
+        reveal.isOpen = true
+        reveal.seenDepth = first - 2
+        phone.persisted.feedState.streamingReveal = reveal
+        let second = try await standsStill(phone)
+        XCTAssertTrue((first + 7...first + 10).contains(second), "\(first), then \(second)")
+        PhoneState.tell(["REPLAY_HEAT": "fair"])
+        await reading.value
+        XCTAssertEqual(phone.clearedDepth, ids.count)
+        XCTAssertEqual(phone.posts.count, ids.count)
+
+        // A pass that is called off meanwhile ends.
+        PhoneState.tell(["REPLAY_HEAT": "critical"])
+        let other = model()
+        let called = Task { await other.readTheRestOfTheFeed(passGen: other.passGeneration) }
+        _ = try await standsStill(other)
+        called.cancel()
+        let hasEnded = await ends(within: 2) { await called.value }
+        XCTAssertTrue(hasEnded)
+    }
+
     // MARK: The clocks
 
     /// iOS stops the app for longer than anybody waits for a picture. The library answers a

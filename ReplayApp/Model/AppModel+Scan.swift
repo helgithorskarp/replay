@@ -32,6 +32,14 @@ extension AppModel {
         return seen < queue.count && !isCleared(queue[seen])
     }
 
+    /// The reader has no more posts ahead than are plenty, and there are more: the next ones
+    /// are wanted at once.
+    var isShortOfPosts: Bool {
+        let seen = persisted.feedState.streamingReveal?.seenDepth ?? 0
+        let ready = clearedDepth
+        return ready < persisted.feedState.queue.count && ready - seen <= Self.readyIsPlenty
+    }
+
     /// The app was left in the middle of work it was given to do in front of
     /// somebody. A night's work on the charger is another matter.
     var isLeftAlone: Bool { !isSceneActive && passRunningReason != .background }
