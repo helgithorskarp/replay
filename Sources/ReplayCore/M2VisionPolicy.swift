@@ -941,6 +941,8 @@ public enum CoreDedupePolicy {
         let offAPageButForAHeart = sortedAssets.contains(where: \.isFavorite)
             ? cameOffAPage(among: sortedAssets.map(\.withoutItsHeart)) : []
         var marked: [String] = []
+        // Only the few with a little writing on them are asked.
+        lazy var isCut = CaptureShapes.isCut(among: sortedAssets)
 
         var dispositions: [String: AssetDisposition] = [:]
         // Frames the probe convicted with nothing to corroborate it, reported for audit.
@@ -980,7 +982,7 @@ public enum CoreDedupePolicy {
             if Self.isMarked(asset, signal: signal),
                !offAPageButForAHeart.contains(asset.stableID) { marked.append(asset.stableID) }
             if LetteredPicture.isOne(
-                asset, signal: signal, plate: plates[asset.stableID]
+                asset, signal: signal, plate: plates[asset.stableID], isCut: isCut(asset)
             ) {
                 dispositions[asset.stableID] = .junk(reason: .savedImage)
                 continue

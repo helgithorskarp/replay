@@ -11,9 +11,13 @@ import Foundation
 /// the headers of a library say nothing (`LostHeaders`) is no excuse here, because the
 /// writing is a sign of its own.
 enum LetteredPicture {
-    static func isOne(_ asset: AssetRecord, signal: VisionSignals, plate: GreyPlate?) -> Bool {
+    /// - Parameter isCut: whether it was cut to a shape that no camera here makes.
+    static func isOne(
+        _ asset: AssetRecord, signal: VisionSignals, plate: GreyPlate?,
+        isCut: @autoclosure () -> Bool = false
+    ) -> Bool {
         !RuleSwitches.isDisabled("wall.lettered") && nobodySigned(asset)
-            && carriesWriting(signal, plate: plate)
+            && carriesWriting(signal, plate: plate, isCut: isCut())
     }
 
     /// Whether what was read on it may make it a greeting. The print has the last word, and
@@ -35,15 +39,17 @@ enum LetteredPicture {
 
     /// Somebody's face with a line under it is often a friend's joke and worth keeping, so
     /// there it takes more writing than on a sunrise. With a second witness a little of the
-    /// sign is enough: a band from side to side (`LetteredBand`), or what was read.
-    private static func carriesWriting(_ signal: VisionSignals, plate: GreyPlate?) -> Bool {
+    /// sign is enough: a band from side to side (`LetteredBand`), what was read, or its shape.
+    private static func carriesWriting(
+        _ signal: VisionSignals, plate: GreyPlate?, isCut: @autoclosure () -> Bool
+    ) -> Bool {
         guard let sign = sign(of: signal.featureVector), sign >= barWithAWitness
         else { return false }
         guard signal.faceRects.isEmpty else {
             return sign >= barWithAFace || plate?.carriesALetteredBand == true
         }
         return sign >= bar || plate?.carriesALetteredBand == true
-            || signal.textRegionCount == 0 || readsAsASentence(signal)
+            || signal.textRegionCount == 0 || readsAsASentence(signal) || isCut()
     }
 
     /// Where the print sees writing and what looks for text finds none, it is a script that

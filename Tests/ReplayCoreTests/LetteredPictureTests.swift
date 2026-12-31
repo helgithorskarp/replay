@@ -143,6 +143,31 @@ struct LetteredPictureTests {
         #expect(isKept(words: ["27°", "Weston Bay", "MyWeather", "PHONE APP"]))
     }
 
+    /// Two words can be the name of the place that somebody's own app stamped on it.
+    @Test("A little writing is enough on a picture cut to a shape that no camera here makes")
+    func aShapeNobodyTakes() {
+        let little = LetteredPicture.barWithAWitness + 0.01
+        func isKept(_ asset: AssetRecord, sign: Double = little, face: Bool = false) -> Bool {
+            Self.isKept(asset, sign: sign, face: face, regions: 1, words: ["Feliz domingo"])
+        }
+        let card = Self.picture(size: (1_080, 1_350)), square = Self.picture(size: (1_080, 1_080))
+        #expect(isKept(Self.picture()))
+        #expect(isKept(Self.picture(size: (720, 1_280))), "a phone's screen")
+        for asset in [card, square] {
+            #expect(!isKept(asset))
+            #expect(isKept(asset, sign: little - 0.02))
+            #expect(isKept(asset, face: true))
+        }
+        #expect(isKept(Self.picture(header: true, size: (1_080, 1_350))))
+
+        // Somebody who takes squares.
+        func taken(_ count: Int, _ size: (Int, Int)) -> [AssetRecord] {
+            (0..<count).map { Self.picture("\(size.1)-\($0)", header: true, size: size) }
+        }
+        let isCut = CaptureShapes.isCut(among: taken(20, (3_024, 4_032)) + taken(5, (2_448, 2_448)))
+        #expect(!isCut(square) && isCut(card) && !isCut(Self.picture()))
+    }
+
     /// The app asks this as soon as it has read a picture that is about to be shown.
     @Test("What was read on a picture nobody signed is a reason to arrange the feed again")
     func theWordsAreNews() {

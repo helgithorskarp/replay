@@ -102,6 +102,22 @@ struct CaptureShapes: Sendable {
             || abs(shape - 16.0 / 9) <= tolerance && asset.pixelHeight > asset.pixelWidth
     }
 
+    /// Whether each of these was cut to a shape that no phone's camera makes and hardly any
+    /// picture that was taken here has. However few those are, it is an opinion: this is never
+    /// all that is said against a picture.
+    static func isCut(among assets: [AssetRecord]) -> (AssetRecord) -> Bool {
+        let own = assets.filter {
+            $0.mediaType != .video && !$0.isScreenshot && $0.provenance.isWitnessed
+        }.compactMap(shape).sorted()
+        return { asset in
+            guard asset.mediaType != .video, !isAPhonesPhotograph(asset),
+                  let shape = shape(of: asset) else { return false }
+            let near = own.partitioningIndex { $0 > shape + tolerance }
+                - own.partitioningIndex { $0 >= shape - tolerance }
+            return Double(near) <= rareShare * Double(own.count)
+        }
+    }
+
     /// Whether neither camera makes this shape, nor a scanner.
     func isForeign(_ asset: AssetRecord) -> Bool {
         guard let share = Self.share(of: asset, among: everything) else { return false }
