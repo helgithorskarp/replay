@@ -21,7 +21,9 @@ struct GlobeStage: View {
     let resting: Bool
     /// Reduce Motion: it moves only when it is told to.
     let still: Bool
-    @State private var savesPower = PhoneState.isSavingPower
+    @State private var savesPower = Self.phoneSparesItself
+    /// It saves power, or is hot and has to get rid of the heat.
+    private static var phoneSparesItself: Bool { PhoneState.isSavingPower || PhoneState.isHot }
     /// How long the drawn halves take to cover the plain ones.
     static let takingOver = 0.2
 
@@ -36,9 +38,11 @@ struct GlobeStage: View {
             .onReceive(
                 NotificationCenter.default
                     .publisher(for: .NSProcessInfoPowerStateDidChange)
+                    .merge(with: NotificationCenter.default
+                        .publisher(for: ProcessInfo.thermalStateDidChangeNotification))
                     .receive(on: RunLoop.main)
             ) { _ in
-                savesPower = PhoneState.isSavingPower
+                savesPower = Self.phoneSparesItself
             }
     }
 }
@@ -91,8 +95,8 @@ private struct GlobeMetalView: UIViewRepresentable {
     }
 }
 
-/// Draws only while it is in a window: a page made ahead of the reader costs
-/// nothing until it comes into sight.
+/// Draws only while it is in a window and nothing lies over it: a page made ahead of
+/// the reader costs nothing until it comes into sight, nor does the one under Settings.
 private final class GlobeSurface: MTKView {
     weak var renderer: GlobeRenderer?
     var isResting = false { didSet { pauseIfUnseen() } }
@@ -103,5 +107,13 @@ private final class GlobeSurface: MTKView {
         pauseIfUnseen()
     }
 
-    private func pauseIfUnseen() { isPaused = isResting || window == nil }
+    /// What lies under a sheet or a question is dimmed, and that is all it is told.
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        pauseIfUnseen()
+    }
+
+    private func pauseIfUnseen() {
+        isPaused = isResting || window == nil || tintAdjustmentMode == .dimmed
+    }
 }

@@ -292,6 +292,62 @@ final class PhoneStateTests: XCTestCase {
 
     // MARK: The earth
 
+    /// The earth of a page, and the window it is in.
+    private func earth() throws -> (GlobeModel, UIWindow) {
+        let globe = GlobeModel()
+        globe.show(LibrarySurvey(records: (0..<20).map {
+            AssetRecord(
+                stableID: "\($0)", creationDate: .now.addingTimeInterval(Double($0) * 86_400),
+                coordinate: Coordinate(latitude: 40, longitude: -38), mediaType: .photo
+            )
+        }))
+        globe.faceTheLights()
+        globe.globeAlpha = 1
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: GlobeStage(model: globe, shown: true, resting: false, still: false)
+        )
+        window.isHidden = false
+        return (globe, window)
+    }
+
+    /// Whoever waits for a hot phone to cool down does not have it draw an earth meanwhile.
+    func testTheEarthStandsStillWhileThePhoneIsHot() async throws {
+        PhoneState.tell(["REPLAY_LOW_POWER": "0", "REPLAY_HEAT": "fair"])
+        let (globe, window) = try earth()
+        defer { window.isHidden = true }
+        await wait(20, for: "it is drawn and moves") { globe.spinLongitude != 0 && !globe.still }
+        for heat in ["serious", "critical"] {
+            PhoneState.tell(["REPLAY_LOW_POWER": "0", "REPLAY_HEAT": heat])
+            await wait(4, for: "it is \(heat)") { globe.still }
+            try await Task.sleep(for: .seconds(0.3))
+            let before = globe.spinLongitude
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertEqual(globe.spinLongitude, before)
+            PhoneState.tell(["REPLAY_LOW_POWER": "0", "REPLAY_HEAT": "fair"])
+            await wait(4, for: "it has cooled down") { !globe.still && globe.spinLongitude != before }
+        }
+    }
+
+    /// Settings lies over the last page, and whoever reads there does not see the earth.
+    func testTheEarthRestsUnderASheet() async throws {
+        PhoneState.tell(["REPLAY_LOW_POWER": "0", "REPLAY_HEAT": "nominal"])
+        let (globe, window) = try earth()
+        defer { window.isHidden = true }
+        await wait(20, for: "it is drawn and moves") { globe.spinLongitude != 0 }
+        let page = try XCTUnwrap(window.rootViewController)
+        let sheet = UIHostingController(rootView: Text(verbatim: "Settings"))
+        page.present(sheet, animated: false)
+        await wait(4, for: "it lies over the page") { sheet.view.window != nil }
+        try await Task.sleep(for: .seconds(0.5))
+        let before = globe.spinLongitude
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(globe.spinLongitude, before)
+        page.dismiss(animated: false)
+        await wait(4, for: "it goes on") { globe.spinLongitude != before }
+    }
+
     func testTheEarthMovesByItselfOnlyWhileNobodySavesPower() async throws {
         let globe = GlobeModel()
         globe.show(LibrarySurvey(records: (0..<20).map {
