@@ -61,7 +61,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         public var cohesion: Double
         public var people: Double
         public var lensConfidence: Double
-        public var likedAffinity: Double
         public var storyDepth: Double
         public var surfacingFreshness: Double
         public var monthDiversity: Double
@@ -92,7 +91,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
             cohesion: Double = 0.22,
             people: Double = 0.10,
             lensConfidence: Double = 0.18,
-            likedAffinity: Double = 0.04,
             storyDepth: Double = 0.16,
             surfacingFreshness: Double = 0.012,
             monthDiversity: Double = 0.16,
@@ -110,7 +108,6 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
             self.cohesion = cohesion
             self.people = people
             self.lensConfidence = lensConfidence
-            self.likedAffinity = likedAffinity
             self.storyDepth = storyDepth
             self.surfacingFreshness = surfacingFreshness
             self.monthDiversity = monthDiversity

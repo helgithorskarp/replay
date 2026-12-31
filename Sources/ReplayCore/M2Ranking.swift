@@ -413,9 +413,6 @@ public enum FeedRanker {
             assetsByID: assetsByID, context: context
         )
         let clustersByID = Dictionary(uniqueKeysWithValues: context.clusters.map { ($0.id, $0) })
-        let likedPosts = context.feedState.queue.filter {
-            context.feedState.likedPostIDs.contains($0.id)
-        }
         var descriptors = prepared.map {
             storyDescriptor(
                 assetIDs: $0.spec.orderedAssetIDs,
@@ -505,7 +502,6 @@ public enum FeedRanker {
                 item: item,
                 assets: candidateAssets,
                 cluster: clustersByID[item.candidate.clusterID],
-                likedPosts: likedPosts,
                 depthScale: depthScale,
                 context: context
             )
@@ -1241,7 +1237,6 @@ public enum FeedRanker {
                         item: prepared[index],
                         assets: keptAssets,
                         cluster: clustersByID[prepared[index].candidate.clusterID],
-                        likedPosts: likedPosts,
                         depthScale: depthScale,
                         context: context
                     )
@@ -1443,7 +1438,6 @@ public enum FeedRanker {
             candidateRecipes: &candidateRecipes,
             assetsByID: assetsByID,
             clustersByID: clustersByID,
-            likedPosts: likedPosts,
             depthScale: depthScale,
             attachBar: attachBar ?? context.configuration.coherenceAttachDistance,
             assetSubjectKeys: assetSubjectKeys,
@@ -2215,7 +2209,6 @@ public enum FeedRanker {
         item: PreparedPost,
         assets: [AssetRecord],
         cluster: ClusterCandidate?,
-        likedPosts: [PostSpec],
         depthScale: DepthScale,
         context: RankingContext
     ) -> [String: Double] {
@@ -2240,14 +2233,6 @@ public enum FeedRanker {
             ? 0
             : signals.map { min(1, Double($0.faceCount) / 2) }.reduce(0, +)
                 / Double(signals.count)
-        let likedAffinity: Double
-        if likedPosts.contains(where: { $0.provenance.clusterID == item.candidate.clusterID }) {
-            likedAffinity = 1
-        } else if likedPosts.contains(where: { $0.provenance.lens == item.candidate.lens }) {
-            likedAffinity = 0.55
-        } else {
-            likedAffinity = 0
-        }
         let currentPosition = context.feedState.queue.count
         let recentGap = item.candidate.orderedAssetIDs.compactMap {
             context.feedState.lastShownPositions[$0].map { currentPosition - $0 }
@@ -2295,7 +2280,6 @@ public enum FeedRanker {
             "cohesion": weights.cohesion * item.candidate.cohesionScore,
             "people": weights.people * ReplayMath.clamp01(people),
             "lensConfidence": weights.lensConfidence * (cluster?.confidence ?? 0.5),
-            "likedAffinity": weights.likedAffinity * likedAffinity,
             "storyDepth": weights.storyDepth * storyDepth,
             "surfacingFreshness": weights.surfacingFreshness * freshness,
             "seedJitter": weights.seedJitter * jitter.nextUnit()
@@ -5698,7 +5682,6 @@ public enum FeedRanker {
         candidateRecipes: inout [String],
         assetsByID: [String: AssetRecord],
         clustersByID: [String: ClusterCandidate],
-        likedPosts: [PostSpec],
         depthScale: DepthScale,
         attachBar: Double,
         assetSubjectKeys: [String: String],
@@ -6112,7 +6095,6 @@ public enum FeedRanker {
                     item: child,
                     assets: partAssets,
                     cluster: clustersByID[child.candidate.clusterID],
-                    likedPosts: likedPosts,
                     depthScale: depthScale,
                     context: context
                 )

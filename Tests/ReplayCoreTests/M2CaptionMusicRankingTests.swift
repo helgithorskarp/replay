@@ -358,9 +358,10 @@ struct M2CaptionMusicRankingTests {
             )
         }
         #expect(result.posts.filter { $0.orderedAssetIDs.contains("rank-0") }.count == 1)
-        #expect(
-            result.explanation(for: "rank-candidate-0")?.components["likedAffinity"] ?? 0 > 0
-        )
+        // A heart says what to keep, and nothing about what else to show.
+        var unliked = context
+        unliked.feedState = FeedState(queue: [likedPrior])
+        #expect(FeedRanker.rank(prepared, context: unliked).posts == result.posts)
         #expect(
             result.explanations.contains {
                 $0.components["storyDepth"] != nil
