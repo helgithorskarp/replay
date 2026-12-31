@@ -3119,6 +3119,17 @@ public enum PostCandidateGenerator {
         return kept
     }
 
+    /// Domestic subjects only: wildlife someone stops to photograph is an event, so
+    /// "animal" and "mammal" are left out. Clothing words are included because
+    /// accidental pocket shots lead with them.
+    private static let domesticSubjects: Set<String> = [
+        "canine", "dog", "cat", "pet",
+        "food", "tableware", "utensil", "cutlery", "dish", "meal",
+        "dessert", "housewares", "bedding", "material",
+        "textile", "plant", "decorative_plant",
+        "clothing", "jeans", "apparel"
+    ]
+
     /// A faceless pool whose every frame leads with the same animal or domestic
     /// subject documents a subject and is not a story.
     private static func isSingleSubjectFacelessPool(
@@ -3136,16 +3147,6 @@ public enum PostCandidateGenerator {
         if days.count >= 3, context.configuration.recurringSubjectMinimumFrames < Int.max {
             return false
         }
-        // Domestic subjects only: wildlife someone stops to photograph is an event, so
-        // "animal" and "mammal" are left out. Clothing words are included because
-        // accidental pocket shots lead with them.
-        let subjectLabels: Set<String> = [
-            "canine", "dog", "cat", "pet",
-            "food", "tableware", "utensil", "cutlery", "dish", "meal",
-            "dessert", "housewares", "bedding", "material",
-            "textile", "plant", "decorative_plant",
-            "clothing", "jeans", "apparel"
-        ]
         var subjectMass = 0.0
         var totalMass = 0.0
         var scored = 0
@@ -3163,7 +3164,7 @@ public enum PostCandidateGenerator {
             // enough.
             for label in signal.sceneLabels.prefix(3) {
                 totalMass += label.confidence
-                if subjectLabels.contains(label.label.lowercased()) {
+                if domesticSubjects.contains(label.label.lowercased()) {
                     subjectMass += label.confidence
                 }
             }
@@ -6195,23 +6196,25 @@ public enum PostCandidateGenerator {
         }).count
     }
 
+    private static let strikingByThemselves = SceneWords.striking.union(["crowd", "night_sky"])
+
+    /// Objects the aesthetics model scores highly: fur, fabric, food, plants,
+    /// eyewear. A single frame led by one of these, with nobody in it at frame scale,
+    /// is a thing the camera recognised rather than a moment. Stories may contain
+    /// such frames; a post that is nothing else may not.
+    private static let subjectsAlone: Set<String> = [
+        "animal", "mammal", "canine", "dog", "cat", "pet",
+        "material", "textile", "bedding", "food", "tableware", "utensil",
+        "cutlery", "dish", "meal", "dessert", "cord", "container",
+        "footwear", "shoes",
+        "plant", "decorative_plant", "furniture", "housewares",
+        "eyeglasses", "optical_equipment"
+    ]
+
     private static func exceptionalAssets(
         _ assets: [AssetRecord],
         context: PostGenerationContext
     ) -> [AssetRecord] {
-        let striking = SceneWords.striking.union(["crowd", "night_sky"])
-        // Objects the aesthetics model scores highly: fur, fabric, food, plants,
-        // eyewear. A single frame led by one of these, with nobody in it at frame scale,
-        // is a thing the camera recognised rather than a moment. Stories may contain
-        // such frames; a post that is nothing else may not.
-        let subjectOnly: Set<String> = [
-            "animal", "mammal", "canine", "dog", "cat", "pet",
-            "material", "textile", "bedding", "food", "tableware", "utensil",
-            "cutlery", "dish", "meal", "dessert", "cord", "container",
-            "footwear", "shoes",
-            "plant", "decorative_plant", "furniture", "housewares",
-            "eyeglasses", "optical_equipment"
-        ]
         return assets.filter { asset in
             guard let signal = context.signals[asset.stableID],
                   !signal.isUtility,
@@ -6219,7 +6222,7 @@ public enum PostCandidateGenerator {
                     with: signal.sceneLabels.prefix(1).map(\.label)
                   ) else { return false }
             if let top = signal.sceneLabels.first,
-               subjectOnly.contains(top.label.lowercased()),
+               subjectsAlone.contains(top.label.lowercased()),
                !signal.hasSomebody(filling: 0.02) {
                 return false
             }
@@ -6228,7 +6231,7 @@ public enum PostCandidateGenerator {
             // library-wide junk pass.
             if CoreDedupePolicy.isPhotographedScreen(signal) { return false }
             if (signal.textRegionCoverage ?? 0) >= 0.12 { return false }
-            // A striking label is deliberately not required of a faceless hero: the label
+            // A strikingByThemselves label is deliberately not required of a faceless hero: the label
             // vocabulary has no words for many real scenic moments. Scenic heroes are
             // governed by their event's worthiness instead.
             //
@@ -6256,7 +6259,7 @@ public enum PostCandidateGenerator {
             let labels = Set(signal.sceneLabels.map(\.label))
             let hasRealFace = EventWorthiness.countsPeople(signal)
             return hasRealFace || standsAlone
-                || !labels.isDisjoint(with: striking)
+                || !labels.isDisjoint(with: strikingByThemselves)
         }
     }
 

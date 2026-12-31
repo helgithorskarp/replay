@@ -52,6 +52,25 @@ enum SceneWords {
         "dog", "foliage", "food", "people",
     ])
 
+    /// `disco_ball` as somebody writes it, small and with a space. Asked for every label of
+    /// every picture, and most have nothing to change.
+    static func spoken(_ label: String) -> String {
+        if label.utf8.allSatisfy({ (97...122).contains($0) || $0 == 32 }) { return label }
+        guard label.utf8.allSatisfy({ $0 < 128 }) else {
+            return label
+                .lowercased()
+                .replacingOccurrences(of: "_", with: " ")
+                .replacingOccurrences(of: "-", with: " ")
+        }
+        return String(decoding: label.utf8.map { letter in
+            switch letter {
+            case 65...90: letter + 32
+            case UInt8(ascii: "_"), UInt8(ascii: "-"): 32
+            default: letter
+            }
+        }, as: UTF8.self)
+    }
+
     /// The animal somebody lives with, under one name per kind.
     ///
     /// Not only dogs and cats: a library with a horse, a rabbit or a parrot in

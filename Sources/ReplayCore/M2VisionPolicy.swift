@@ -483,10 +483,7 @@ public enum CoreDedupePolicy {
     ]
 
     static func normalizedLabel(_ label: String) -> String {
-        label
-            .lowercased()
-            .replacingOccurrences(of: "_", with: " ")
-            .replacingOccurrences(of: "-", with: " ")
+        SceneWords.spoken(label)
     }
 
     /// The share of the frame a face has to fill to be somebody who was there
@@ -1284,6 +1281,14 @@ public enum CoreDedupePolicy {
         return result
     }
 
+    /// A photographed screen is a utility capture whatever else is in the frame.
+    /// This catches a phone photo of a monitor whose text is too blurry for text
+    /// detection.
+    private static let screensInAUtility: Set<String> = [
+        "television", "tv", "screen", "computer screen", "display",
+        "monitor", "laptop", "computer", "projection screen"
+    ]
+
     /// Vision's `isUtility` asks whether an image looks non-memorable, not whether
     /// it is a document, and it fires on many ordinary snapshots. So it must be
     /// corroborated by evidence of a utility capture (semantic labels and text
@@ -1303,21 +1308,9 @@ public enum CoreDedupePolicy {
         if isSemanticUtility(signal, configuration: configuration) {
             return true
         }
-        // A photographed screen is a utility capture whatever else is in the frame.
-        // This catches a phone photo of a monitor whose text is too blurry for text
-        // detection.
-        let screenLabels: Set<String> = [
-            "television", "tv", "screen", "computer screen", "display",
-            "monitor", "laptop", "computer", "projection screen"
-        ]
         if signal.sceneLabels.contains(where: {
             $0.confidence >= 0.30
-                && screenLabels.contains(
-                    $0.label
-                        .lowercased()
-                        .replacingOccurrences(of: "_", with: " ")
-                        .replacingOccurrences(of: "-", with: " ")
-                )
+                && screensInAUtility.contains(SceneWords.spoken($0.label))
         }) {
             return true
         }
@@ -1547,6 +1540,22 @@ public enum CoreDedupePolicy {
     static let screenClipMinimumFrames = 3
     static let screenClipShare = 0.25
 
+    private static let photographedScreens: Set<String> = [
+        "television", "tv", "screen", "computer screen", "display",
+        "monitor", "computer monitor", "laptop", "computer",
+        "projection screen", "consumer electronics", "screenshot"
+    ]
+
+    private static let flatMedia: Set<String> = ["document", "screenshot", "sign"]
+    private static let cardGridWords = flatMedia.union(photographedScreens)
+    private static let underOpenSky: Set<String> = ["outdoor", "sky", "land", "grass"]
+
+    /// A projected slide reads as a classroom, with `whiteboard` or `projector`
+    /// outside the top three. Indoors only.
+    private static let boards: Set<String> = [
+        "whiteboard", "blackboard", "projector", "projection"
+    ]
+
     /// A camera photo *of* a screen — TV across the room, laptop lecture,
     /// game UI, projector slide. The screenshot flag and PNG provenance
     /// cannot catch these (they are real HEIC camera captures), and the
@@ -1556,54 +1565,36 @@ public enum CoreDedupePolicy {
     /// protects the photo, and stage/performance context keeps concert
     /// screens as part of the moment.
     static func isPhotographedScreen(_ signal: VisionSignals) -> Bool {
-        func normalized(_ label: String) -> String {
-            label
-                .lowercased()
-                .replacingOccurrences(of: "_", with: " ")
-                .replacingOccurrences(of: "-", with: " ")
-        }
-        let screenLabels: Set<String> = [
-            "television", "tv", "screen", "computer screen", "display",
-            "monitor", "computer monitor", "laptop", "computer",
-            "projection screen", "consumer electronics", "screenshot"
-        ]
         // Two ways in: a screen-named top label, or a grid of sub-percent faces under
         // a document, screenshot or sign label, the signature of a filmed game screen
         // or card collection.
         let screenTopLabel = signal.sceneLabels.prefix(3).contains {
-            $0.confidence >= 0.34 && screenLabels.contains(normalized($0.label))
+            $0.confidence >= 0.34 && photographedScreens.contains(SceneWords.spoken($0.label))
         }
-        let flatMediaLabels: Set<String> = ["document", "screenshot", "sign"]
         // Nobody films a television under open sky, and a group posed before a big
         // sign also reads as tiny faces plus "sign".
         let outdoors = signal.sceneLabels.contains {
             $0.confidence >= 0.5
-                && ["outdoor", "sky", "land", "grass"].contains(normalized($0.label))
+                && underOpenSky.contains(SceneWords.spoken($0.label))
         }
         // A card grid of portraits makes the classifier read the screen's content as
         // people, with the screen words further down. With three or more sub-0.7%
         // faces, any screen or flat-media word in the top four convicts. Company and
         // big faces still pass, and outdoors still vetoes.
         let cardGrid = !RuleSwitches.isDisabled("wall.screenCardGrid")
-        let gridVocabulary = cardGrid
-            ? flatMediaLabels.union(screenLabels) : flatMediaLabels
+        let gridVocabulary = cardGrid ? cardGridWords : flatMedia
         let tinyFaceGrid = !outdoors
             && signal.faceCount >= (cardGrid ? 3 : 4)
             && !signal.faceRects.contains { $0.width * $0.height >= 0.007 }
             && signal.sceneLabels.prefix(cardGrid ? 4 : 3).contains {
                 $0.confidence >= (cardGrid ? 0.20 : 0.34)
-                    && gridVocabulary.contains(normalized($0.label))
+                    && gridVocabulary.contains(SceneWords.spoken($0.label))
             }
-        // A projected slide reads as a classroom, with `whiteboard` or `projector`
-        // outside the top three. Indoors only.
-        let boardLabels: Set<String> = [
-            "whiteboard", "blackboard", "projector", "projection"
-        ]
         let projectedBoard = cardGrid && !outdoors
             && signal.sceneLabels.prefix(4).contains {
                 $0.confidence >= 0.34
-                    && (screenLabels.contains(normalized($0.label))
-                        || boardLabels.contains(normalized($0.label)))
+                    && (photographedScreens.contains(SceneWords.spoken($0.label))
+                        || boards.contains(SceneWords.spoken($0.label)))
             }
         guard screenTopLabel || tinyFaceGrid || projectedBoard else {
             return false
@@ -1657,6 +1648,15 @@ public enum CoreDedupePolicy {
         }
     }
 
+    /// The documentation arm does not convict at intake: it caught too many real
+    /// memories. The junk probe, the screen walls and `PostVerdict` remain, and
+    /// `junkAttribution` still names the class. Frames whose labels say the subject
+    /// is writing keep the wall. `sign` does not count, since a sign is evidence of
+    /// a place before it is a document.
+    private static let writingLabels: Set<String> = [
+        "document", "printed page", "handwriting", "screenshot"
+    ]
+
     /// A top label that is a utility subject at high confidence, with no real
     /// person, marks an appliance or errand photo whatever event it was in. The bar
     /// is high because a weak "machine" only means the scene contains machinery.
@@ -1667,22 +1667,9 @@ public enum CoreDedupePolicy {
            !EventWorthiness.countsPeople(signal), !isAMachineToRide(signal) {
             return true
         }
-        // The documentation arm does not convict at intake: it caught too many real
-        // memories. The junk probe, the screen walls and `PostVerdict` remain, and
-        // `junkAttribution` still names the class. Frames whose labels say the subject
-        // is writing keep the wall. `sign` does not count, since a sign is evidence of
-        // a place before it is a document.
-        let writing: Set<String> = [
-            "document", "printed page", "handwriting", "screenshot"
-        ]
         let carriesWriting = signal.sceneLabels.prefix(6).contains {
             $0.confidence >= 0.15
-                && writing.contains(
-                    $0.label
-                        .lowercased()
-                        .replacingOccurrences(of: "_", with: " ")
-                        .replacingOccurrences(of: "-", with: " ")
-                )
+                && writingLabels.contains(SceneWords.spoken($0.label))
         }
         if carriesWriting
             || RuleSwitches.isDisabled("wall.documentationDefersToVerdict") {
@@ -1786,14 +1773,22 @@ public enum CoreDedupePolicy {
     static func hasDefinitiveUtilityLabel(_ signal: VisionSignals) -> Bool {
         signal.sceneLabels.contains { label in
             label.confidence >= 0.50
-                && definitiveUtilityLabels.contains(
-                    label.label
-                        .lowercased()
-                        .replacingOccurrences(of: "_", with: " ")
-                        .replacingOccurrences(of: "-", with: " ")
-                )
+                && definitiveUtilityLabels.contains(SceneWords.spoken(label.label))
         }
     }
+
+    private static let documentWords: Set<String> = [
+        "document", "paper", "form", "invoice", "presentation",
+        "spreadsheet", "whiteboard", "receipt", "printed page",
+        "handwriting", "chart", "diagram"
+    ]
+
+    private static let screenOrTextWords: Set<String> = [
+        "text", "computer", "computer screen", "display", "monitor",
+        "laptop", "web page", "website", "interface", "code",
+        "source code", "terminal", "consumer electronics",
+        "printed page", "handwriting"
+    ]
 
     private static func isSemanticUtility(
         _ signal: VisionSignals,
@@ -1801,15 +1796,8 @@ public enum CoreDedupePolicy {
     ) -> Bool {
         // Three or more real-sized faces is a group photo whatever the labels say. The
         // size requirement keeps photographed card lists out.
-        func normalized(_ label: String) -> String {
-            label
-                .lowercased()
-                .replacingOccurrences(of: "_", with: " ")
-                .replacingOccurrences(of: "-", with: " ")
-        }
-
         let labels = signal.sceneLabels.map {
-            (label: normalized($0.label), confidence: $0.confidence)
+            (label: SceneWords.spoken($0.label), confidence: $0.confidence)
         }
         let definitiveLabels = definitiveUtilityLabels
         // A confident screenshot is a screenshot even when it is full of people, so
@@ -1827,22 +1815,11 @@ public enum CoreDedupePolicy {
             return false
         }
 
-        let documentLabels: Set<String> = [
-            "document", "paper", "form", "invoice", "presentation",
-            "spreadsheet", "whiteboard", "receipt", "printed page",
-            "handwriting", "chart", "diagram"
-        ]
-        let screenOrTextLabels: Set<String> = [
-            "text", "computer", "computer screen", "display", "monitor",
-            "laptop", "web page", "website", "interface", "code",
-            "source code", "terminal", "consumer electronics",
-            "printed page", "handwriting"
-        ]
         let hasDocument = labels.contains {
-            $0.confidence >= 0.45 && documentLabels.contains($0.label)
+            $0.confidence >= 0.45 && documentWords.contains($0.label)
         }
         let hasScreenOrText = labels.contains {
-            $0.confidence >= 0.30 && screenOrTextLabels.contains($0.label)
+            $0.confidence >= 0.30 && screenOrTextWords.contains($0.label)
         }
         if hasDocument && hasScreenOrText {
             // Labels alone, with nothing written in the frame. Vision co-fires document on

@@ -6633,10 +6633,7 @@ public enum FeedRanker {
         for assetID in assetIDs {
             for label in signals[assetID]?.sceneLabels ?? []
                 where label.confidence >= 0.18 {
-                let normalized = label.label
-                    .lowercased()
-                    .replacingOccurrences(of: "_", with: " ")
-                    .replacingOccurrences(of: "-", with: " ")
+                let normalized = SceneWords.spoken(label.label)
                 labelWeights[normalized] = max(
                     labelWeights[normalized, default: 0],
                     label.confidence
@@ -6650,6 +6647,18 @@ public enum FeedRanker {
             lens: lens
         )
     }
+
+    /// Semantic cooldown primarily represents one event-scale moment (for
+    /// example several aurora frames). A narrow trip-only extension joins
+    /// daily tellings from one named multi-day trip, but a broad season or
+    /// recurring home-place recap must not become a universal duplicate.
+    private static let genericEventLabels: Set<String> = [
+        "architecture", "baby", "building", "campus", "child", "city",
+        "concert", "document", "family", "festival", "food", "friends",
+        "indoor", "music", "night", "outdoor", "people", "person",
+        "photo", "portrait", "school", "sky", "street", "student",
+        "travel"
+    ]
 
     static func semanticEventRelated(
         _ lhs: StoryDescriptor,
@@ -6722,21 +6731,10 @@ public enum FeedRanker {
             return false
         }
 
-        // Semantic cooldown primarily represents one event-scale moment (for
-        // example several aurora frames). A narrow trip-only extension joins
-        // daily tellings from one named multi-day trip, but a broad season or
-        // recurring home-place recap must not become a universal duplicate.
-        let genericLabels: Set<String> = [
-            "architecture", "baby", "building", "campus", "child", "city",
-            "concert", "document", "family", "festival", "food", "friends",
-            "indoor", "music", "night", "outdoor", "people", "person",
-            "photo", "portrait", "school", "sky", "street", "student",
-            "travel"
-        ]
         let sharedLabels = Set(lhs.labelWeights.keys)
             .intersection(rhs.labelWeights.keys)
         let hasDistinctiveSharedLabel = sharedLabels.contains {
-            !genericLabels.contains($0)
+            !genericEventLabels.contains($0)
                 && min(
                     lhs.labelWeights[$0, default: 0],
                     rhs.labelWeights[$0, default: 0]
