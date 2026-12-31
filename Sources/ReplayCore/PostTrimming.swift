@@ -120,7 +120,7 @@ extension PostSpec {
         // day, which it is not when the pictures have been given another date since.
         if wasOneDay, TimePlaceCaption.localEnds(inputs) == ends { inputs.holiday = feast }
         // The picture of the first town may be the one that is gone.
-        inputs.route = nil
+        if !goesTheWholeWay(members) { inputs.route = nil }
         return post.saying(inputs)
     }
 

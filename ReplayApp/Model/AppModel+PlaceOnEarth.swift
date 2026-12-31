@@ -90,7 +90,8 @@ extension AppModel {
         let hidden = state.hiddenAssetIDs
             .union(state.readerChoices.hidden.flatMap(\.assetIDs))
             .subtracting(post.orderedAssetIDs)
-        let isTown = post.captionInputs.map { $0.venueName == nil && !$0.placeWasRead } ?? false
+        // The heading of a journey names two, and the light is that of one of them.
+        let isTown = post.captionInputs.map { $0.venueName == nil && !$0.placeWasRead && $0.route == nil } ?? false
         return await Task.detached(priority: .userInitiated) {
             PlaceLight(
                 of: photograph,

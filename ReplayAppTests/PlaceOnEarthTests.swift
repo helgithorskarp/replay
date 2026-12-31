@@ -152,6 +152,17 @@ struct PlaceOnEarthTests {
         #expect(light.survey.places.count == 1)
     }
 
+    @Test("Under the way between two towns the photographs of one are not said to be of both")
+    func way() async throws {
+        var one = post(["a", "b"])
+        one.captionInputs = CaptionInputs(
+            startDate: Self.day, endDate: Self.day, season: .autumn, assetCount: 2, route: ["Lisbon", "Kyoto"]
+        )
+        let model = model([record("a", Self.lisbon), record("b", Self.kyoto)], [one])
+        let light = try #require(await model.placeLight(of: one))
+        #expect(light.words == "1 photo nearby, \(SpokenDate.day(Self.day))")
+    }
+
     @Test("While the library is still being read it says no years")
     func reading() async throws {
         let one = post(["a"])

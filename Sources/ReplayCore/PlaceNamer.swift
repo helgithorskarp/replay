@@ -704,8 +704,13 @@ public final class PlaceNamer: @unchecked Sendable {
     /// worked out with it, and stays so.
     func withoutHome(_ post: PostSpec, of members: [AssetRecord]) -> PostSpec {
         guard !RuleSwitches.isDisabled("caption.smallHome"),
-              let home = placeIdentity.homeOfASmallLibrary?.centre,
-              var inputs = post.captionInputs, !inputs.placeWasRead,
+              let home = placeIdentity.homeOfASmallLibrary?.centre else { return post }
+        // Once a picture is deleted, the posts it was made of say what the rest is called.
+        var post = post
+        post.madeOf = post.madeOf?.map { part in
+            withoutHome(part, of: members.filter { part.orderedAssetIDs.contains($0.stableID) })
+        }
+        guard var inputs = post.captionInputs, !inputs.placeWasRead,
               let said = inputs.placeName, !pinnedNames.contains(said)
         else { return post }
         let spots = members.compactMap(Self.position)

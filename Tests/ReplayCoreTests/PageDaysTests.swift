@@ -67,7 +67,9 @@ struct PageDaysTests {
             )
         ))
         change(&post)
-        post = namer.withItsJourney(post.knowingItsNight(of: members, arrived: [], signals: [:]), of: members)
+        post = namer.withItsJourney(
+            namer.withoutHome(post.knowingItsNight(of: members, arrived: [], signals: [:]), of: members), of: members
+        )
         return Told(
             post: namer.knowingItsTowns(post, of: members),
             assets: Dictionary(uniqueKeysWithValues: members.map { ($0.stableID, $0) })
@@ -168,6 +170,49 @@ struct PageDaysTests {
             #expect(Told(post: post, assets: joined.assets).pages([["m4"], ["m1"], ["m5"]]).dropFirst()
                 == ["Mill Haven | June 2, 2024", "South Haven | June 4, 2024"])
         }
+    }
+
+    /// One of several pictures at either end may go, and the way is the same. When the last one
+    /// there goes, or it was put somewhere else, it is not.
+    @Test func aWayStaysWhileBothItsEndsDo() throws {
+        let days = [0, 0.1, 1, 3, 3.1], spots = [Self.north, Self.north, Self.nearby, Self.south, Self.south]
+        for pace in [1, 0.04] {
+            var drive = try told(zip(days, spots).map { Shot(at: $1, day: $0 * pace) })
+            func left(without gone: Set<String>) -> String? {
+                drive.post.removing(gone, assets: drive.assets, deviceTimeZone: .gmt, configuration: .default)
+                    .map { $0.captionInputs?.route == nil ? "" : $0.headline }
+            }
+            #expect(left(without: ["m0"]) == "North Haven to South Haven")
+            #expect(left(without: ["m0", "m4"]) == "North Haven to South Haven")
+            #expect(left(without: ["m0", "m1"]) == "")
+            #expect(left(without: ["m3", "m4"]) == "")
+            drive.assets["m1"]?.coordinate = Self.nearby
+            #expect(left(without: ["m0"]) == "")
+            // Most of what is left does not say where it was.
+            drive = try told(zip(days, spots).map { Shot(at: $1, day: $0 * pace) }
+                + [0.5, 0.6].map { Shot(at: nil, day: $0 * pace) })
+            #expect(left(without: ["m2"]) == "North Haven to South Haven")
+            #expect(left(without: ["m1", "m2", "m4"]) == "")
+        }
+    }
+
+    /// Somebody with few pictures never has their own town over a post, and so not when one
+    /// of the posts it was made of has gone either.
+    @Test func homeDoesNotComeBackWithWhatIsLeft() throws {
+        let shots = [Shot(at: Self.home, day: 0), Shot(at: Self.home, day: 0.1), Shot(at: Self.home, day: 0.2),
+                     Shot(at: Self.north, day: 0.3)]
+        let day = try told(shots, place: "Home Town", isSmallLibrary: true) { post in
+            func part(_ id: String, _ ids: [String], _ place: String) -> PostSpec {
+                var part = post
+                (part.id, part.orderedAssetIDs) = (id, ids)
+                part.captionInputs?.placeName = place
+                return part.saying(part.captionInputs!)
+            }
+            post.madeOf = [part("a", ["m0", "m1", "m2"], "Home Town"), part("b", ["m3"], "North Haven")]
+        }
+        #expect(day.post.headline == "June 1, 2024")
+        let left = day.post.removing(["m3"], assets: day.assets, deviceTimeZone: .gmt, configuration: .default)
+        #expect(left?.headline == "June 1, 2024")
     }
 
     /// The whole way: thirty-two days at home, and four days from one town to another.

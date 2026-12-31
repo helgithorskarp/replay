@@ -56,6 +56,18 @@ extension PostSpec {
         )
     }
 
+    /// Whether the first and the last of these, in the order they were taken, still stand where
+    /// its way begins and ends, and most of them know where they were. See `PlaceNamer.onItsWay`.
+    func goesTheWholeWay(_ members: [AssetRecord]) -> Bool {
+        let stops = members.filter { $0.coordinate.map(ReplayGeography.isValid) == true }
+        guard let way = captionInputs?.route, let towns = captionInputs?.dayWitness?.towns,
+              stops.count * 2 > members.count, let first = stops.first, let last = stops.last
+        else { return false }
+        return [first, last].compactMap { picture in
+            towns[picture.stableID].flatMap { $0.isStillTrue(of: picture) ? $0.name : nil }
+        } == way
+    }
+
     /// The one town of all these pictures. As for a heading, at least half of them have to
     /// know themselves where they were.
     private func town(of pictures: [AssetRecord]) -> String? {
@@ -78,7 +90,8 @@ extension PlaceNamer {
         }
         guard let inputs = post.captionInputs, inputs.dayWitness != nil else { return post }
         let isAsked = post.archetype != .thenAndNow && inputs.savedIn == nil
-            && TimePlaceCaption.localDays(inputs) > 1 && TimePlaceCaption.placeName(inputs: inputs) == nil
+            && (inputs.route != nil || TimePlaceCaption.localDays(inputs) > 1)
+            && TimePlaceCaption.placeName(inputs: inputs) == nil
         let towns = isAsked ? members.reduce(into: [:]) { $0[$1.stableID] = town(ofOne: $1) } : [:]
         post.captionInputs?.dayWitness?.towns = towns.isEmpty ? nil : towns
         return post
