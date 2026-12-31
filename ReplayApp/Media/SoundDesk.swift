@@ -172,6 +172,13 @@ struct SoundDesk {
         choices.isLoud || (isClipSoundOn && beforeClipTap == nil)
     }
 
+    /// Asked for on this page, or already heard on it. A clip that is on only because an
+    /// earlier one was tapped is neither until the session it needs is held.
+    private var isClipUnderWay: Bool {
+        isClipSoundOn && (beforeClipTap != nil || choices.takesOver || isClipPaused
+            || held == .playback || held == .overOthers)
+    }
+
     var clipHasSound: Bool {
         clipID.flatMap { clipSoundtracks[$0] } ?? false
     }
@@ -489,9 +496,10 @@ struct SoundDesk {
     }
 
     /// Music that begins after a clip was tapped goes before the clips that follow. The
-    /// one that is being heard goes on.
+    /// one that is being heard goes on. Without a session nobody says that it began, and
+    /// this is called when the next clip asks for one.
     mutating func anotherApp(isPlaying: Bool) {
-        if isPlaying, !isAnotherAppPlaying, !isClipSoundOn, !isGivenBack {
+        if isPlaying, !isAnotherAppPlaying, !isClipUnderWay, !isGivenBack {
             wantsClipSound = false
         }
         let played = isAnotherAppPlaying || isPlaying
@@ -554,6 +562,7 @@ struct SoundDesk {
         if seconds > Timing.loudnessSurvives {
             quieten()
             choices.waitsForTap = false
+            isClipTapQuiet = false
         } else if anotherAppIsPlaying {
             quieten()
         }

@@ -381,6 +381,33 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertEqual(log, ["take ambient", "take playback"])
     }
 
+    /// Nobody says that music has begun to an app that holds no session.
+    func testMusicPutOnInSilenceIsNotTurnedDownForTheNextClip() async throws {
+        let playback = makeController()
+        await playback.putClipForTesting(AVPlayer(), id: "clip")
+        playback.toggleClipSound()
+        await wait(600)
+        await playback.putClipForTesting(AVPlayer(), id: "photograph")
+        playback.dropClipForTesting("photograph")
+        var log: [String] = []
+        for _ in 0..<100 where log.last != "release" {
+            await wait(50)
+            log = await session.log
+        }
+        XCTAssertEqual(log, ["quiet", "take playback", "quiet", "release"])
+        await session.setBusy(true)
+        await playback.putClipForTesting(AVPlayer(), id: "next")
+        await wait(600)
+        XCTAssertFalse(playback.isClipHeard)
+        log = await session.log
+        XCTAssertEqual(log.last, "quiet", "no session that turns them down")
+        playback.toggleClipSound()
+        await wait(600)
+        XCTAssertTrue(playback.isClipHeard)
+        log = await session.log
+        XCTAssertEqual(log.last, "take overOthers")
+    }
+
     func testComingBackAsksWhoIsPlayingFirst() async {
         let playback = makeController()
         playback.setMuted(false)

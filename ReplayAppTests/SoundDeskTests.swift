@@ -9,13 +9,19 @@ final class SoundDeskTests: XCTestCase {
 
     /// Moves time forward the way the controller does: the session before the
     /// sound, songs opened at once, twenty milliseconds at a time. A song goes on
-    /// where it was, unless the test is about one that starts.
+    /// where it was, unless the test is about one that starts. Whether another app is
+    /// playing is asked before a session is taken, if the test says so.
     private func run(
         _ desk: inout SoundDesk, _ seconds: Float, sessionGranted: Bool = true,
-        fromItsStart: Bool = false
+        fromItsStart: Bool = false, busy: Bool? = nil
     ) {
         for _ in 0..<Int((seconds / 0.02).rounded()) {
-            switch desk.sessionStep {
+            let step = desk.sessionStep
+            if case .take = step, let busy {
+                desk.anotherApp(isPlaying: busy)
+                guard desk.sessionStep == step else { continue }
+            }
+            switch step {
             case .take(let session):
                 if sessionGranted {
                     desk.sessionBecame(session)
@@ -618,6 +624,29 @@ final class SoundDeskTests: XCTestCase {
         XCTAssertEqual(desk.held, .playback)
     }
 
+    /// Much later the headphones are forgotten, and a tap on that clip is like any other.
+    func testAfterALongBreakATapIsHeardThoughHeadphonesCameOut() {
+        for seconds in [60, 600] as [Float] {
+            var desk = onClip(over: first)
+            desk.headphonesRemoved()
+            run(&desk, 1)
+            desk.leave()
+            run(&desk, 0.1)
+            desk.enter(awayFor: seconds, anotherAppIsPlaying: false)
+            run(&desk, 2)
+            desk.tapClip()
+            run(&desk, 2)
+            XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
+            let tapped = desk.held
+            XCTAssertEqual(tapped, seconds > 300 ? .playback : .ambient)
+            desk.showClip("next")
+            desk.clipLoaded("next", hasSound: true)
+            run(&desk, 2)
+            XCTAssertEqual(desk.isClipHeard, seconds > 300)
+            XCTAssertEqual(desk.held == .playback, tapped == .playback, "never louder than asked")
+        }
+    }
+
     func testHeadphonesPulledOutInSilenceChangeNothing() {
         var desk = SoundDesk()
         desk.headphonesRemoved()
@@ -819,6 +848,69 @@ final class SoundDeskTests: XCTestCase {
         run(&desk, 2)
         XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
         XCTAssertEqual(desk.held, .overOthers)
+    }
+
+    /// On the wall of loved posts nothing plays and no session is held, so nobody says
+    /// that their music has begun. It is found out when the next clip asks for one.
+    func testMusicThatBeginsOnTheSilentWallIsLeftAlone() {
+        func afterTheWall(_ desk: SoundDesk, busy: Bool) -> SoundDesk {
+            var desk = desk
+            desk.showClip(nil)
+            desk.showSong(nil)
+            run(&desk, 2)
+            XCTAssertEqual(desk.held, .none)
+            desk.showSong(second)
+            desk.showClip("next")
+            desk.clipLoaded("next", hasSound: true)
+            run(&desk, 3, busy: busy)
+            return desk
+        }
+        var desk = afterTheWall(tapped(muted: false), busy: true)
+        XCTAssertFalse(desk.isClipHeard)
+        XCTAssertTrue(desk.voices.isEmpty)
+        XCTAssertEqual(desk.held, .ambient, "nobody is turned down")
+        desk.tapClip()
+        run(&desk, 1, busy: true)
+        XCTAssertEqual(desk.held, .overOthers, "until somebody asks")
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1)
+
+        desk = afterTheWall(tapped(muted: false), busy: false)
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1, "nothing began")
+        desk = afterTheWall(tapped(muted: false, busy: true), busy: true)
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1, "it played before the tap")
+
+        // The first tap of all, on a page without a song.
+        desk = onClip()
+        XCTAssertEqual(desk.held, .none)
+        desk.tapClip()
+        run(&desk, 1, busy: true)
+        XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
+    }
+
+    /// The clip was heard when their music took the sound, or the speaker asked for it.
+    func testAClipThatWasHeardIsNotTurnedOffWithItsSession() {
+        func heardUnasked() -> SoundDesk {
+            var desk = tapped(muted: false)
+            desk.showClip("next")
+            desk.clipLoaded("next", hasSound: true)
+            run(&desk, 1)
+            XCTAssertEqual(desk.gain(of: .clip("next")), 1)
+            return desk
+        }
+        var desk = heardUnasked()
+        desk.interrupt()
+        desk.anotherApp(isPlaying: true)
+        desk.interruptionEnded(mayResume: true)
+        run(&desk, 2, busy: true)
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1)
+
+        desk = heardUnasked()
+        desk.mute()
+        run(&desk, 1)
+        XCTAssertEqual(desk.held, .none)
+        desk.turnOn()
+        run(&desk, 2, busy: true)
+        XCTAssertEqual(desk.gain(of: .clip("next")), 1)
     }
 
     /// A podcast that stopped for the clip and goes on after it is not one that begins.
