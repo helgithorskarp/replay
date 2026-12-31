@@ -311,6 +311,7 @@ extension FeedRanker {
     /// anything in the post.
     private static let ofTheOtherFrames = EditorOverrides.double("WHOLE_CLIP", 0.1)
     private static let anotherView = 0.9
+    private static let surelyMeant = EditorOverrides.double("WHOLE_DOUBT", 0.35)
     /// So many hours apart two posts are still of one happening when the camera never rested.
     private static let goesOnFor = EditorOverrides.double("WHOLE_ON", 3)
     /// Of one day, pictures nearer than this show the same scene.
@@ -400,9 +401,10 @@ extension FeedRanker {
                     + (post.count <= 4 || its.index == nil && context.feedIsFinished ? 0
                         : post.count <= 7 ? 0.15 : 0.30)
                 // One frame says little of a clip. Where it shows something else than all of
-                // these it is given that much.
-                let isAnotherScene = book.desk.isClip(id) && looks.allSatisfy { $0.look >= anotherView }
-                    && !RuleSwitches.isDisabled("full.clipsHaveTheirBar")
+                // these it is given that much, if they filmed it themselves. An accident looks like
+                // nothing else either, and there the junk probe has its doubts.
+                let isAnotherScene = left.isTheirClip(id) && looks.allSatisfy { $0.look >= anotherView }
+                    && left.junk(id) <= surelyMeant && !RuleSwitches.isDisabled("full.clipsHaveTheirBar")
                 let value = book.value(id) + (isAnotherScene ? ofTheOtherFrames : 0), day = book.day(id) ?? 0
                 guard value >= bar,
                       !(post + (day - 1...day + 1).flatMap { shownOf[$0] ?? [] }).contains(where: {

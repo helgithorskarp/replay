@@ -211,9 +211,16 @@ struct FilmPostTests {
         #expect(day { ($0.place, $0.header) = (false, nil) }.isEmpty, "somebody sent it")
         #expect(day { $0.junk = 0.3 }.isEmpty, "a filmed television")
         #expect(feed(pairs(45), leaving: [photo]).count == 45)
-        // Two such clips and no photograph are still no day.
         var other = photo
         (other.clip, other.worth, other.junk) = (true, 0.3, 0.1)
+        // A picture somebody sent is no picture of their day, and a clip does not make it one.
+        for faces in [0, 1] {
+            var sent = photo, clip = other
+            (sent.header, sent.place, sent.faces) = (false, false, faces)
+            (clip.id, clip.minute, clip.axis) = ("clip", 30, 48)
+            #expect(feed(pairs(45), leaving: [sent, clip]).count == 45)
+        }
+        // Two such clips and no photograph are still no day.
         #expect(feed(pairs(45), leaving: [other, Shot(
             id: "clip", day: 400, minute: 30, axis: 48, worth: 0.3, junk: 0.1, faces: 0, clip: true
         )]).count == 45)

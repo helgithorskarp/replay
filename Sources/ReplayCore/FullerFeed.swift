@@ -660,12 +660,17 @@ extension FeedRanker {
             desk.isClip(id) && (werePicked || isTheirFilm(id) && hasSomethingGoingOn(id))
         }
 
+        /// A clip that nobody sent and no app saved, or one that was given to the app by hand.
+        func isTheirClip(_ id: String) -> Bool {
+            desk.isClip(id) && (werePicked || !hasArrived(id) && !isFromElsewhere(id) && wasFilmedHere(id))
+        }
+
         /// A clip of their own with something to see in it. What scores photographs saw one frame
         /// of it, dark, blurred or a moment too early, and what it says of that is worth more
         /// than the same said of a photograph.
         private func isTheirFilm(_ id: String) -> Bool {
             let asPhotograph = RuleSwitches.isDisabled("full.clipsHaveTheirBar")
-            return !hasArrived(id) && !isFromElsewhere(id) && wasFilmedHere(id)
+            return isTheirClip(id)
                 && desk.appeal(id) >= (asPhotograph ? plain : min(plain, Self.plainOfAClip))
                 && merit(id) >= (asPhotograph ? least : min(least, Self.leastOfAClip))
                 && junk(id) <= 0.25 && desk.signals[id]?.aestheticScore ?? 0 >= 0.3
@@ -1208,8 +1213,21 @@ extension FeedRanker {
                 present[event, default: []].append(id)
             }
         }
-        // What was only filmed is asked other questions, further down.
-        humble = humble.filter { event, pool in !(pool + (pools[event] ?? [])).allSatisfy(desk.isClip) }
+        // Where hardly any picture names its camera, a missing name says nothing.
+        let stills = context.assets.filter { $0.mediaType != .video }
+        let areSigned = stills.count(where: \.provenance.isWitnessed) * 2 >= stills.count
+        /// What was sent or saved is no picture of their own day, whoever is in it. It stands
+        /// with others that came the same way, or has a post of its own.
+        func isTheirs(_ id: String) -> Bool {
+            areSigned ? !left.hasArrived(id) : !left.isOffAPage(id)
+        }
+        // What was only filmed is asked other questions, further down, and a picture that somebody
+        // sent makes no day of it.
+        humble = humble.filter { event, pool in
+            (pool + (pools[event] ?? [])).contains {
+                !desk.isClip($0) && isTheirs($0) && !left.isFromElsewhere($0)
+            }
+        }
 
         /// All of the animals of this library that may be shown and are not.
         let animals = pets.values.flatMap(\.self)
@@ -1998,14 +2016,6 @@ extension FeedRanker {
                 grow(index, by: more)
                 outcome.joined += 1
             }
-        }
-        // Where hardly any picture names its camera, a missing name says nothing.
-        let stills = context.assets.filter { $0.mediaType != .video }
-        let areSigned = stills.count(where: \.provenance.isWitnessed) * 2 >= stills.count
-        /// What was sent or saved is no picture of their own day, whoever is in it. It stands
-        /// with others that came the same way, or has a post of its own.
-        func isTheirs(_ id: String) -> Bool {
-            areSigned ? !left.hasArrived(id) : !left.isOffAPage(id)
         }
         let hearts = !isComplete || RuleSwitches.isDisabled("heart.opensWalls")
             ? [] : context.assets.filter {
