@@ -32,11 +32,12 @@ struct SeasonsTests {
     private let start = Date(timeIntervalSince1970: 1_717_243_200)
 
     /// The posts of the feed after the last look, or after what follows it, which gathers
-    /// lone pictures. Those of `top` were in it before.
+    /// lone pictures. Those of `top` were in it before, and with `new` that feed is finished
+    /// and these pictures came since.
     private func feed(
         _ posts: [PostSpec], under top: [PostSpec] = [], showing shown: [Shot], leaving left: [Shot],
         looked: Double = 1, choices: ReaderChoices = ReaderChoices(), kind: String = "dog",
-        gathered: Bool = false
+        gathered: Bool = false, finishedBut new: Set<String>? = nil
     ) -> [PostSpec] {
         var assets: [AssetRecord] = []
         var signals: [String: VisionSignals] = [:]
@@ -76,7 +77,7 @@ struct SeasonsTests {
         // A photograph that is never to be shown is in no list but its own.
         let never = Set(choices.hidden.filter { !$0.isStory }.flatMap(\.assetIDs))
         let all = (shown + left).filter { !never.contains($0.id) }
-        let context = RankingContext(
+        var context = RankingContext(
             assets: assets.filter { !never.contains($0.stableID) }, signals: signals, clusters: [], feedState: state,
             referenceDate: start.addingTimeInterval(86_400 * 900),
             deviceTimeZone: .gmt, configuration: configuration,
@@ -91,6 +92,7 @@ struct SeasonsTests {
             loved: Dictionary(uniqueKeysWithValues: all.filter(\.refused).map { ($0.id, "day-\($0.day)") }),
             telling: { event, ids in Self.prepared(Self.post(event + FeedRanker.toldLast + ids[0], ids)) }
         )
+        (context.feedIsFinished, context.newAssetIDs) = (new != nil, new ?? [])
         var prepared = posts.map(Self.prepared)
         var selected = Array(prepared.indices)
         var descriptors = prepared.map {
@@ -449,14 +451,14 @@ struct SeasonsTests {
     /// forty posts of people one collection is enough of it, beside a hundred it is not.
     private func collections(
         _ posts: [(cluster: String, shots: [Shot])], after told: [(cluster: String, shots: [Shot])] = [],
-        leaving left: [Shot] = [], among others: Int = 40
+        leaving left: [Shot] = [], among others: Int = 40, finishedBut new: Set<String>? = nil
     ) -> [String: [String]] {
         let all = people(others) + days
         let feed = feed(
             all.map { Self.post($0[0].id, $0.map(\.id)) } + posts.map { Self.post($0.cluster, $0.shots.map(\.id)) },
             under: told.map { Self.post($0.cluster, $0.shots.map(\.id)) },
             showing: all.flatMap(\.self) + (posts + told).flatMap(\.shots), leaving: left,
-            gathered: true
+            gathered: true, finishedBut: new
         ).filter { isOfTheAnimal($0.orderedAssetIDs) && $0.orderedAssetIDs.count > 1 }
         return Dictionary(feed.map { ($0.provenance.clusterID, $0.orderedAssetIDs) }) { one, _ in one }
     }
@@ -510,6 +512,90 @@ struct SeasonsTests {
         }
         #expect(new([-100, 0, 60]).isEmpty)
         #expect(new([-600, -500, -400]) == ["dog6", "dog7", "dog8"])
+    }
+
+    /// The sofa again and again, or two days of it: too little is new to make a post of both.
+    @Test func whatIsJoinedIsNoShorterThanItWas() {
+        func joined(_ first: [Shot], _ second: [Shot]) -> [String: [String]] {
+            collections([("subject:dog:first", first), ("subject:dog:second", second)])
+        }
+        let sofa = (0..<8).map { dog($0, day: $0 < 4 ? 10 * $0 : 10 * $0 - 35, apart: 0.42) }
+        #expect(joined(Array(sofa[..<4]), Array(sofa[4...]))
+            == ["subject:dog:first": ["dog0", "dog1", "dog2", "dog3"]])
+        let twoDays = (0..<8).map { dog($0, day: $0 % 4 < 2 ? 1 : 9) }
+        let days = joined(Array(twoDays[..<4]), Array(twoDays[4...]))
+        #expect(days.keys.sorted() == ["subject:dog:first"] && days["subject:dog:first"]?.count == 4)
+        // Two pictures are no season. Both stay as they are.
+        #expect(joined(Array(sofa[..<2]), [sofa[4], sofa[5]]).mapValues(\.count)
+            == ["subject:dog:first": 2, "subject:dog:second": 2])
+    }
+
+    /// Two halves of a year were counted as two before they were joined and as one afterwards.
+    /// Opened again with nothing new, the feed then told the summer inside that year.
+    @Test func openedAgainNoSeasonComes() {
+        let years = (5..<17).map { dog($0, day: -150 + 50 * (($0 - 5) % 6) - ($0 < 11 ? 0 : 20), worth: 0.6) }
+        for others in stride(from: 25, through: 100, by: 5) {
+            // The last posts are not about the animal, or there would be no room for a season.
+            let all = people(3) + days + people(others).dropFirst(3), shown = all.flatMap(\.self) + years
+            var up = all.map { Self.post($0[0].id, $0.map(\.id)) }
+            up.insert(Self.post("subject:dog:2024M01:part0", years[..<6].map(\.id)), at: 12)
+            up.insert(Self.post("subject:dog:2024M01:part1", years[6...].map(\.id)), at: 20)
+            let once = feed(up, showing: shown, leaving: summer, gathered: true)
+            let again = feed([], under: once, showing: shown, leaving: summer, gathered: true)
+            #expect(again.count == once.count, "\(others)")
+        }
+    }
+
+    /// Nobody takes a picture out of the feed that somebody loves, for being one too many.
+    @Test func noHeartIsLost() {
+        func loved(_ numbers: Range<Int>, from day: Int) -> [Shot] {
+            numbers.map { n in
+                var shot = dog(n, day: day + 50 * (n - numbers.lowerBound))
+                shot.favourite = true
+                return shot
+            }
+        }
+        let year = (0..<6).map { dog($0, day: -150 + 50 * $0) }
+        let new = collections([("subject:dog:new", loved(6..<9, from: -100))], after: [("subject:dog:told", year)])
+        #expect(new["subject:dog:new"] == ["dog6", "dog7", "dog8"] && new["subject:dog:told"] == year.map(\.id))
+        func joined(_ one: [Shot], _ other: [Shot]) -> Set<String> {
+            Set(collections([("subject:dog:first", one), ("subject:dog:second", other)]).values.joined())
+        }
+        // More than one post holds.
+        let all = loved(0..<6, from: -150) + loved(6..<12, from: -145)
+        #expect(joined(Array(all[..<6]), Array(all[6...])) == Set(all.map(\.id)))
+        // Two of one day, and two that look alike.
+        var alike = loved(6..<9, from: -100)
+        alike[1].day = alike[0].day
+        alike[2].turned = 0.1
+        (alike[0].turned, alike[0].towards) = (0.1, alike[2].towards)
+        let both = joined(year, alike)
+        #expect(both.count == 6 && both.isSuperset(of: alike.map(\.id)))
+    }
+
+    /// A feed that is finished takes in no second telling either, unless it shows what is new.
+    @Test func aFinishedFeedTellsNoTimeAgain() {
+        let year = (0..<6).map { dog($0, day: -150 + 50 * $0) }
+        let half = (6..<9).map { dog($0, day: -100 + 40 * ($0 - 6)) }
+        func again(_ shots: [Shot], new: Set<String> = []) -> Bool {
+            collections(
+                [("subject:dog:half", shots)], after: [("subject:dog:2024M01", year)], finishedBut: new
+            )["subject:dog:half"] != nil
+        }
+        #expect(!again(half))
+        #expect(again(half, new: ["dog8"]))
+        #expect(again((6..<9).map { dog($0, day: -900 + 40 * $0) }))
+    }
+
+    /// The second meets the first and the third, and they do not meet each other.
+    @Test func aChainOfCollectionsIsOne() {
+        let first = (0..<3).map { dog($0, day: 20 * $0) }
+        let second = (3..<6).map { dog($0, day: 30 + 30 * ($0 - 3)) }
+        let third = (6..<9).map { dog($0, day: 80 + 30 * ($0 - 6)) }
+        for order in [[first, second, third], [first, third, second], [third, first, second]] {
+            let feed = collections(order.enumerated().map { ("subject:dog:\($0)", $1) })
+            #expect(feed.keys.sorted() == ["subject:dog:0"] && feed["subject:dog:0"]?.count == 6)
+        }
     }
 
     /// Whoever puts a season of the dog away has not put the birthday away.

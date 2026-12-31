@@ -35,7 +35,7 @@ extension FeedRanker {
         // As `tellTogether`: a first feed does not wait for it. And what comes into a finished
         // one is new, and has a place in front. In a month that was made in spring nobody
         // would meet it.
-        guard !context.isFirstChapter, !context.feedIsFinished else { return ([], []) }
+        guard !context.isFirstChapter else { return ([], []) }
         // A month, a kind of picture and a ground go on until the last one is known. A journey
         // that has been looked at is over.
         let isWaiting = context.isStoryByStory
@@ -48,6 +48,19 @@ extension FeedRanker {
             assetsByID[id].flatMap {
                 PlaceIdentity.localDayIndex(for: $0, deviceTimeZone: context.deviceTimeZone)
             }
+        }
+        /// The posts about an animal that tell a time of it once more.
+        func toldAgain(among new: [Int]) -> [Int] {
+            tellEachTimeOfTheAnimalOnce(
+                of: new.filter { !isJudged(prepared[$0].spec) }, in: queue + new.map { prepared[$0].spec },
+                prepared: &prepared, standing: queue + choices.loved.map(\.post),
+                assetsByID: assetsByID, context: context, day: day
+            )
+        }
+        guard !context.feedIsFinished else {
+            let gone = withJourneys ? toldAgain(among: selected) : []
+            selected.removeAll(where: Set(gone).contains)
+            return (gone, [])
         }
         let alone = selected.enumerated().compactMap { at, index -> Lone? in
             let spec = prepared[index].spec
@@ -134,12 +147,7 @@ extension FeedRanker {
             for group in lookalikes(among: free, context: context) { join(group, byTheClock: true) }
         }
         if withJourneys {
-            let new = selected.filter { !gone.contains($0) }
-            gone += tellEachTimeOfTheAnimalOnce(
-                of: new.filter { !isJudged(prepared[$0].spec) }, in: queue + new.map { prepared[$0].spec },
-                prepared: &prepared, standing: queue + choices.loved.map(\.post),
-                assetsByID: assetsByID, context: context, day: day
-            )
+            gone += toldAgain(among: selected.filter { !gone.contains($0) })
         }
         // Clips too. What came by message says when it came, and not when that was.
         func small(withHolidays: Bool = false) -> [(post: Lone, ids: [String])] {

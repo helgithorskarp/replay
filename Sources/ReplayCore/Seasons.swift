@@ -103,11 +103,32 @@ extension FeedRanker {
         }
     }
 
+    /// Counted as what is left when every time is told once. Two halves of one year count as
+    /// one before they are joined as well, or the next opening would hear another answer.
     private static func isToldOften(
         _ animal: String, in feed: [PostSpec], day: (String) -> Int?
     ) -> Bool {
-        !RuleSwitches.isDisabled("rank.oneTimeOfTheAnimal")
-            && feed.count { collection($0, day: day)?.animal == animal } * postsPerCollection > feed.count
+        guard !RuleSwitches.isDisabled("rank.oneTimeOfTheAnimal") else { return false }
+        var years: [ClosedRange<Int>] = [], seasons: [ClosedRange<Int>] = []
+        for spec in feed {
+            guard let its = collection(spec, day: day), its.animal == animal else { continue }
+            if isSeason(spec) { seasons.append(its.days) } else { years.append(its.days) }
+        }
+        let times = stretches(of: years)
+        let others = seasons.count { season in !times.contains { $0.overlaps(season) } }
+        return (times.count + others) * postsPerCollection > feed.count
+    }
+
+    /// Those that meet are one, also when it takes a third to join them.
+    private static func stretches(of days: [ClosedRange<Int>]) -> [ClosedRange<Int>] {
+        days.sorted { ($0.lowerBound, $0.upperBound) < ($1.lowerBound, $1.upperBound) }
+            .reduce(into: []) { all, next in
+                if let last = all.last, last.overlaps(next) {
+                    all[all.count - 1] = last.lowerBound...max(last.upperBound, next.upperBound)
+                } else {
+                    all.append(next)
+                }
+            }
     }
 
     /// Which animal a collection is of, and its first and last day. Nil for any other post.
@@ -122,9 +143,10 @@ extension FeedRanker {
     }
 
     /// Two collections of one animal that go through the same months are one post, or somebody
-    /// meets the same year on the same sofa twice. It keeps as many pictures as each of them
-    /// had: the best, and none that looks like another. One that the reader has stays as it
-    /// is, and the other is not told. Returns the posts that went.
+    /// meets the same year on the same sofa twice. It has the best pictures of both, none that
+    /// looks like another, and is no shorter than the first of them was. One that the reader has
+    /// stays as it is, and the other is not told. No picture goes that somebody loves, or that a
+    /// finished feed was to take in. Returns the posts that went.
     static func tellEachTimeOfTheAnimalOnce(
         of selected: [Int], in feed: [PostSpec], prepared: inout [PreparedPost], standing: [PostSpec],
         assetsByID: [String: AssetRecord], context: RankingContext, day: (String) -> Int?
@@ -135,30 +157,49 @@ extension FeedRanker {
                 desk.signals[one]?.featureVector ?? [], desk.signals[other]?.featureVector ?? []
             ) ?? 2
         }
+        func hasToStay(_ id: String) -> Bool {
+            !context.heartsAreNotes && assetsByID[id]?.isFavorite == true
+                || context.feedIsFinished && context.newAssetIDs.contains(id)
+        }
         let told = standing.compactMap { collection($0, day: day) }
-        var gone: [Int] = [], groups: [(animal: String, days: ClosedRange<Int>, posts: [Int])] = []
+        var gone: [Int] = [], open: [(animal: String, days: ClosedRange<Int>, post: Int)] = []
         // A season was asked before it became one.
         for index in selected where !isSeason(prepared[index].spec) {
-            guard let (animal, days) = collection(prepared[index].spec, day: day),
+            let spec = prepared[index].spec
+            guard let (animal, days) = collection(spec, day: day),
                   isToldOften(animal, in: feed, day: day) else { continue }
-            if told.contains(where: { $0.animal == animal && $0.days.overlaps(days) }) {
+            if !told.contains(where: { $0.animal == animal && $0.days.overlaps(days) }) {
+                open.append((animal, days, index))
+            } else if !spec.orderedAssetIDs.contains(where: hasToStay) {
                 gone.append(index)
-            } else if let its = groups.firstIndex(where: { $0.animal == animal && $0.days.overlaps(days) }) {
-                groups[its].posts.append(index)
-            } else {
-                groups.append((animal, days, [index]))
             }
         }
-        for posts in groups.map(\.posts) where posts.count > 1 {
-            // The one that comes first in the feed, and what it opens on.
-            let host = posts[0]
-            let all = posts.flatMap { prepared[$0].spec.orderedAssetIDs }
-            var kept = [prepared[host].spec.orderedAssetIDs[0]]
-            for id in all.sorted(by: { (desk.appeal($0), $1) > (desk.appeal($1), $0) })
-            where kept.count < picturesOfASeason.upperBound && !kept.contains(id)
-                && kept.allSatisfy({ look($0, id) >= newInSeason && day($0) != day(id) }) {
-                kept.append(id)
+        while let first = open.first {
+            let time = stretches(of: open.filter { $0.animal == first.animal }.map(\.days))
+                .first { $0.overlaps(first.days) } ?? first.days
+            func isOfThem(_ one: (animal: String, days: ClosedRange<Int>, post: Int)) -> Bool {
+                one.animal == first.animal && one.days.overlaps(time)
             }
+            let posts = open.filter(isOfThem).map(\.post)
+            open.removeAll(where: isOfThem)
+            guard posts.count > 1 else { continue }
+            // The one that comes first in the feed, and what it opens on.
+            let host = posts[0], own = prepared[host].spec.orderedAssetIDs
+            let all = posts.flatMap { prepared[$0].spec.orderedAssetIDs }
+                .sorted { (desk.appeal($0), $1) > (desk.appeal($1), $0) }
+            var kept = [own[0]]
+            func keep(upTo most: Int, where isWanted: (String) -> Bool) {
+                for id in all where kept.count < most && !kept.contains(id) && isWanted(id) {
+                    kept.append(id)
+                }
+            }
+            keep(upTo: all.count, where: hasToStay)
+            keep(upTo: picturesOfASeason.upperBound) { id in
+                kept.allSatisfy { look($0, id) >= newInSeason && day($0) != day(id) }
+            }
+            keep(upTo: min(own.count, picturesOfASeason.upperBound), where: own.contains)
+            // Too much that has to stay for one post, or too little for any: both are told.
+            guard picturesOfASeason.contains(kept.count) else { continue }
             for guest in posts.dropFirst() {
                 prepared[host].spec.cropRects.merge(prepared[guest].spec.cropRects) { own, _ in own }
                 prepared[host].spec.videoTrims.merge(prepared[guest].spec.videoTrims) { own, _ in own }
