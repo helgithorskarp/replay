@@ -80,12 +80,12 @@ enum TextReader: Sendable {
     /// Finding a face takes a few thousandths of a second, and most pictures have none. Seen
     /// through the newer form, as in the scan: a careful reader that is stuck keeps the
     /// older one to itself.
-    static func mayBeACard(_ image: CGImage) async throws -> Bool {
+    static func mayBeACard(_ image: CGImage) async throws -> PersonalDocument.Likeness {
         do {
             let handler = ImageRequestHandler(image)
             let faces = try await handler.perform(DetectFaceRectanglesRequest())
                 .map(\.boundingBox)
-            guard !faces.isEmpty else { return false }
+            guard !faces.isEmpty else { return .noCard }
             return PersonalDocument.mayBeACard(
                 faces: faces.map {
                     .init(x: $0.origin.x, y: $0.origin.y, width: $0.width, height: $0.height)
@@ -97,7 +97,7 @@ enum TextReader: Sendable {
         } catch {
             #if targetEnvironment(simulator)
             // Some of them find neither faces nor labels, and could then read nothing.
-            return false
+            return .noCard
             #else
             throw error
             #endif

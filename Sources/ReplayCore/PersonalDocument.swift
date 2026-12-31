@@ -57,16 +57,20 @@ public enum PersonalDocument {
     static func mayBePresent(in signal: VisionSignals) -> Bool {
         let isHalfAPaper = share(ofPaperIn: signal) >= paperShare / 2
         if signal.isUtility, isHalfAPaper, !isADrawing(signal) { return true }
-        let hasAPortrait = hasAPortrait(signal)
-        // A drawing, a staircase and a shelf behind somebody have a name.
         let sure = signal.sceneLabels.filter { $0.confidence >= 0.3 }
-        guard sure.allSatisfy({
-            surfaces.contains($0.label) || paper.contains($0.label)
-                || hasAPortrait && person.contains($0.label)
-        }) else { return false }
+        guard showsOnlyACard(sure, withAPortrait: hasAPortrait(signal)) else { return false }
         return isHalfAPaper || signal.isUtility
             && (sure.isEmpty || signal.recognizedText?.isEmpty == false
                 || signal.textRegionCount ?? 0 >= 2)
+    }
+
+    /// Whether nothing else is to be seen, going by what Vision is sure of. A drawing, a
+    /// staircase and a shelf behind somebody have a name.
+    private static func showsOnlyACard(_ sure: [SceneLabel], withAPortrait: Bool) -> Bool {
+        sure.allSatisfy {
+            surfaces.contains($0.label) || paper.contains($0.label)
+                || withAPortrait && person.contains($0.label)
+        }
     }
 
     /// Somebody who gives their card a heart wants to find it again, not to meet it in the
@@ -91,7 +95,11 @@ public enum PersonalDocument {
     }
 
     private static func share(ofPaperIn signal: VisionSignals) -> Double {
-        signal.sceneLabels.reduce(0) { sum, label in
+        share(ofPaperIn: signal.sceneLabels)
+    }
+
+    private static func share(ofPaperIn labels: [SceneLabel]) -> Double {
+        labels.reduce(0) { sum, label in
             paper.contains(label.label) ? sum + label.confidence : sum
         }
     }
@@ -111,16 +119,34 @@ public enum PersonalDocument {
         } || holdsACardInPieces(lines) || showsMostOfACard(lines)
     }
 
-    /// Whether a picture is worth reading once more, in whatever script: it has a portrait as
-    /// small as on a card, and any paper at all. Few pictures of a feed are like that.
-    public static func mayBeACard(faces: [NormalizedRect], labels: [SceneLabel]) -> Bool {
-        !RuleSwitches.isDisabled("papers.anyScript") && holdsAPortrait(faces)
-            && labels.contains { paper.contains($0.label) && $0.confidence >= 0.08 }
+    public enum Likeness: Sendable {
+        case noCard
+        /// A card on a table that is laid, or somebody beside a sign or a shelf.
+        case besideOtherThings
+        case nothingElse
     }
 
-    /// Whether what was read on such a picture is on a card.
-    public static func isOnACard(_ lines: [RecognizedTextLine]) -> Bool {
-        isWritten(in: lines) || isTitled(lines)
+    /// Whether a picture is worth reading once more, in whatever script: it has a portrait as
+    /// small as on a card, and any paper at all. Few pictures of a feed are like that.
+    /// More than two faces may be the cards of a family, which are a good deal of paper.
+    public static func mayBeACard(faces: [NormalizedRect], labels: [SceneLabel]) -> Likeness {
+        guard !RuleSwitches.isDisabled("papers.anyScript"),
+              labels.contains(where: { paper.contains($0.label) && $0.confidence >= 0.08 }),
+              holdsAPortrait(faces) || faces.count > 2 && faces.allSatisfy(isAsSmallAsOnACard)
+                && share(ofPaperIn: labels) >= paperShare
+        else { return .noCard }
+        return showsOnlyACard(labels.filter { $0.confidence >= 0.3 }, withAPortrait: true)
+            ? .nothingElse : .besideOtherThings
+    }
+
+    /// Whether what was read on such a picture is on a card. Beside other things a title and a
+    /// date may be a sign: a driving school's, with the day somebody passed.
+    public static func isOnACard(
+        _ lines: [RecognizedTextLine], besideOtherThings: Bool = false
+    ) -> Bool {
+        let isTitled = isTitled(lines)
+        return (isWritten(in: lines) || isTitled)
+            && !(besideOtherThings && isTitled && !isFilledIn(lines))
     }
 
     /// These posts without the pictures of somebody's papers. What else is in a post was
@@ -151,9 +177,11 @@ public enum PersonalDocument {
     }
 
     private static func holdsAPortrait(_ faces: [NormalizedRect]) -> Bool {
-        (1...2).contains(faces.count) && faces.contains {
-            (0.003...0.08).contains($0.width * $0.height)
-        }
+        (1...2).contains(faces.count) && faces.contains(where: isAsSmallAsOnACard)
+    }
+
+    private static func isAsSmallAsOnACard(_ face: NormalizedRect) -> Bool {
+        (0.003...0.08).contains(face.width * face.height)
     }
 
     private static let paper: Set<String> = [

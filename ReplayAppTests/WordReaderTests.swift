@@ -43,7 +43,8 @@ final class WordReaderTests: XCTestCase {
     }
 
     private func reader(
-        _ readers: Readers, again: Duration = .seconds(600), mayBeACard: Bool = false
+        _ readers: Readers, again: Duration = .seconds(600),
+        mayBeACard: PersonalDocument.Likeness = .noCard
     ) -> WordReader {
         WordReader(patience: .init(
             first: .milliseconds(300), afterwards: .milliseconds(200), again: again
@@ -264,7 +265,7 @@ final class WordReaderTests: XCTestCase {
     func testACardIsKnownInAScriptTheOthersDoNotRead() async throws {
         let id = ["居民身份证", "姓名 李海", "出生1990年3月7日", "住址 幸福路十八号"]
         let card = reader(
-            Readers(careful: ["1990 €8"], quick: ["1990"], anyScript: id), mayBeACard: true
+            Readers(careful: ["1990 €8"], quick: ["1990"], anyScript: id), mayBeACard: .nothingElse
         )
         let words = try await card.words(in: picture)
         XCTAssertEqual(words?.map(\.text), ["1990 €8"] + id)
@@ -276,7 +277,7 @@ final class WordReaderTests: XCTestCase {
         // Of everything else the words stay those that every other rule was made with.
         let street = reader(Readers(
             careful: ["2024"], quick: ["2024"], anyScript: ["幸福路", "2024年3月7日", "茶", "米"]
-        ), mayBeACard: true)
+        ), mayBeACard: .nothingElse)
         let streetWords = try await street.words(in: picture)
         XCTAssertEqual(streetWords?.map(\.text), ["2024"])
         let noCard = reader(Readers(careful: ["2024"], quick: [], anyScript: nil))
@@ -290,7 +291,7 @@ final class WordReaderTests: XCTestCase {
         let refusing = WordReader(ask: { _, reader in
             if reader == .anyScript { throw NotNow() }
             return [RecognizedTextLine(text: "1990 €8", confidence: 1)]
-        }, mayBeACard: { _ in true })
+        }, mayBeACard: { _ in .nothingElse })
         let words = try await refusing.words(in: picture)
         XCTAssertNil(words)
 
@@ -299,11 +300,33 @@ final class WordReaderTests: XCTestCase {
             Readers(careful: ["1990 €8"], quick: ["1990"], anyScript: nil),
             Readers(careful: nil, quick: ["1990"], anyScript: nil),
         ] {
-            let app = VisionAdapter(reader: reader(readers, mayBeACard: true))
+            let app = VisionAdapter(reader: reader(readers, mayBeACard: .nothingElse))
             do {
                 let words = try await app.readWords(in: picture)
                 XCTFail("shown with \(words?.map(\.text) ?? [])")
             } catch {}
+        }
+    }
+
+    /// The day somebody passed their test stands on the sign beside them. And a child beside a
+    /// shelf is shown on a phone whose careful reader never answers.
+    func testPeopleBesideASignOrAShelfAreShown() async throws {
+        let sign = ["海辺自動車学校", "運転免許証", "合格おめでとう", "2024年7月4日"]
+        let id = ["運転免許証", "昭和63年7月4日生", "第123456789012号", "海野 花子"]
+        for (written, words) in [(sign, ["2024"]), (id, ["2024"] + id)] {
+            let reader = reader(
+                Readers(careful: ["2024"], quick: [], anyScript: written),
+                mayBeACard: .besideOtherThings
+            )
+            let read = try await reader.words(in: picture)
+            XCTAssertEqual(read?.map(\.text), words)
+        }
+        let stuck = reader(
+            Readers(careful: nil, quick: ["BOOKS"], anyScript: nil), mayBeACard: .besideOtherThings
+        )
+        for _ in 0..<2 {
+            let read = try await stuck.words(in: picture)
+            XCTAssertEqual(read?.map(\.text), ["BOOKS"])
         }
     }
 
@@ -324,7 +347,7 @@ final class WordReaderTests: XCTestCase {
             if image.width == small { return [] }
             await Task.detached { try? await Task.sleep(for: .milliseconds(1_500)) }.value
             return id
-        }, mayBeACard: { $0.width != small })
+        }, mayBeACard: { $0.width != small ? .nothingElse : .noCard })
         _ = try await reader.words(in: noCard)
         try await Task.sleep(for: .seconds(4))
         _ = try await reader.words(in: noCard)
@@ -358,7 +381,7 @@ final class WordReaderTests: XCTestCase {
             if reader == .careful { await line.stand(for: .milliseconds(20)) }
             if reader == .anyScript { await line.stand(for: .seconds(2)) }
             return [RecognizedTextLine(text: "\(reader)", confidence: 1)]
-        }, mayBeACard: { $0.width == small })
+        }, mayBeACard: { $0.width == small ? .nothingElse : .noCard })
         _ = try await reader.words(in: picture)
         async let ofTheCard = reader.words(in: card)
         try await Task.sleep(for: .milliseconds(300))

@@ -14,7 +14,7 @@ import ReplayCore
 /// nobody has looked at the picture, so it waits until one of them does.
 actor WordReader {
     typealias Ask = @Sendable (CGImage, TextReader) async throws -> [RecognizedTextLine]
-    typealias Look = @Sendable (CGImage) async throws -> Bool
+    typealias Look = @Sendable (CGImage) async throws -> PersonalDocument.Likeness
 
     struct Patience {
         /// The first answer includes loading the model, which takes seconds.
@@ -111,12 +111,14 @@ actor WordReader {
             $0.confidence >= RecognizedTextReadings.minimumConfidence
         }
         guard let read, !PersonalDocument.isOnACard(read) else { return read }
-        do {
-            guard try await seesWhatMayBeACard(in: image) else { return read }
-        } catch let nobody as NobodyLooked {
+        let likeness: PersonalDocument.Likeness
+        do { likeness = try await looksForACard(in: image) } catch let nobody as NobodyLooked {
             throw nobody
         } catch { return nil }
-        // Behind a careful reader that is stuck this one would be stuck too.
+        // Behind a careful reader that is stuck this one would be stuck too. A child beside a
+        // shelf does not wait for it, which could be for good.
+        let isBeside = likeness == .besideOtherThings
+        if likeness == .noCard || isBeside && first.isSilence { return read }
         var third = Answer.silence
         if !first.isSilence {
             inAnyScript += 1
@@ -125,7 +127,9 @@ actor WordReader {
         }
         guard !Task.isCancelled else { return nil }
         switch third {
-        case .words(let words): return PersonalDocument.isOnACard(words) ? read + words : read
+        case .words(let words):
+            return PersonalDocument.isOnACard(words, besideOtherThings: isBeside)
+                ? read + words : read
         case .refusal: return nil
         case .silence: throw NobodyLooked()
         }
@@ -133,8 +137,10 @@ actor WordReader {
 
     /// Asked before the third reader and not by it: most pictures are no card, and what says
     /// so has loaded nothing and says nothing about how long that reader takes.
-    private func seesWhatMayBeACard(in image: CGImage) async throws -> Bool {
-        let (answers, first) = AsyncStream.makeStream(of: Result<Bool, any Error>.self)
+    private func looksForACard(in image: CGImage) async throws -> PersonalDocument.Likeness {
+        let (answers, first) = AsyncStream.makeStream(
+            of: Result<PersonalDocument.Likeness, any Error>.self
+        )
         let looking = Task {
             do { first.yield(.success(try await mayBeACard(image))) } catch {
                 first.yield(.failure(error))

@@ -28,6 +28,18 @@ extension PersonalDocument {
         }
     }
 
+    /// Two dates, a date and a number, or a number that only a person has: more than the day
+    /// or the telephone number on a sign.
+    static func isFilledIn(_ lines: [RecognizedTextLine]) -> Bool {
+        let texts = lines.map(\.text).filter(hasADigit), numbered = texts.map(words)
+        return texts.contains(where: isANumberOfKorea)
+            || numbered.contains { holdsANumberOfChina($0) || isALongNumberInPieces($0) }
+            || hasALicencesFields(numbered)
+            || zip(texts, numbered).count {
+                holdsADate($1) || !holdsATelephoneNumber($0) && holdsALongNumber($1)
+            } >= 2
+    }
+
     /// A bank card of which the picture holds too few digits for `showsMostOfACard`. The
     /// words that stand before the date on every card say what the digits are.
     static func isHalfACard(_ lines: [RecognizedTextLine]) -> Bool {
@@ -138,14 +150,36 @@ extension PersonalDocument {
     /// in front it is as long as the longest of these, but stands in other groups.
     private static func holdsALongNumber(_ line: [String]) -> Bool {
         let numbers = line.filter { $0.allSatisfy(\.isNumber) }.map(\.count)
-        // One long number that was read in two pieces. No country has four digits.
-        let isInTwo = numbers.count == 2 && line.count == 2 && numbers[0] >= 4
-            && numbers.reduce(0, +) >= 13 && !line[0].hasPrefix("0")
-        return groups.contains(numbers) || isInTwo || line.contains { word in
+        return groups.contains(numbers) || isALongNumberInPieces(line) || line.contains { word in
             (8...20).contains(word.count) && !word.hasPrefix("0")
                 && word.count(where: \.isNumber) >= 6 && word.allSatisfy(\.isASCII)
         }
     }
+
+    /// 62345 01 850412 2: thirteen digits or more and nothing else, in whatever pieces they
+    /// were read. Years, days and hours have no longer piece. A telephone number begins with
+    /// a nought or its country, or two stand in the line, and 5 000299 123456 is on a bottle.
+    private static func isALongNumberInPieces(_ line: [String]) -> Bool {
+        let sizes = line.map(\.count), half = line.count / 2
+        return line.allSatisfy { $0.allSatisfy(\.isNumber) }
+            && (13...20).contains(sizes.reduce(0, +))
+            && line.contains { $0.count >= 4 && !number($0, in: 1_800...2_100) }
+            && !line[0].hasPrefix("0") && !isACountrysCode(line[0]) && sizes != [1, 6, 6]
+            && !(line.count >= 4 && sizes.prefix(half) == sizes.suffix(half))
+    }
+
+    /// 49 and 351. Two digits are a country, or a third belongs to them. The countries of one
+    /// digit, 1 and 7, have shorter numbers.
+    private static func isACountrysCode(_ word: String) -> Bool {
+        guard let first = word.first, !"017".contains(first) else { return false }
+        return word.count == (countries.contains(String(word.prefix(2))) ? 2 : 3)
+    }
+
+    private static let countries: Set<String> = [
+        "20", "27", "30", "31", "32", "33", "34", "36", "39", "40", "41", "43", "44", "45", "46",
+        "47", "48", "49", "51", "52", "53", "54", "55", "56", "57", "58", "60", "61", "62", "63",
+        "64", "65", "66", "81", "82", "84", "86", "90", "91", "92", "93", "94", "95", "98",
+    ]
 
     /// How the numbers of people are written: 1234 5678 9012 and 078-05-1120, in Thailand
     /// 1 1037 02071 81 1, of which the first two may be read as one, in the Emirates

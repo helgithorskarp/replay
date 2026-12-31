@@ -188,6 +188,11 @@ struct PersonalDocumentTests {
         ["National Identity Card", "42101-1234567-1"],
         ["Assurance maladie", "1 88 07 75 123 456 78"],
         ["g u", "880704 – 1234567"],
+        // In the dark a number falls into other pieces, and blurred a digit is a stroke.
+        ["بطاقة تحقيق الشخصية", "سمير", "٦٢٣٤٥ ٠١ ٨٥٠٤١٢ ٢"],
+        ["بطاقة تحقيق الشخصية", "١٨ شارع البحر", "٦٢٣/٥٠١ ٨٥٠٤١٢٢"],
+        ["بطاقة تحقيق الشخصية", "2 880704 01 2345 7"],
+        ["Identity Card", "880704 5123 08 7"],
     ])
     func cardInAnyScript(lines: [String]) {
         #expect(PersonalDocument.isPresent(in: Self.signal(faces: 1, text: lines)))
@@ -206,6 +211,10 @@ struct PersonalDocumentTests {
         ["Passport photos", "Identity card", "Open", "+86 138 1234 5678"],
         ["Fotos", "Pasaporte", "Permiso de conducir", "+55 11 91234-5678", "+5511912345678"],
         ["Passport photos", "Identity card", "Open", "49 1512 3456789", "2345 6789 / 2345 6780"],
+        ["Pasaporte", "Fotos", "55 11 91234 5678", "55 11 1234 5678 / 5679", "880 1712 345678"],
+        // Years, days, hours and the stripes on a bottle or a book.
+        ["Führerschein", "2019 2020 2021 2022 2023", "14 15 16 17 18 19 20", "10.00-12.00 14.00-18.00"],
+        ["PASSPORT", "Scotch", "Whisky", "70 cl", "5 000299 123456", "978-3-16-148410-0"],
         // Six digits and seven are the number of a thing.
         ["Lot", "Sea fish", "Fresh", "450704 1234567"], ["Bread", "Salt", "1 kg", "500112 3456789"],
         ["Lot", "Sea fish", "Fresh", "450704-9234567", "451704-1234567"],
@@ -226,7 +235,7 @@ struct PersonalDocumentTests {
                     NormalizedRect(x: 0.2, y: 0.3 * Double($0), width: size, height: size)
                 },
                 labels: labels.map { SceneLabel($0.0, confidence: $0.1) }
-            )
+            ) != .noCard
         }
         #expect(isWorthIt([("people", 0.76), ("document", 0.09), ("printed_page", 0.09)]))
         #expect(isWorthIt([("adult", 0.85), ("document", 0.41), ("handwriting", 0.41)], faces: 2))
@@ -234,8 +243,47 @@ struct PersonalDocumentTests {
         #expect(isWorthIt([("people", 0.73), ("document", 0.08), ("calendar", 0.08)]))
         #expect(!isWorthIt([("people", 0.95), ("outdoor", 0.6), ("sign", 0.3), ("ticket", 0.01)]))
         #expect(!isWorthIt([("document", 0.6)], faces: 0))
-        #expect(!isWorthIt([("document", 0.6)], faces: 3))
         #expect(!isWorthIt([("document", 0.6)], size: 0.5))
+        // The cards of a family side by side, and a family beside a sheet of paper.
+        #expect(isWorthIt([("people", 0.7), ("document", 0.43), ("handwriting", 0.43)], faces: 3))
+        #expect(isWorthIt([("people", 0.43), ("document", 0.43), ("printed_page", 0.43)], faces: 4))
+        #expect(!isWorthIt([("people", 0.9), ("document", 0.12)], faces: 3))
+        #expect(!isWorthIt([("document", 0.6)], faces: 3, size: 0.3))
+    }
+
+    /// As Vision sees people beside a sign or a shelf, and a card on a table that is laid.
+    @Test("What else is to be seen beside a card is known", arguments: [
+        [("people", 0.92), ("structure", 0.79), ("stairs", 0.78), ("document", 0.12)],
+        [("people", 0.93), ("outdoor", 0.92), ("sky", 0.92), ("water", 0.74), ("document", 0.1)],
+        [("baby", 0.8), ("furniture", 0.6), ("bookshelf", 0.55), ("printed_page", 0.1)],
+        [("people", 0.83), ("utensil", 0.79), ("plate", 0.78), ("document", 0.39)],
+    ])
+    func besideOtherThings(labels: [(String, Double)]) {
+        func look(_ labels: [(String, Double)]) -> PersonalDocument.Likeness {
+            PersonalDocument.mayBeACard(
+                faces: [NormalizedRect(x: 0.2, y: 0.3, width: 0.15, height: 0.15)],
+                labels: labels.map { SceneLabel($0.0, confidence: $0.1) }
+            )
+        }
+        #expect(look(labels) == .besideOtherThings)
+        #expect(look([labels[0], labels.last!]) == .nothingElse)
+    }
+
+    @Test("Beside other things a sign says one thing and a card two", arguments: [
+        (["海辺自動車学校", "運転免許証", "合格おめでとう", "2024年7月4日"], false),
+        (["海辺クリニック", "保険証をご提示ください", "2024年12月2日から", "マイナ保険証"], false),
+        (["مدرسة البحر", "رخصة قيادة", "920012345"], false),
+        (["運転免許証", "昭和63年7月4日生", "第123456789012号"], true),
+        (["個人番号", "昭和63年7月4日生", "2031年7月4日 有効"], true),
+        (["بطاقة تحقيق الشخصية", "سمير", "٦٢٣٤٥ ٠١٨٥٠٤١٢٢"], true),
+        (["居民身份证", "110000199003070000"], true),
+        (["주민등록증", "880704-1234567"], true),
+        (["4111 1111 1111 1111"], true),
+    ])
+    func signOrCard(lines: [String], isACard: Bool) {
+        let lines = lines.map { RecognizedTextLine(text: $0, confidence: 0.5) }
+        #expect(PersonalDocument.isOnACard(lines, besideOtherThings: true) == isACard)
+        #expect(PersonalDocument.isOnACard(lines))
     }
 
     /// Numbers and names of nobody, as Vision read drawings of such cards.
