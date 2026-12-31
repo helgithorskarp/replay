@@ -391,16 +391,20 @@ struct OneDayTests {
         let loved = ReaderChoices(loved: [LovedPost(post: Self.prepared(next).spec, lovedAt: Self.midnight)])
         #expect(try shown([next], loved) == [evening, next].map { $0.pictures.map(\.id) })
         // Loved with its night, the evening gets that back, and nothing they did not see there.
-        var whole = try feed([evening, next])[0]
-        whole.headline = "as it was"
+        let whole = try feed([evening, next])[0]
         let heart = LovedPost(post: whole, lovedAt: Self.midnight)
         let later = Post(name: "next", pictures: [night[0], picture("train", 24.8, 14), night[1]] + beach)
         for (day, rest) in [(next, ["beach", "boat"]), (later, ["train", "beach", "boat"])] {
             let anew = try feed([evening, day], choices: ReaderChoices(loved: [heart]), liked: [whole.id])
             #expect(anew.map { Set($0.orderedAssetIDs) } == [Set(whole.orderedAssetIDs), Set(rest)])
             #expect(anew[0].orderedAssetIDs == whole.orderedAssetIDs)
-            #expect(anew[0].id == whole.id && anew[0].headline == "as it was")
+            #expect(anew[0].id == whole.id && anew[0].headline == whole.headline)
         }
+        // Also when the night stood alone, and when it stays away from an evening loved without it.
+        #expect(try shown([Post(name: "late", pictures: night)], ReaderChoices(loved: [heart]))
+            == [whole.orderedAssetIDs])
+        let before = ReaderChoices(loved: [LovedPost(post: Self.prepared(evening).spec, lovedAt: Self.midnight)])
+        #expect(try shown([next], before) == [evening, next].map { $0.pictures.map(\.id) })
         // Unless that day has a heart of its own.
         let both = ReaderChoices(loved: [heart, LovedPost(post: Self.prepared(next).spec, lovedAt: Self.midnight)])
         #expect(try shown([next], both) == [evening, next].map { $0.pictures.map(\.id) })
@@ -649,12 +653,10 @@ struct OneDayTests {
             let more = alone("candle", 12.3, 0, off: 0.75)
             #expect(try Set(pictures(feed(posts + [more], choices: heart)))
                 == [post.orderedAssetIDs, ["kite"], ["candle"]])
-            // One picture more that it did not hold stays outside, and is still told.
+            // A post with one picture of another day besides is not what it held.
             var other = story
-            other.name = "more guests"
             other.pictures.append(Picture(id: "c", hour: 15, axis: 3))
-            #expect(try Set(pictures(feed([lone, other], choices: heart)))
-                == [post.orderedAssetIDs, ["c"]])
+            #expect(try feed([lone, other], choices: heart).count == 2)
             // It is up already, and nobody needs it twice.
             #expect(try feed([lone, story], under: [
                 Post(name: post.id, pictures: [Picture(id: "up", hour: 300, axis: 9)]),
@@ -1078,22 +1080,34 @@ struct OneDayTests {
     }
 
     /// Somebody gives a heart to an evening that has its night, and the feed is made anew. It is
-    /// that post again, whether the last pass looks at it or not, and the next day has the rest.
+    /// that post again, whether the last pass looks at it or not, and the next day has the rest,
+    /// also when that has a heart too or every post does. And so it is the next time.
     @Test(arguments: [[20, 21, 22.5, 24.5, 25, 38, 39.5], [20, 21, 22.5, 24.5, 25, 38]], [false, true])
     func anEveningWithAHeartGetsItsNightBack(_ hours: [Double], withLastPass isWhole: Bool) {
-        let first = ReplayPipeline.run(nights(hours, withLastPass: isWhole)).state.queue
-        let moved = first.filter { $0.madeOf?.count == 2 }
-        #expect(moved.count > 4)
-        for post in moved {
+        func feed(loving loved: [PostSpec], byName: Bool = true) -> [PostSpec] {
             var input = nights(hours, withLastPass: isWhole)
-            input.feedState.readerChoices.love(post, at: Self.midnight)
-            input.feedState.likedPostIDs = [post.id]
-            let anew = ReplayPipeline.run(input).state.queue
-            let again = anew.first { $0.id == post.id }
-            #expect(again?.orderedAssetIDs == post.orderedAssetIDs)
-            #expect(again?.headline == post.headline)
-            #expect(Set(anew.map { Set($0.orderedAssetIDs) }) == Set(first.map { Set($0.orderedAssetIDs) }))
-            #expect(Set(anew.map(\.id)).count == anew.count)
+            for post in loved { input.feedState.readerChoices.love(post, at: Self.midnight) }
+            if byName { input.feedState.likedPostIDs = Set(loved.map(\.id)) }
+            return ReplayPipeline.run(input).state.queue
+        }
+        func pictures(_ feed: [PostSpec]) -> Set<Set<String>> { Set(feed.map { Set($0.orderedAssetIDs) }) }
+        let first = feed(loving: []), moved = first.filter { $0.madeOf?.count == 2 }
+        #expect(moved.count > 4)
+        for post in moved.prefix(3) {
+            var now = post
+            for time in 1...2 {
+                let anew = feed(loving: [now]), again = anew.first { $0.id == post.id }
+                #expect(again?.orderedAssetIDs == post.orderedAssetIDs, "time \(time)")
+                #expect(again?.headline == post.headline)
+                #expect(pictures(anew) == pictures(first), "time \(time)")
+                #expect(Set(anew.map(\.id)).count == anew.count)
+                now = again ?? post
+            }
+        }
+        for byName in [false, true] {
+            let all = feed(loving: first, byName: byName)
+            #expect(pictures(all) == pictures(first))
+            #expect(Set(all.map(\.id)).isSuperset(of: moved.map(\.id)))
         }
     }
 

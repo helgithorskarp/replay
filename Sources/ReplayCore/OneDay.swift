@@ -28,11 +28,9 @@ extension FeedRanker {
         guard !context.isFirstChapter else { return [] }
         var gone: [Int] = []
         let state = context.feedState, choices = state.readerChoices
-        lazy var desk = EditorDesk(context: context, assetsByID: assetsByID)
         // Somebody gave a heart to a day told in one post, and this feed cuts it in two again.
         // The posts that show nothing but what it held are that post, with its id, its opener
-        // and its words, in the place of the first. One with a heart of its own stays. A day
-        // that shows some of it beside pictures of its own gives that back and goes on.
+        // and its words, in the place of the first. One with a heart of its own stays.
         for loved in choices.loved.map(\.post) where !RuleSwitches.isDisabled("rank.aHeartHoldsItsDay") {
             let held = Set(loved.orderedAssetIDs)
             let its = selected.filter { index in
@@ -42,23 +40,11 @@ extension FeedRanker {
                     && (spec.id == loved.id
                         || !state.likedPostIDs.contains(spec.id) && !choices.isLoved(spec))
             }
-            var mixed: [(index: Int, part: PreparedPost, rest: PreparedPost)] = []
-            for index in selected where !its.isEmpty && !its.contains(index) {
-                let spec = prepared[index].spec, back = spec.orderedAssetIDs.filter(held.contains)
-                guard !back.isEmpty, isAboutADay(spec), !state.likedPostIDs.contains(spec.id),
-                      !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs),
-                      !choices.loved.contains(where: { spec.tellsAll(of: $0.post) }),
-                      let (part, rest) = cut(
-                          back, outOf: prepared[index], desk: desk, assetsByID: assetsByID,
-                          context: context
-                      ) else { continue }
-                mixed.append((index, part, rest))
-            }
-            let specs = its.map { prepared[$0].spec } + mixed.map(\.part.spec)
+            let specs = its.map { prepared[$0].spec }
             var whole = loved
             // However little of it the feed still shows, it is that post.
             (whole.madeOf, whole.archetype) = (nil, .heroShot)
-            guard specs.count > 1, !state.queue.contains(where: { $0.id == loved.id }),
+            guard its.count > 1, !state.queue.contains(where: { $0.id == loved.id }),
                   !selected.contains(where: {
                       prepared[$0].spec.id == loved.id && !its.contains($0)
                   }),
@@ -77,14 +63,6 @@ extension FeedRanker {
             prepared[its[0]].spec = spec
             gone += its.dropFirst()
             selected.removeAll(where: its.dropFirst().contains)
-            for (index, _, rest) in mixed {
-                prepared[index] = rest
-                reseat(
-                    rest.spec.orderedAssetIDs, at: index, prepared: &prepared,
-                    descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
-                    candidateRecipes: &candidateRecipes, assetsByID: assetsByID, context: context
-                )
-            }
         }
         // A minute says more than a day: whoever shares one with a post goes there first.
         gone += tellAMinuteOnce(
@@ -280,12 +258,12 @@ extension FeedRanker {
         guard !context.isFirstChapter, !RuleSwitches.isDisabled("rank.oneMinuteOnePost")
         else { return [] }
         let state = context.feedState, choices = state.readerChoices
-        func isFree(_ spec: PostSpec) -> Bool {
-            spec.archetype != .thenAndNow && !choices.isLoved(spec)
+        func isFree(_ index: Int) -> Bool {
+            let spec = prepared[index].spec
+            return spec.archetype != .thenAndNow && !choices.isLoved(spec)
                 && !state.likedPostIDs.contains(spec.id)
                 && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
         }
-        func isFree(_ index: Int) -> Bool { isFree(prepared[index].spec) }
         /// The clock of what was sent or scanned says when that was.
         func moment(_ id: String) -> Date? {
             guard let asset = assetsByID[id], !context.arrived.contains(id),
@@ -350,7 +328,7 @@ extension FeedRanker {
         return gone + tellANightWithItsEvening(
             selected: &selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
-            assetsByID: assetsByID, pageLaw: pageLaw, context: context, isFree: isFree
+            assetsByID: assetsByID, pageLaw: pageLaw, context: context
         )
     }
 
@@ -359,42 +337,44 @@ extension FeedRanker {
     /// evening it belongs to. It goes there when the whole is told with the evening's date
     /// (`OneNight`) and with the town of both, and what is left of the day behind it is still a
     /// post, or there is nothing left. No post moves. Returns the posts that went.
+    ///
+    /// What has a heart stays as it was loved: an evening that had its night then gets it again,
+    /// and nothing that was loved in one post is told in two.
     private static func tellANightWithItsEvening(
         selected: inout [Int], prepared: inout [PreparedPost],
         descriptors: inout [StoryDescriptor],
         candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
-        assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext,
-        isFree: (PostSpec) -> Bool
+        assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
     ) -> [Int] {
         guard !RuleSwitches.isDisabled("rank.aNightHasOnePost") else { return [] }
+        let state = context.feedState, choices = state.readerChoices
         func tellsADay(_ index: Int) -> Bool {
-            isFree(prepared[index].spec) && isAboutADay(prepared[index].spec)
+            let spec = prepared[index].spec
+            return isAboutADay(spec) && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
         }
+        func isLoved(_ index: Int) -> Bool {
+            let spec = prepared[index].spec
+            return choices.isLoved(spec) || state.likedPostIDs.contains(spec.id)
+        }
+        let loved = choices.loved.map { Set($0.post.orderedAssetIDs) }
         func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
-        /// What a post that begins after midnight shows of that night.
-        func smallHours(_ spec: PostSpec) -> [String] {
-            let ids = spec.orderedAssetIDs.sorted { (date($0), $0) < (date($1), $1) }
-            func isInTheNight(_ id: String) -> Bool {
-                assetsByID[id].flatMap {
-                    ReplayMath.localComponents(
-                        $0.creationDate,
-                        timeZone: ReplayMath.timeZone(for: $0, fallback: context.deviceTimeZone),
-                        components: [.hour]
-                    ).hour
-                }.map { $0 < OneNight.morning } ?? false
-            }
-            guard var last = ids.first.map(date) else { return [] }
-            return Array(ids.prefix { id in
-                defer { last = date(id) }
-                return isInTheNight(id) && date(id).timeIntervalSince(last) <= OneNight.longestPause
-            })
-        }
         lazy var desk = EditorDesk(context: context, assetsByID: assetsByID)
         var gone: [Int] = []
         for guest in selected where tellsADay(guest) {
-            let night = smallHours(prepared[guest].spec)
-            guard let first = night.first else { continue }
-            let isAllOfIt = night.count == prepared[guest].spec.orderedAssetIDs.count
+            var night = smallHours(of: prepared[guest].spec, assetsByID: assetsByID, context: context)
+            // The evening as it was loved, with some of this night. It gets that and no more.
+            let whole = loved.first { whole in
+                !whole.isDisjoint(with: night) && selected.contains {
+                    $0 != guest && !whole.isDisjoint(with: prepared[$0].spec.orderedAssetIDs)
+                }
+            }
+            if let whole { night = night.filter(whole.contains) }
+            let behind = prepared[guest].spec.orderedAssetIDs.filter { !night.contains($0) }
+            // Nor is the night taken from a day that it was loved with.
+            guard let first = night.first,
+                  !loved.contains(where: { !$0.isDisjoint(with: night) && !$0.isDisjoint(with: behind) })
+            else { continue }
+            let isAllOfIt = behind.isEmpty
             guard let (late, day) = isAllOfIt ? (prepared[guest], prepared[guest])
                 : cut(
                     night, outOf: prepared[guest], desk: desk, assetsByID: assetsByID,
@@ -414,10 +394,18 @@ extension FeedRanker {
                     }
                 }
             }
+            /// Whether it leaves what has a heart as that was. A day may have been loved without
+            /// the night that stands before it now.
+            func isAsTheyLovedIt(_ host: Int) -> Bool {
+                if let whole { return !whole.isDisjoint(with: prepared[host].spec.orderedAssetIDs) }
+                return !isLoved(host) && (!isLoved(guest) || loved.contains {
+                    $0.isDisjoint(with: night) && !$0.isDisjoint(with: behind)
+                })
+            }
             /// How long before the night the last picture of this post was taken.
             func pause(_ host: Int) -> TimeInterval? {
                 let spec = prepared[host].spec
-                guard host != guest, tellsADay(host),
+                guard host != guest, tellsADay(host), isAsTheyLovedIt(host),
                       spec.orderedAssetIDs.count + night.count <= fullPost,
                       context.phone(of: spec) == context.phone(of: late.spec), !isFar(from: spec),
                       isOneNight(late.spec, spec, assetsByID: assetsByID, context: context)
@@ -452,6 +440,28 @@ extension FeedRanker {
         return gone
     }
 
+    /// What a post that begins after midnight shows of that night.
+    static func smallHours(
+        of spec: PostSpec, assetsByID: [String: AssetRecord], context: RankingContext
+    ) -> [String] {
+        func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
+        func isInTheNight(_ id: String) -> Bool {
+            assetsByID[id].flatMap {
+                ReplayMath.localComponents(
+                    $0.creationDate,
+                    timeZone: ReplayMath.timeZone(for: $0, fallback: context.deviceTimeZone),
+                    components: [.hour]
+                ).hour
+            }.map { $0 < OneNight.morning } ?? false
+        }
+        let ids = spec.orderedAssetIDs.sorted { (date($0), $0) < (date($1), $1) }
+        guard var last = ids.first.map(date) else { return [] }
+        return Array(ids.prefix { id in
+            defer { last = date(id) }
+            return isInTheNight(id) && date(id).timeIntervalSince(last) <= OneNight.longestPause
+        })
+    }
+
     /// A page of a season, a series, one kind of a day and two years side by side are about none.
     private static func isAboutADay(_ spec: PostSpec) -> Bool {
         spec.archetype != .thenAndNow
@@ -472,7 +482,7 @@ extension FeedRanker {
         show(ids, in: &part, assetsByID: assetsByID, context: context)
         // It may come back alone, and the day it leaves goes on under the old name.
         part.spec.madeOf = nil
-        part.spec.id += cutOff
+        part.spec.id += "#night"
         while taken.contains(part.spec.id) { part.spec.id += "+" }
         if ids.contains(day.spec.orderedAssetIDs[0]), let opener = openingFrame(of: rest, desk: desk()) {
             rest = [opener] + rest.filter { $0 != opener }
@@ -488,9 +498,6 @@ extension FeedRanker {
         ) else { return nil }
         return (part, day)
     }
-
-    /// The end of the name of what was cut out of a post that is still one.
-    static let cutOff = "#night"
 
     /// Whether both together are told with the date of the evening one of them tells.
     private static func isOneNight(
