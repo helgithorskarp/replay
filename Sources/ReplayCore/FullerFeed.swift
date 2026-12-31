@@ -2051,7 +2051,16 @@ extension FeedRanker {
                 for (donor, _) in its where donor != host && selected.contains(donor) {
                     let own = prepared[donor].spec
                     var rest = own.orderedAssetIDs.filter { !ids.contains($0) }
-                    if rest.count == 1 { rest = [] }
+                    // The one that is left was the next day when they loved the night before it.
+                    let isADay = rest.count == 1 && choices.loved.map(\.post).contains {
+                        $0.orderedAssetIDs == ids && ($0.madeOf ?? []).contains {
+                            $0.id.contains(cutOff) && !Set($0.orderedAssetIDs).isDisjoint(with: own.orderedAssetIDs)
+                        }
+                    } && cut(
+                        own.orderedAssetIDs.filter(ids.contains), outOf: prepared[donor], desk: desk,
+                        assetsByID: assetsByID, context: context
+                    ) != nil
+                    if rest.count == 1, !isADay { rest = [] }
                     let more = own.orderedAssetIDs.filter { !rest.contains($0) }
                     let whole = prepared[host].spec.orderedAssetIDs + more
                     guard whole.count <= fullPost, whole.count(where: desk.isClip) <= clipsOfAPost,
@@ -2067,6 +2076,10 @@ extension FeedRanker {
                             rest.insert(rest.remove(at: still), at: 0)
                         }
                         hold(rest, in: &prepared[donor].spec, assetsByID: assetsByID)
+                        if isADay {
+                            prepared[donor].spec.archetype = .heroShot
+                            prepared[donor].candidate.archetype = .heroShot
+                        }
                         reseat(
                             rest, at: donor,
                             prepared: &prepared, descriptors: &descriptors,

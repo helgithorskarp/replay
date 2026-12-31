@@ -336,6 +336,25 @@ struct OneDayTests {
     }
 
     /// The last look finds two more pictures of that table, and an occasion they are.
+    @Test func aMinuteIsOnePostInAWholeFeed() throws {
+        func feed(_ minutes: Double) throws -> [[String]] {
+            func shot(_ id: String, _ hour: Double, _ event: String) -> InventedDay.Shot {
+                InventedDay.Shot(id: id, hour: hour, event: event, worth: 0.8, faces: 2)
+            }
+            let story = ["table", "gate", "field", "hill", "lake"].enumerated().map { at, id in
+                shot(id, at == 0 ? 18 : 9 + Double(at), "a")
+            }
+            let hour = 18 + minutes / 60
+            return try InventedDay(
+                cluster: "trip:one" + CandidateProvenance.storyMarker + "0",
+                akin: [["table", "laughs", "points"]], isComplete: true
+            ).posts(of: story, leaving: [shot("laughs", hour, "b"), shot("points", hour + 0.004, "b")])
+        }
+        let story = ["table", "gate", "field", "hill", "lake"], more = ["laughs", "points"]
+        #expect(try feed(0.5) == [story + more])
+        #expect(try feed(30) == [story, more])
+    }
+
     /// The library is cut at midnight, and a party is not. Its last hour goes to the post of
     /// the evening, and the next day keeps what is its own.
     @Test func aNightStandsWithItsEvening() throws {
@@ -344,7 +363,7 @@ struct OneDayTests {
             picture("dinner", 20, 0), picture("toast", 22, 2), picture("song", 23.5, 4),
         ])
         func shown(_ others: [Post], _ choices: ReaderChoices = ReaderChoices()) throws -> [[String]] {
-            try feed([evening] + others, choices: choices, minutes: true).map(\.orderedAssetIDs)
+            try feed([evening] + others, choices: choices).map(\.orderedAssetIDs)
         }
         let night = [picture("dance", 24.5, 6), picture("taxi", 25.5, 8)]
         let beach = [picture("beach", 38, 10), picture("boat", 39, 12)]
@@ -363,7 +382,7 @@ struct OneDayTests {
             }
             return post
         }
-        #expect(try feed([abroad(evening), abroad(next)], minutes: true).map(\.orderedAssetIDs)
+        #expect(try feed([abroad(evening), abroad(next)]).map(\.orderedAssetIDs)
             == [["dinner", "toast", "song", "dance", "taxi"], ["beach", "boat"]])
         // Somebody slept in between.
         let early = Post(name: "early", pictures: [picture("sunrise", 28.5, 6)] + beach)
@@ -371,6 +390,20 @@ struct OneDayTests {
         // What somebody loved stays as it is.
         let loved = ReaderChoices(loved: [LovedPost(post: Self.prepared(next).spec, lovedAt: Self.midnight)])
         #expect(try shown([next], loved) == [evening, next].map { $0.pictures.map(\.id) })
+        // Loved with its night, the evening gets that back, and nothing they did not see there.
+        var whole = try feed([evening, next])[0]
+        whole.headline = "as it was"
+        let heart = LovedPost(post: whole, lovedAt: Self.midnight)
+        let later = Post(name: "next", pictures: [night[0], picture("train", 24.8, 14), night[1]] + beach)
+        for (day, rest) in [(next, ["beach", "boat"]), (later, ["train", "beach", "boat"])] {
+            let anew = try feed([evening, day], choices: ReaderChoices(loved: [heart]), liked: [whole.id])
+            #expect(anew.map { Set($0.orderedAssetIDs) } == [Set(whole.orderedAssetIDs), Set(rest)])
+            #expect(anew[0].orderedAssetIDs == whole.orderedAssetIDs)
+            #expect(anew[0].id == whole.id && anew[0].headline == "as it was")
+        }
+        // Unless that day has a heart of its own.
+        let both = ReaderChoices(loved: [heart, LovedPost(post: Self.prepared(next).spec, lovedAt: Self.midnight)])
+        #expect(try shown([next], both) == [evening, next].map { $0.pictures.map(\.id) })
     }
 
     /// Somebody drove on after dinner. What they photographed at the inn is of the town where
@@ -390,7 +423,7 @@ struct OneDayTests {
             return try feed([
                 post("evening", [20, 22, 23], 0, evening.0, evening.1),
                 post("next", [25.5, 38, 39], 10, latitude, town),
-            ], namer: true, minutes: true)
+            ], namer: true)
         }
         let evening = ["evening0", "evening1", "evening2"], next = ["next0", "next1", "next2"]
         for (latitude, town) in [(10.95, "Near Town"), (12.5, "Far Town")] {
@@ -406,25 +439,6 @@ struct OneDayTests {
         let posts = try told(10.70, "Harbour City")
         #expect(posts.map(\.orderedAssetIDs) == [evening + ["next0"], ["next1", "next2"]])
         #expect(posts.map(\.captionInputs?.placeName) == ["Harbour City", "Harbour City"])
-    }
-
-    @Test func aMinuteIsOnePostInAWholeFeed() throws {
-        func feed(_ minutes: Double) throws -> [[String]] {
-            func shot(_ id: String, _ hour: Double, _ event: String) -> InventedDay.Shot {
-                InventedDay.Shot(id: id, hour: hour, event: event, worth: 0.8, faces: 2)
-            }
-            let story = ["table", "gate", "field", "hill", "lake"].enumerated().map { at, id in
-                shot(id, at == 0 ? 18 : 9 + Double(at), "a")
-            }
-            let hour = 18 + minutes / 60
-            return try InventedDay(
-                cluster: "trip:one" + CandidateProvenance.storyMarker + "0",
-                akin: [["table", "laughs", "points"]], isComplete: true
-            ).posts(of: story, leaving: [shot("laughs", hour, "b"), shot("points", hour + 0.004, "b")])
-        }
-        let story = ["table", "gate", "field", "hill", "lake"], more = ["laughs", "points"]
-        #expect(try feed(0.5) == [story + more])
-        #expect(try feed(30) == [story, more])
     }
 
     // MARK: - What comes out
@@ -635,10 +649,12 @@ struct OneDayTests {
             let more = alone("candle", 12.3, 0, off: 0.75)
             #expect(try Set(pictures(feed(posts + [more], choices: heart)))
                 == [post.orderedAssetIDs, ["kite"], ["candle"]])
-            // A post with one picture of another day besides is not what it held.
+            // One picture more that it did not hold stays outside, and is still told.
             var other = story
+            other.name = "more guests"
             other.pictures.append(Picture(id: "c", hour: 15, axis: 3))
-            #expect(try feed([lone, other], choices: heart).count == 2)
+            #expect(try Set(pictures(feed([lone, other], choices: heart)))
+                == [post.orderedAssetIDs, ["c"]])
             // It is up already, and nobody needs it twice.
             #expect(try feed([lone, story], under: [
                 Post(name: post.id, pictures: [Picture(id: "up", hour: 300, axis: 9)]),
@@ -1023,31 +1039,62 @@ struct OneDayTests {
         }
     }
 
-    /// Evenings that go on past midnight, each with an afternoon behind it. The first feed tells
-    /// the night with the afternoon, and the next one with its evening.
-    private func nightsWhileReading() -> (first: [PostSpec], second: [PostSpec]) {
-        func roll() -> ReplayPipelineInput {
-            var (assets, signals) = InventedRoll.days(10, framesPerDay: 7)
-            let hours = [20, 21, 22.5, 24.5, 25, 38, 39.5]
-            for at in assets.indices {
-                assets[at].creationDate = Self.midnight
-                    .addingTimeInterval((Double(at / 7) * 96 + hours[at % 7]) * 3_600)
-                var vector = [Double](repeating: 0, count: 160)
-                vector[at] = 1
-                signals[assets[at].stableID]?.featureVector = vector
-                signals[assets[at].stableID]?.aestheticScore = 0.8
-            }
-            return InventedRoll.input(assets: assets, signals: signals)
+    /// Evenings that go on past midnight, each with an afternoon behind it. The last pass of the
+    /// feed asks how much a picture is worth, and does nothing where nobody can say it.
+    private func nights(
+        _ hours: [Double] = [20, 21, 22.5, 24.5, 25, 38, 39.5], withLastPass isWhole: Bool = false
+    ) -> ReplayPipelineInput {
+        var (assets, signals) = InventedRoll.days(10, framesPerDay: hours.count)
+        for at in assets.indices {
+            let (day, shot) = at.quotientAndRemainder(dividingBy: hours.count)
+            assets[at].creationDate = Self.midnight
+                .addingTimeInterval((Double(day) * 96 + hours[shot]) * 3_600)
+            var vector = [Double](repeating: 0, count: 160)
+            vector[at] = 1
+            signals[assets[at].stableID]?.featureVector = vector
+            signals[assets[at].stableID]?.aestheticScore = 0.8
         }
-        var input = roll()
+        var input = InventedRoll.input(assets: assets, signals: signals)
+        if isWhole {
+            let scalars = JunkProbe.assetScalars(asset: assets[0], signal: signals[assets[0].stableID]!)
+            input.configuration.worthinessProbe = JunkProbe(
+                weights: Array(repeating: 0, count: 160 + scalars.count), bias: 0.2
+            )
+        }
+        return input
+    }
+
+    /// The first feed tells the night with the afternoon, and the next one with its evening.
+    private func nightsWhileReading() -> (first: [PostSpec], second: [PostSpec]) {
+        var input = nights()
         input.isFirstChapter = true
         let sketch = ReplayPipeline.run(input).state
-        var again = roll()
+        var again = nights()
         again.feedState = FeedState().carryingPipelineResult(sketch)
         again.feedState.queue = Array(sketch.queue.prefix(3))
         again.feedState.streamingReveal = Self.open(3, of: sketch.queue)
         again.retainedQueueIsLocked = true
         return (sketch.queue, ReplayPipeline.run(again).state.queue)
+    }
+
+    /// Somebody gives a heart to an evening that has its night, and the feed is made anew. It is
+    /// that post again, whether the last pass looks at it or not, and the next day has the rest.
+    @Test(arguments: [[20, 21, 22.5, 24.5, 25, 38, 39.5], [20, 21, 22.5, 24.5, 25, 38]], [false, true])
+    func anEveningWithAHeartGetsItsNightBack(_ hours: [Double], withLastPass isWhole: Bool) {
+        let first = ReplayPipeline.run(nights(hours, withLastPass: isWhole)).state.queue
+        let moved = first.filter { $0.madeOf?.count == 2 }
+        #expect(moved.count > 4)
+        for post in moved {
+            var input = nights(hours, withLastPass: isWhole)
+            input.feedState.readerChoices.love(post, at: Self.midnight)
+            input.feedState.likedPostIDs = [post.id]
+            let anew = ReplayPipeline.run(input).state.queue
+            let again = anew.first { $0.id == post.id }
+            #expect(again?.orderedAssetIDs == post.orderedAssetIDs)
+            #expect(again?.headline == post.headline)
+            #expect(Set(anew.map { Set($0.orderedAssetIDs) }) == Set(first.map { Set($0.orderedAssetIDs) }))
+            #expect(Set(anew.map(\.id)).count == anew.count)
+        }
     }
 
     /// The night moved to its evening while somebody read that evening, or put it away. It
@@ -1085,7 +1132,7 @@ struct OneDayTests {
         }
         let told = try feed([
             post("evening", [20, 22, 23.5], 5), post("next", [25.5, 34], 11), post("beach", [38], 10, 0.7),
-        ], minutes: true)
+        ])
         #expect(told.map(\.orderedAssetIDs)
             == [["evening0", "evening1", "evening2", "next0"], ["next1", "beach0"]])
         let parts = try #require(told.first?.madeOf)
