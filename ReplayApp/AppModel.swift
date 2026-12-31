@@ -838,7 +838,7 @@ final class AppModel {
         case .denied, .restricted:
             phase = .permissionDenied
         case .authorized, .limited:
-            beginAgainWithAll(listed: photoLibrary.visibleAssetCount)
+            await beginAgainWithAll()
             await openLibrary()
         @unknown default:
             phase = .permissionDenied
@@ -1011,7 +1011,7 @@ final class AppModel {
         }
         libraryLooksEmpty = false
         // A first feed is made by a pass that began as one.
-        if beginAgainWithAll(listed: assets.count) { return retainPendingIndexReason(.initial) }
+        if await beginAgainWithAll(assets) { return retainPendingIndexReason(.initial) }
 
         // Deferred assets go back into the plan together, and only on a pass that may
         // use the network; a local-only pass could not read them. They leave
@@ -1157,6 +1157,7 @@ final class AppModel {
             return
         }
         apply(output)
+        persisted.checkpoint.toldWithTheirSong = nil
         // The last check before the completion stamp, which tells the rest of the app
         // that the first pass is over.
         if await passShouldLeave(passGen: passGen, at: "completion") { return }
@@ -2242,8 +2243,12 @@ final class AppModel {
         // the app may know them already. What stands in no post is arranged once more. Of those
         // few, one that they leave out later only goes, and nothing comes for it.
         let hadChosen = persisted.checkpoint.libraryFingerprint == Self.chosenLibrary
+        // A list that lacks some of them and holds nothing else may be only a part of what
+        // there is.
+        let isAPart = hadChosen && !gone.isEmpty
+            && records.allSatisfy { before.1[$0.stableID] != nil }
         persisted.checkpoint.libraryFingerprint =
-            photoAuthorization == .limited ? Self.chosenLibrary : ""
+            photoAuthorization == .limited || isAPart ? Self.chosenLibrary : ""
         if photoAuthorization == .limited, !hadChosen, !gone.isEmpty,
            persisted.checkpoint.lastCompletedAt != nil {
             owe(persisted.checkpoint.scoredAssetIDs.subtracting(
@@ -2629,6 +2634,7 @@ final class AppModel {
                 !away.isDisjoint(with: $0.orderedAssetIDs)
             }
         }
+        takeSongsOfTheFew()
         feedLength = persisted.feedState.queue.count
         advanceStreamingReveal()
         publishPersistedState()

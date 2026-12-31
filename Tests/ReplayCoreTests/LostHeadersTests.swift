@@ -46,7 +46,7 @@ struct LostHeadersTests {
     /// among them says nothing about the others.
     @Test("Whoever taps a few pictures one by one has vouched for each", arguments: [
         (20, 0, true, ["card"]), (20, 0, false, ["card", "sent"]),
-        (20, 1, true, ["card"]), (43, 9, true, ["card"]), (44, 0, true, ["card", "sent"]),
+        (20, 1, true, ["card"]), (43, 1, true, ["card", "sent"]), (44, 0, true, ["card", "sent"]),
     ] as [(Int, Int, Bool, Set<String>)])
     func theyWereChosen(own: Int, screens: Int, areAll: Bool, accused left: Set<String>) {
         var input = ReplayPipelineInput(
@@ -58,6 +58,32 @@ struct LostHeadersTests {
         input.wereChosen = areAll
         #expect(Set(input.normalized().assets.filter(\.provenance.headerProvenAbsent)
             .map { String($0.stableID.prefix { $0 != "-" }) }).subtracting(["screen"]) == left)
+    }
+
+    /// Six days in a row with what was saved and a screenshot between them, and one picture of
+    /// every day of the same.
+    @Test("A finger drawn over whole rows with a screenshot in them vouches for nothing")
+    func aRowIsNoChoice() {
+        func accused(of picturesADay: Int, screens: Int) -> Int {
+            var assets = pictures("own", 6) + pictures("sent", 6, size: (1600, 1200), header: false, since: 6)
+            assets = assets.flatMap { asset in
+                (0..<picturesADay).map {
+                    var one = asset
+                    one.stableID += "-\($0)"
+                    one.creationDate += Double($0) * 600
+                    return one
+                }
+            } + pictures("screen", screens, size: (1179, 2556), header: false, screen: true)
+            var input = ReplayPipelineInput(assets: assets, signals: [:], musicTracks: [])
+            input.wereChosen = true
+            return input.normalized().assets.count {
+                !$0.isScreenshot && $0.provenance.headerProvenAbsent
+            }
+        }
+        #expect(accused(of: 3, screens: 1) == 18)
+        #expect(accused(of: 1, screens: 1) == 0)
+        // Without one there is nothing that says so.
+        #expect(accused(of: 3, screens: 0) == 0)
     }
 
     @Test("What they chose and the feed has told stays when they open the whole library")

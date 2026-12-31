@@ -72,6 +72,9 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     var isAskedToFetch: Bool?
     /// Met while the library was looked at for the first time, and not told whole yet.
     var metInPart: MetInPart?
+    /// Posts of the few photographs somebody had picked first, each with a song they chose for
+    /// it, until the feed of all of them is made (`AppModel.beginAgainWithAll`).
+    var toldWithTheirSong: [PostSpec]?
 
     init() {}
 
@@ -130,6 +133,9 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         nobodyGotAt = try container.decodeIfPresent([String: Date].self, forKey: .nobodyGotAt)
         isAskedToFetch = try container.decodeIfPresent(Bool.self, forKey: .isAskedToFetch)
         metInPart = (try? container.decodeIfPresent(MetInPart.self, forKey: .metInPart)) ?? nil
+        toldWithTheirSong = (try? container.decodeIfPresent(
+            [PostSpec].self, forKey: .toldWithTheirSong
+        )) ?? nil
     }
 }
 

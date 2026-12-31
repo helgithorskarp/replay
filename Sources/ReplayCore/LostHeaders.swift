@@ -99,11 +99,20 @@ struct LostHeaders: Sendable {
             ) > Self.hardlyAnySigned
     }
 
-    /// Whoever gives the app hundreds of photographs drew a finger over whole rows, and vouched
-    /// for none of them. A screenshot among a few says nothing about the others.
+    /// Whoever gives the app hundreds of pictures drew a finger over whole rows, and vouched
+    /// for none of them. So did most who give it a screenshot. But a row takes whole days
+    /// along, and where most photographs are the only ones of their day each was tapped on: a
+    /// screenshot among those says nothing about the others.
     static func wereTappedOneByOne(_ assets: [AssetRecord]) -> Bool {
-        assets.count { !$0.isScreenshot } <= mostChosen
-            && !RuleSwitches.isDisabled("provenance.chosenByHand")
+        guard assets.count <= mostChosen,
+              !RuleSwitches.isDisabled("provenance.chosenByHand") else { return false }
+        guard assets.contains(where: \.isScreenshot) else { return true }
+        let taken = assets.filter { !$0.isScreenshot }.map(\.creationDate).sorted()
+        let besideAnother = taken.indices.count { at in
+            at > 0 && taken[at].timeIntervalSince(taken[at - 1]) < 86_400
+                || at + 1 < taken.count && taken[at + 1].timeIntervalSince(taken[at]) < 86_400
+        }
+        return besideAnother * 2 < taken.count
     }
 
     private static func sizesOfFormerPhones(

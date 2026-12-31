@@ -169,6 +169,90 @@ final class AccessTests: XCTestCase {
         try await phone.end()
     }
 
+    /// Right after a restart Photos can answer with nothing, or with a part.
+    func testAnEmptyAnswerDoesNotUseItUp() async throws {
+        let (all, picked) = try await tenDays()
+        for answer in [[], Set(picked.sorted().dropLast(3))] {
+            let phone = try await newPhone(with: picked, access: "limited")
+            await phone.leave()
+            try await phone.end()
+            give(answer, "all", to: phone)
+            await phone.open()
+            _ = await phone.rest(within: 90)
+            await phone.leave()
+            try await phone.end()
+            give(all, "all", to: phone)
+            await phone.open()
+            XCTAssertEqual(phone.model.phase, .indexing, "\(answer.count) before")
+            await rest(phone)
+            XCTAssertFalse(Set(feed(phone).flatMap(\.orderedAssetIDs)).isSubset(of: picked))
+            try await phone.end()
+        }
+    }
+
+    /// Nobody waits for a new feed because of the next photograph they take.
+    func testWhoeverHadPickedEverythingKeepsTheirFeed() async throws {
+        let (all, picked) = try await tenDays()
+        let new = try XCTUnwrap(all.subtracting(picked).min())
+        for isOpen in [true, false] {
+            let phone = try await newPhone(with: picked, access: "limited")
+            let old = feed(phone).map(\.id)
+            if isOpen {
+                give(picked, "all", to: phone)
+                for _ in 0..<100 where phone.model.photoAuthorization != .authorized {
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                await rest(phone)
+            } else {
+                // The library was listed yesterday, and the photograph is of today.
+                phone.model.persisted.checkpoint.lastCompletedAt = .now.addingTimeInterval(-86_400)
+                await phone.leave()
+                try await phone.end()
+            }
+            phone.takenToday = [new]
+            give(picked.union([new]), "all", to: phone)
+            if !isOpen { await phone.open() }
+            for _ in 0..<200 where phone.model.assetsByStableID[new] == nil {
+                XCTAssertEqual(phone.model.phase, .ready, "open: \(isOpen)")
+                try? await Task.sleep(for: .milliseconds(50))
+                phone.look()
+            }
+            await rest(phone)
+            XCTAssertNotNil(phone.model.assetsByStableID[new])
+            XCTAssertTrue(Set(feed(phone).map(\.id)).isSuperset(of: old), "open: \(isOpen)")
+            try await phone.end()
+        }
+    }
+
+    /// The song they chose for a post goes along, also when iOS ends the app meanwhile.
+    func testTheSongTheyChoseGoesAlong() async throws {
+        let (all, picked) = try await tenDays()
+        let fresh = try await newPhone(with: all, access: "all")
+        let wanted = feed(fresh)
+        try await fresh.end()
+        let phone = try await newPhone(with: picked, access: "limited")
+        let old = try XCTUnwrap(feed(phone).first { old in
+            wanted.contains { $0.tellsAll(of: old) && $0.id != old.id }
+        })
+        phone.model.playAnotherSong(for: old)
+        let song = try XCTUnwrap(phone.model.song(for: old)?.id)
+        XCTAssertNotEqual(song, old.trackID)
+        await phone.leave()
+        try await phone.end()
+        give(all, "all", to: phone)
+        await phone.open()
+        for _ in 0..<400 where phone.model.persisted.checkpoint.scoredAssetIDs.count < picked.count + 5 {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        try await phone.end()
+        await phone.open()
+        await rest(phone)
+        let new = try XCTUnwrap(feed(phone).first { $0.tellsAll(of: old) })
+        XCTAssertNotEqual(new.id, old.id)
+        XCTAssertEqual(phone.model.song(for: new)?.id, song)
+        try await phone.end()
+    }
+
     /// From all to a few, and back to all.
     func testAllAFewAndAllAgain() async throws {
         let (all, picked) = try await tenDays()

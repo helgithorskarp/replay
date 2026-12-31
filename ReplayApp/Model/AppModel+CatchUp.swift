@@ -16,12 +16,18 @@ extension AppModel {
               photoAuthorization == .authorized || photoAuthorization == .limited,
               libraryCheck == nil
         else { return }
+        let seesAll = photoAuthorization == .authorized
         libraryCheck = Task { [weak self] in
             guard let differs = await self?.libraryDiffers(), let self
             else { return }
             guard !Task.isCancelled else { return }
             libraryCheck = nil
             libraryHasNews = differs
+            // They had picked all there is.
+            if !differs, seesAll, persisted.checkpoint.libraryFingerprint == Self.chosenLibrary {
+                persisted.checkpoint.libraryFingerprint = ""
+                saveSoon()
+            }
             // The running pass goes on with the list it began with, for minutes.
             if differs, isIndexing { await takeOutWhatWentWhileReading() }
             var isOwed = differs || isBehind
@@ -87,22 +93,35 @@ extension AppModel {
     /// wait of half a minute, and the rest of the library follows behind them. What they loved,
     /// put away and have read stays, and nothing is looked at twice.
     ///
-    /// Whoever only picks some more keeps the feed they have.
+    /// Whoever only picks some more keeps the feed they have, and so does whoever had picked
+    /// everything and has taken one more since.
     ///
-    /// - Parameter count: how many photographs there are now.
+    /// - Parameter listed: the library, where it was just read.
     /// - Returns: whether a first feed has to be made.
     @discardableResult
-    func beginAgainWithAll(listed count: @autoclosure () -> Int) -> Bool {
-        guard persisted.checkpoint.libraryFingerprint == Self.chosenLibrary,
-              photoAuthorization == .authorized,
-              persisted.checkpoint.lastCompletedAt != nil
-                || persisted.feedState.streamingReveal?.isOpen == true else { return false }
-        // Once. A new photograph next month is no reason to do it then.
-        persisted.checkpoint.libraryFingerprint = ""
-        guard count() > persisted.assets.count else {
-            saveSoon()
-            return false
+    func beginAgainWithAll(_ listed: [AssetRecord]? = nil) async -> Bool {
+        func isDue() -> Bool {
+            persisted.checkpoint.libraryFingerprint == Self.chosenLibrary
+                && photoAuthorization == .authorized
+                && (persisted.checkpoint.lastCompletedAt != nil
+                    || persisted.feedState.streamingReveal?.isOpen == true)
         }
+        // Photos can answer with nothing right after a restart. Then the pass asks again.
+        guard isDue(), listed != nil || photoLibrary.visibleAssetCount > persisted.assets.count
+        else { return false }
+        var assets = listed ?? []
+        if listed == nil { assets = await photoLibrary.fetchMetadata() }
+        let lookedAt = persisted.checkpoint.lastCompletedAt ?? .distantFuture
+        guard isDue(), assets.contains(where: {
+            $0.creationDate <= lookedAt && assetsByStableID[$0.stableID] == nil
+        }) else { return false }
+        persisted.checkpoint.libraryFingerprint = ""
+        // Their posts get other names (`takeSongsAlong`).
+        let withASong = persisted.feedState.queue.filter {
+            persisted.preferences.otherSongs[$0.id] != nil
+        }
+        persisted.checkpoint.toldWithTheirSong = (persisted.checkpoint.toldWithTheirSong ?? [])
+            + withASong
         persisted.feedState.startsAgain(at: .now)
         persisted.feedState.streamingReveal = nil
         persisted.checkpoint.lastCompletedAt = nil
@@ -124,6 +143,20 @@ extension AppModel {
         openVisit()
         phase = .indexing
         return true
+    }
+
+    /// The songs they chose for posts of the few go along with every arrangement, for a page
+    /// keeps the song it was heard with. The next one can give the post another name.
+    func takeSongsOfTheFew() {
+        guard let told = persisted.checkpoint.toldWithTheirSong else { return }
+        takeSongsAlong(from: told)
+        let feed = persisted.feedState.queue
+        persisted.checkpoint.toldWithTheirSong = told.map { old in
+            var post = old
+            if persisted.preferences.otherSongs[old.id] == nil,
+               let new = feed.first(where: { $0.tellsAll(of: old) }) { post.id = new.id }
+            return post
+        }
     }
 
     /// Before the first frame: photographs deleted since the last visit, asked
