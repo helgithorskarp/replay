@@ -1515,6 +1515,17 @@ final class PassTests: XCTestCase {
 
     // MARK: Asked in vain
 
+    /// Behind a pass another may begin by itself, and one that was asked for meanwhile waits
+    /// for it. In the middle of a pass nothing counts as waiting in iCloud.
+    private func ended(_ model: AppModel) async {
+        let start = ContinuousClock.now
+        repeat {
+            await model.indexTask?.value
+            try? await Task.sleep(for: .milliseconds(5))
+        } while (model.isIndexing || model.passLaunchInFlight != nil || model.pendingIndexReason != nil)
+            && ContinuousClock.now - start < .seconds(30)
+    }
+
     /// Eight originals beside each other are broken in iCloud. Those behind them come all the
     /// same, and the broken ones are not asked for again on the same day.
     func testBrokenOriginalsKeepNobodyElseWaiting() async throws {
@@ -1530,7 +1541,7 @@ final class PassTests: XCTestCase {
         }
         func pass() async {
             await model.indexLibrary(reason: .libraryChange)
-            await model.indexTask?.value
+            await ended(model)
         }
         var passes = 0
         while passes < 8, passes == 0 || model.hasDeferredFetchWork {
