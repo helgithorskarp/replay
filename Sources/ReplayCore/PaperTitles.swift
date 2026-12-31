@@ -9,11 +9,12 @@ extension PersonalDocument {
     static func isTitled(_ lines: [RecognizedTextLine]) -> Bool {
         guard !RuleSwitches.isDisabled("papers.titles") else { return false }
         // Most of what is written somewhere has no number in it, and is not looked at twice.
-        let numbered = lines.map(\.text).filter(hasADigit).map(words)
-        if numbered.contains(where: holdsACitizensNumber) || hasALicencesFields(numbered) {
-            return true
+        let texts = lines.map(\.text).filter(hasADigit), numbered = texts.map(words)
+        if texts.contains(where: isANumberOfKorea) || numbered.contains(where: holdsANumberOfChina)
+            || hasALicencesFields(numbered) { return true }
+        let hasANumber = zip(texts, numbered).contains {
+            !holdsATelephoneNumber($0) && holdsALongNumber($1)
         }
-        let hasANumber = numbered.contains(where: holdsALongNumber)
         guard hasANumber || numbered.contains(where: holdsADate) else { return false }
         let lines = lines.map { words(of: $0.text) }
         func names(_ titles: [String]) -> Bool {
@@ -132,26 +133,49 @@ extension PersonalDocument {
         }
     }
 
-    /// L898902C3, 104882716, 1234 5678 9012, 078-05-1120, 1 1037 02071 81 1. Not a telephone
-    /// number, which begins with a nought or is shorter than the last, and none with fewer
-    /// digits.
+    /// L898902C3, 104882716, 1234 5678 9012, 078-05-1120. Not a telephone number, which begins
+    /// with a nought or is shorter than the last, and none with fewer digits. With its country
+    /// in front it is as long as the longest of these, but stands in other groups.
     private static func holdsALongNumber(_ line: [String]) -> Bool {
         let numbers = line.filter { $0.allSatisfy(\.isNumber) }.map(\.count)
-        return numbers == [4, 4, 4] || numbers == [3, 2, 4]
-            || numbers.count == line.count && numbers.reduce(0, +) >= 13 || line.contains { word in
+        // One long number that was read in two pieces. No country has four digits.
+        let isInTwo = numbers.count == 2 && line.count == 2 && numbers[0] >= 4
+            && numbers.reduce(0, +) >= 13 && !line[0].hasPrefix("0")
+        return groups.contains(numbers) || isInTwo || line.contains { word in
             (8...20).contains(word.count) && !word.hasPrefix("0")
                 && word.count(where: \.isNumber) >= 6 && word.allSatisfy(\.isASCII)
         }
     }
 
+    /// How the numbers of people are written: 1234 5678 9012 and 078-05-1120, in Thailand
+    /// 1 1037 02071 81 1, of which the first two may be read as one, in the Emirates
+    /// 784-1988-1234567-1, in Pakistan 42101-1234567-1, in France 1 88 07 75 123 456 78.
+    private static let groups: Set<[Int]> = [
+        [4, 4, 4], [3, 2, 4], [1, 4, 5, 2, 1], [5, 5, 2, 1], [3, 4, 7, 1], [5, 7, 1],
+        [1, 2, 2, 2, 3, 3, 2],
+    ]
+
+    /// +49 1512 3456789
+    private static func holdsATelephoneNumber(_ text: String) -> Bool {
+        zip(text, text.dropFirst()).contains { $0 == "+" && $1.isNumber }
+    }
+
+    /// The number of a citizen of Korea begins with the day they were born, and behind the
+    /// dash stands the century: 880704-1234567. Without a dash it is the number of some thing.
+    private static func isANumberOfKorea(_ text: String) -> Bool {
+        let halves = text.split { "-‐‑–−".contains($0) }.map {
+            $0.trimmingCharacters(in: .whitespaces)
+        }
+        return halves.map(\.count) == [6, 7] && halves.joined().allSatisfy(\.isNumber)
+            && number(String(halves[0].dropFirst(2).prefix(2)), in: 1...12)
+            && number(String(halves[0].suffix(2)), in: 1...31)
+            && number(String(halves[1].prefix(1)), in: 1...8)
+    }
+
     /// The number of a citizen of China, whose middle is the day they were born. Of
-    /// other numbers as long hardly one has a province in front and a day there. In Korea it
-    /// begins with that day: 880704-1234567.
-    private static func holdsACitizensNumber(_ line: [String]) -> Bool {
-        if line.map(\.count) == [6, 7], line.joined().allSatisfy(\.isNumber),
-           number(String(line[0].dropFirst(2).prefix(2)), in: 1...12),
-           number(String(line[0].suffix(2)), in: 1...31) { return true }
-        return line.contains { word in
+    /// other numbers as long hardly one has a province in front and a day there.
+    private static func holdsANumberOfChina(_ line: [String]) -> Bool {
+        line.contains { word in
             guard word.count == 18, word.dropLast().allSatisfy({ $0.isASCII && $0.isNumber }),
                   word.last?.isNumber == true || word.last == "x"
             else { return false }

@@ -183,6 +183,11 @@ struct PersonalDocumentTests {
         ["رخصة قيادة", "رقم الرخصة 1045678923"],
         ["ПАСПОРТ", "Дата рождения 04.07.1988"],
         ["Посвідчення водія", "04.07.1988"],
+        ["บัตรประจำตัวประชาชน", "1 1037 02071 81 1"],
+        ["Resident Identity Card", "784-1988-1234567-1"],
+        ["National Identity Card", "42101-1234567-1"],
+        ["Assurance maladie", "1 88 07 75 123 456 78"],
+        ["g u", "880704 – 1234567"],
     ])
     func cardInAnyScript(lines: [String]) {
         #expect(PersonalDocument.isPresent(in: Self.signal(faces: 1, text: lines)))
@@ -196,6 +201,14 @@ struct PersonalDocumentTests {
         ["여권 사진", "2024.03.12.", "889904-1234567"], ["หนังสือเดินทาง", "ช่อง 4"],
         ["พ.ศ. 2531", "12 มีนาคม 2564", "วัดทะเล"], ["متحف البحر", "١٩٨٥/٠٤/١٢"],
         ["رخصة قيادة", "مدرسة البحر"],
+        // The shop that takes the photographs for them can be called from abroad.
+        ["Foto Meer", "Passbilder", "Personalausweis", "Führerschein", "+49 1512 3456789"],
+        ["Passport photos", "Identity card", "Open", "+86 138 1234 5678"],
+        ["Fotos", "Pasaporte", "Permiso de conducir", "+55 11 91234-5678", "+5511912345678"],
+        ["Passport photos", "Identity card", "Open", "49 1512 3456789", "2345 6789 / 2345 6780"],
+        // Six digits and seven are the number of a thing.
+        ["Lot", "Sea fish", "Fresh", "450704 1234567"], ["Bread", "Salt", "1 kg", "500112 3456789"],
+        ["Lot", "Sea fish", "Fresh", "450704-9234567", "451704-1234567"],
     ])
     func signsInAnyScript(lines: [String]) {
         for faces in 0...2 {

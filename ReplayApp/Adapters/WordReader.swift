@@ -71,6 +71,10 @@ actor WordReader {
     private var givingUp: Task<Void, Never>?
     /// Pictures that are being read, or wait for it.
     private var waiting = 0
+    /// Those of them that are read in any script. That reader stands in one line with the
+    /// careful one, and may have to load first.
+    private var inAnyScript = 0
+    private var turnsOfOthers = 0
 
     init(
         patience: Patience = Patience(),
@@ -113,7 +117,12 @@ actor WordReader {
             throw nobody
         } catch { return nil }
         // Behind a careful reader that is stuck this one would be stuck too.
-        let third = first.isSilence ? .silence : await answer(from: .anyScript, about: image)
+        var third = Answer.silence
+        if !first.isSilence {
+            inAnyScript += 1
+            third = await answer(from: .anyScript, about: image)
+            inAnyScript -= 1
+        }
         guard !Task.isCancelled else { return nil }
         switch third {
         case .words(let words): return PersonalDocument.isOnACard(words) ? read + words : read
@@ -223,6 +232,17 @@ actor WordReader {
             : max(patience.afterwards, patience.first - asked.duration(to: now))
     }
 
+    /// Changes when the line it stands in has moved on, and for the careful one as long as
+    /// somebody waits for the other one there.
+    private func signsOfLife(of reader: TextReader) -> Int {
+        func returns(_ reader: TextReader) -> Int { memories[reader]?.returns ?? 0 }
+        guard [.careful, .anyScript].contains(reader) else { return returns(reader) }
+        let both = returns(.careful) + returns(.anyScript)
+        guard reader == .careful else { return both }
+        if inAnyScript > 0 { turnsOfOthers += 1 }
+        return both + turnsOfOthers
+    }
+
     /// nil when the question was called off.
     private func answer(
         of reader: TextReader, about image: CGImage, within limit: Duration
@@ -241,7 +261,7 @@ actor WordReader {
         // It takes one picture after another. While it comes back from those before this
         // one it is not silent, and this one's time begins when its turn has come.
         let clock = Task {
-            try? await RunningTime.pass(limit) { await self.memories[reader]?.returns ?? 0 }
+            try? await RunningTime.pass(limit) { await self.signsOfLife(of: reader) }
             first.yield(.silence)
         }
         defer {

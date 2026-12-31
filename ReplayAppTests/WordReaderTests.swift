@@ -332,6 +332,45 @@ final class WordReaderTests: XCTestCase {
         XCTAssertEqual(words, id)
     }
 
+    /// The two stand in one line. While a card waits for its reader to load, nobody takes the
+    /// careful one for silent and does with the words of the quick one, which would stay.
+    func testOrdinaryPicturesKeepTheirCarefulWordsWhileACardIsRead() async throws {
+        actor Line {
+            var last: Task<Void, Never>?
+            func stand(for time: Duration) async {
+                let before = last
+                let mine = Task.detached {
+                    await before?.value
+                    try? await Task.sleep(for: time)
+                }
+                last = mine
+                await mine.value
+            }
+        }
+        let line = Line(), picture = picture
+        let small = picture.width / 2
+        let card = try XCTUnwrap(
+            picture.cropping(to: CGRect(x: 0, y: 0, width: small, height: small))
+        )
+        let reader = WordReader(patience: .init(
+            first: .seconds(6), afterwards: .milliseconds(500), again: .seconds(600)
+        ), ask: { _, reader in
+            if reader == .careful { await line.stand(for: .milliseconds(20)) }
+            if reader == .anyScript { await line.stand(for: .seconds(2)) }
+            return [RecognizedTextLine(text: "\(reader)", confidence: 1)]
+        }, mayBeACard: { $0.width == small })
+        _ = try await reader.words(in: picture)
+        async let ofTheCard = reader.words(in: card)
+        try await Task.sleep(for: .milliseconds(300))
+        await withTaskGroup(of: String?.self) { group in
+            for _ in 0..<8 {
+                group.addTask { try? await reader.words(in: picture)?.first?.text }
+            }
+            for await words in group { XCTAssertEqual(words, "careful") }
+        }
+        _ = try await ofTheCard
+    }
+
     /// Black on black loads nothing.
     func testThereAreWordsInThePictureThatLoadsTheReader() async throws {
         let picture = try XCTUnwrap(VisionAdapter.pictureOfWords())
