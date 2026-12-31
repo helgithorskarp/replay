@@ -2823,36 +2823,146 @@ extension FeedRanker {
     /// small waits for the last third of the feed, and nobody meets one every few posts from
     /// the first screenful on. None is left out, and one that somebody loves does not wait.
     /// In a small library they may be half of all there is. Then they begin as early as it
-    /// takes to keep something else between them.
+    /// takes to keep something else between them. At last what is alike goes apart.
     static func letFillerWait(
         in selected: inout [Int], prepared: [PreparedPost],
         assetsByID: [String: AssetRecord], context: RankingContext
     ) {
         guard !RuleSwitches.isDisabled("full.fillerWaits") else { return }
         let loved = Set(context.feedState.readerChoices.loved.flatMap(\.post.orderedAssetIDs))
-        let filler = selected.filter { index in
+        var filler = selected.filter { index in
             let spec = prepared[index].spec
             return spec.provenance.clusterID.contains(toldLast) && spec.orderedAssetIDs.count < 3
                 && !spec.orderedAssetIDs.contains {
                     loved.contains($0) || assetsByID[$0]?.isFavorite == true
                 }
         }
-        guard !filler.isEmpty else { return }
+        func isAboutCompanion(_ spec: PostSpec) -> Bool {
+            spec.orderedAssetIDs.count { id in
+                (context.signals[id]?.sceneLabels ?? []).contains {
+                    SceneWords.companion($0.label) != nil
+                }
+            } * 2 > spec.orderedAssetIDs.count
+        }
+        var start = 0
         selected.removeAll(where: filler.contains)
         // While the library is read there is always more to come. They wait for the end of
         // it as long as the reader has others in front of them.
-        if context.isStoryByStory, selected.count >= PassRerunSchedule.postsInHand { return }
-        weave(
-            filler, into: &selected,
-            from: min(selected.count * 2 / 3, selected.count - filler.count),
-            prepared: prepared, assetsByID: assetsByID, context: context,
-            isAboutCompanion: { spec in
-                spec.orderedAssetIDs.count { id in
-                    (context.signals[id]?.sceneLabels ?? []).contains {
-                        SceneWords.companion($0.label) != nil
-                    }
-                } * 2 > spec.orderedAssetIDs.count
-            }
+        if context.isStoryByStory, selected.count >= PassRerunSchedule.postsInHand {
+            filler = []
+        } else if !filler.isEmpty {
+            start = min(selected.count * 2 / 3, selected.count - filler.count)
+            weave(
+                filler, into: &selected, from: start,
+                prepared: prepared, assetsByID: assetsByID, context: context,
+                isAboutCompanion: isAboutCompanion
+            )
+        }
+        keepApart(
+            filler: Set(filler), from: start, in: &selected, prepared: prepared,
+            assetsByID: assetsByID, loved: loved, context: context,
+            isAboutCompanion: isAboutCompanion
         )
+    }
+
+    /// Two posts that open on pictures much alike, or tell one day, are the same post again to
+    /// whoever meets them one after the other. Spread evenly, a lone picture can land beside
+    /// its like, and so can what the storefront had no place for, which stands right before the
+    /// last two. So a lone picture goes a few places up or down, and those three go further, as
+    /// does any post of a short feed, if the feed then repeats itself clearly less. The first
+    /// ten posts and the last two stay, and nothing passes a post with a heart.
+    private static func keepApart(
+        filler: Set<Int>, from start: Int, in selected: inout [Int], prepared: [PreparedPost],
+        assetsByID: [String: AssetRecord], loved: Set<String>, context: RankingContext,
+        isAboutCompanion: (PostSpec) -> Bool
+    ) {
+        let window = max(1, context.configuration.occasionSpacingPositions)
+        let queue = context.feedState.queue
+        let given = queue.suffix(window).count
+        let first = given + max(0, postsOfStories - queue.count)
+        let last = given + selected.count - 3
+        guard !RuleSwitches.isDisabled("full.likesStandApart"), first < last else { return }
+        /// Also when a lone picture has come in between them.
+        let closers = selected.filter { !filler.contains($0) }.suffix(2)
+        let isShort = queue.count + selected.count <= 2 * window
+        let posts = (queue.suffix(window) + selected.map { prepared[$0].spec }).map { spec in
+            (
+                days: Set(spec.orderedAssetIDs.compactMap {
+                    assetsByID[$0].flatMap {
+                        PlaceIdentity.localDayIndex(for: $0, deviceTimeZone: context.deviceTimeZone)
+                    }
+                }),
+                cover: spec.orderedAssetIDs.first
+                    .flatMap { context.signals[$0]?.featureVector } ?? [],
+                headline: spec.headline, isPet: isAboutCompanion(spec),
+                isLoved: spec.orderedAssetIDs.contains {
+                    loved.contains($0) || assetsByID[$0]?.isFavorite == true
+                }
+            )
+        }
+        var known: [Int: Double] = [:]
+        /// How far apart two posts are to the eye, and 0 when they tell one day.
+        func distance(_ a: Int, _ b: Int) -> Double {
+            let pair = min(a, b) * posts.count + max(a, b)
+            if let distance = known[pair] { return distance }
+            let distance = posts[a].days.isDisjoint(with: posts[b].days)
+                ? ReplayMath.vectorDistance(posts[a].cover, posts[b].cover) ?? .infinity : 0
+            known[pair] = distance
+            return distance
+        }
+        /// How much two posts repeat each other this many places apart: one day and one picture
+        /// for a screenful, two that look alike for three posts.
+        func echo(_ a: Int, _ b: Int, after steps: Int) -> Double {
+            var sum = 0.0
+            if distance(a, b) < context.configuration.openerSameLookDistance {
+                sum = 24
+            } else if steps <= 3, distance(a, b) < 0.70 {
+                sum = 12
+            }
+            if steps <= 2, posts[a].headline == posts[b].headline { sum += 2 }
+            if steps <= 5, posts[a].isPet, posts[b].isPet { sum += 2 }
+            return sum / Double(steps)
+        }
+        /// All of that between the posts of a stretch and whatever is within a screenful of it.
+        func echoes(in order: [Int], over stretch: ClosedRange<Int>) -> Double {
+            var sum = 0.0
+            for a in max(0, stretch.lowerBound - window)...stretch.upperBound {
+                for b in max(a + 1, stretch.lowerBound)..<min(order.count, a + window + 1) {
+                    sum += echo(order[a], order[b], after: b - a)
+                }
+            }
+            return sum
+        }
+        /// What the post at this place alone repeats.
+        func repeats(at place: Int, in order: [Int]) -> Double {
+            (max(0, place - window)...min(order.count - 1, place + window)).reduce(0) {
+                $1 == place ? $0 : $0 + echo(order[place], order[$1], after: abs($1 - place))
+            }
+        }
+        var order = Array(posts.indices)
+        /// Less than two look-alikes no longer three posts apart is nothing anybody sees.
+        let seen = 3.9
+        // What helps most is moved first, and then the feed is looked at anew.
+        for _ in selected {
+            var best = (order: order, gain: seen)
+            for place in first...(last + 1) {
+                let index = selected[order[place] - given], isFiller = filler.contains(index)
+                guard isFiller || !closers.contains(index) && (isShort || place > last - 3),
+                      repeats(at: place, in: order) > seen else { continue }
+                let reach = isFiller ? 4 : 2 * window
+                for other in first...last where other != place {
+                    if abs(other - place) > reach || isFiller && other < given + start { continue }
+                    let stretch = min(place, other)...max(place, other)
+                    guard !stretch.contains(where: { posts[order[$0]].isLoved }) else { continue }
+                    var tried = order
+                    tried.insert(tried.remove(at: place), at: other)
+                    let gain = echoes(in: order, over: stretch) - echoes(in: tried, over: stretch)
+                    if gain > best.gain + 0.001 { best = (tried, gain) }
+                }
+            }
+            guard best.order != order else { break }
+            order = best.order
+        }
+        selected = order.dropFirst(given).map { selected[$0 - given] }
     }
 }
