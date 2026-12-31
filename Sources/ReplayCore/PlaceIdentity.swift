@@ -209,6 +209,10 @@ public struct PlaceIdentity: Sendable, Equatable {
             }
         }
 
+        if let most = homeIndex {
+            homeIndex = homeAround(most, in: places) ?? most
+        }
+
         var homecomings: [Int: Int] = [:]
         if let homeIndex {
             var placeOfDay: [Int: Int] = [:]
@@ -259,6 +263,43 @@ public struct PlaceIdentity: Sendable, Equatable {
             homecomings: homecomings,
             farKilometresBar: farBar
         )
+    }
+
+    /// Where somebody lives who has more days with pictures of a stay than of home.
+    ///
+    /// Four months abroad can fill more days of a camera roll than the years around them.
+    /// Taken for home, that town stood over none of its pictures, and the real home over every
+    /// ordinary day. A stay is shorter than a year, far away, and over: they lived somewhere
+    /// else before it and have done so again since. Nil where it is none.
+    ///
+    /// Asked of whole towns. Whoever changes flats has two places in one, and neither the first
+    /// flat nor the second is a stay. A weekend there a year later does not make a stay longer:
+    /// nine in ten of its days lie within a year.
+    private static func homeAround(_ most: Int, in places: [Place]) -> Int? {
+        func areFar(_ one: Int, _ other: Int) -> Bool {
+            ReplayGeography.distanceKilometers(from: places[one].centre, to: places[other].centre) >= 40
+        }
+        func daysInTown(of index: Int) -> [Int] {
+            Set(places.indices.filter { !areFar($0, index) }.flatMap { places[$0].dayIndices }).sorted()
+        }
+        let there = daysInTown(of: most)
+        var stay = there[..<0], end = 0
+        for start in there.indices {
+            while end < there.count, there[end] < there[start] + 365 { end += 1 }
+            if end - start > stay.count { stay = there[start..<end] }
+        }
+        guard let first = stay.first, let last = stay.last,
+              stay.count * 10 >= there.count * 9 else { return nil }
+        func isLived(_ days: [Int]) -> Bool {
+            days.count >= 10 && (days.last ?? 0) - (days.first ?? 0) >= 60
+        }
+        let backThere = there.count { $0 > last }
+        return places.indices.filter { index in
+            guard places[index].dayCount >= 10, areFar(index, most) else { return false }
+            let days = daysInTown(of: index), since = days.filter { $0 > last }
+            return days.count >= 30 && isLived(days.filter { $0 < first }) && isLived(since)
+                && since.count >= 3 * backThere
+        }.max { (places[$0].dayCount, $1) < (places[$1].dayCount, $0) }
     }
 
     // MARK: - Asking
