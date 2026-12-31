@@ -176,6 +176,7 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.postsAboveTheOpening, 3)
         model.requestBackToTop()
         XCTAssertEqual(model.requestedVisiblePostID, "post-3")
+        XCTAssertEqual(ids(model).filter(model.isFarFromTheOpening), ["post-0", "post-6", "post-7"])
         model.hide(post: model.posts[3])
         XCTAssertEqual(model.openingPostID, "post-4")
         // Nobody has read anything since. The day after there is nothing new to put above.

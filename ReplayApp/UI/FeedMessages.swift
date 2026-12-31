@@ -4,13 +4,15 @@ import SwiftUI
 /// the caption's place for a few seconds and gives it back, and there is never
 /// more than one. The last one is about the caption and only takes its date's.
 enum FeedMessage: Int, Comparable {
-    case hidden, almostFull, kept, song, sound, hold, swipe, top, place
+    case hidden, unloved, wentUp, almostFull, kept, song, sound, hold, swipe, top, place
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 
     var words: String {
         switch self {
         case .hidden: "Post hidden"
+        case .unloved: "Heart removed"
+        case .wentUp: "Back at the top"
         case .almostFull: "Storage almost full"
         case .kept: "Kept in Loved"
         // Its own name takes the place of this.
@@ -27,7 +29,7 @@ enum FeedMessage: Int, Comparable {
     /// the photograph, and the capsule lets the finger through to it.
     var action: String? {
         switch self {
-        case .hidden: "Undo"
+        case .hidden, .unloved, .wentUp: "Undo"
         case .almostFull: "Details"
         case .kept: "Show"
         case .song, .sound, .hold, .swipe, .top, .place: nil
@@ -39,7 +41,7 @@ enum FeedMessage: Int, Comparable {
         case .song: "music.note"
         case .sound: "speaker.slash.fill"
         case .swipe: "chevron.up"
-        case .hidden, .almostFull, .kept, .hold, .top, .place: nil
+        case .hidden, .unloved, .wentUp, .almostFull, .kept, .hold, .top, .place: nil
         }
     }
 
@@ -48,6 +50,8 @@ enum FeedMessage: Int, Comparable {
     @MainActor var life: Duration? {
         switch self {
         case .hidden: nil
+        case .unloved where Listener.isSlow, .wentUp where Listener.isSlow: .seconds(30)
+        case .unloved, .wentUp: .seconds(5)
         case .almostFull where Listener.isSlow, .kept where Listener.isSlow: nil
         case .almostFull, .kept, .swipe: .seconds(5)
         case .sound: .seconds(2)
@@ -209,6 +213,15 @@ struct FeedMessageCapsule: View {
         }
     }
 
+    private var hint: String {
+        switch message {
+        case .hidden: "Puts the post back in its place"
+        case .unloved: "Gives the heart back"
+        case .wentUp: "Goes back to the post you were at"
+        default: ""
+        }
+    }
+
     private func button(_ title: String) -> some View {
         Button(action: act) {
             Text(title)
@@ -220,6 +233,6 @@ struct FeedMessageCapsule: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityHint(message == .hidden ? "Puts the post back in its place" : "")
+        .accessibilityHint(hint)
     }
 }

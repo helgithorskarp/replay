@@ -55,7 +55,15 @@ struct FeedFoot: View {
         .coordinateSpace(.named(Self.space))
         .onChange(of: Heart(postID: pager.front?.id, isGiven: isGiven)) { was, now in
             guard now.postID == was.postID else { return }
-            now.isGiven ? keptAHeart() : look.messages.withdraw(.kept)
+            if now.isGiven {
+                look.messages.withdraw(.unloved)
+                keptAHeart()
+            } else {
+                look.messages.withdraw(.kept)
+                // Of these posts the feed may hold none any more, and one tap by somebody who
+                // likes it too takes it away for good. In the feed the post stays.
+                if pager.kind == .loved { look.messages.say(.unloved) }
+            }
         }
     }
 

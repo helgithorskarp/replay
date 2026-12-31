@@ -236,6 +236,26 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertFalse(model.persisted.feedState.likedPostIDs.contains("a"))
     }
 
+    /// Somebody who is handed the phone taps the heart because they like it too.
+    func testAHeartTakenAwayByASlipIsGivenBackWhereItWas() {
+        let posts = ["a", "b", "c"].map { post($0, [$0 + "1", $0 + "2"]) }
+        let model = model(posts)
+        posts.forEach(model.toggleLike)
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["c", "b", "a"])
+        model.toggleLike(posts[1])
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["c", "a"])
+        model.giveTheHeartBack()
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["c", "b", "a"])
+        XCTAssertTrue(model.persisted.feedState.likedPostIDs.contains("b"))
+        model.giveTheHeartBack()
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["c", "b", "a"], "once")
+
+        // A second tap on the heart says the same, also on a post that tells more of that day.
+        model.toggleLike(posts[0])
+        model.toggleLike(post("day", ["a1", "a2", "a3"]))
+        XCTAssertEqual(model.lovedPosts.map(\.id), ["c", "b", "a"])
+    }
+
     /// A remade feed may tell the day of a loved post with more of it around. The heart is
     /// on that post, and taking it back there takes it back.
     func testTheHeartIsOnThePostThatTellsAllOfIt() {

@@ -15,17 +15,30 @@ extension AppModel {
         // A heart belongs to the reader's small file, not to the index.
         let indexNeededSaving = indexNeedsSaving
         if isLiked(post) {
+            let hearts = persisted.feedState.readerChoices.loved
             let ids = persisted.feedState.readerChoices.unlove(post)
+            heartsTakenAway += hearts.filter { ids.contains($0.id) }
             persisted.feedState.likedPostIDs.subtract(ids.union([post.id]))
         } else {
-            persisted.feedState.readerChoices.love(post, at: .now)
-            persisted.feedState.likedPostIDs.insert(post.id)
-            keepSongs(of: [post])
+            // One that was taken away a moment ago was a slip, and it is where it was.
+            let slips = heartsTakenAway.filter { post.tellsAll(of: $0.post) }
+            heartsTakenAway.removeAll(where: slips.contains)
+            persisted.feedState.readerChoices.giveBack(slips)
+            if slips.isEmpty { persisted.feedState.readerChoices.love(post, at: .now) }
+            let loved = slips.isEmpty ? [post] : slips.map(\.post)
+            persisted.feedState.likedPostIDs.formUnion(loved.map(\.id))
+            keepSongs(of: loved)
             Haptics.heart()
         }
         publishPersistedState(pageGeometryChanged: false)
         indexNeedsSaving = indexNeededSaving
         saveReaderSoon()
+    }
+
+    /// Undo in Loved, wherever they have gone from there.
+    func giveTheHeartBack() {
+        guard let post = heartsTakenAway.last?.post, !isLiked(post) else { return }
+        toggleLike(post)
     }
 
     /// Newest heart first, without the photographs that are no longer in the

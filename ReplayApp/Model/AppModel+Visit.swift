@@ -258,6 +258,13 @@ extension AppModel {
         readablePosts.dropFirst(postsAboveTheOpening).first?.id
     }
 
+    /// Whether it takes more than a swipe or two from there back to this post.
+    func isFarFromTheOpening(_ postID: String) -> Bool {
+        let ids = readablePosts.map(\.id)
+        guard let here = ids.firstIndex(of: postID) else { return false }
+        return abs(here - postsAboveTheOpening) > 2
+    }
+
     /// The one way the feed gets a new order.
     func setQueue(_ queue: [PostSpec]) {
         persisted.feedState.queue = queue

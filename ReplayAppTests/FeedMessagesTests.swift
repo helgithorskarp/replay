@@ -45,7 +45,7 @@ final class FeedMessagesTests: XCTestCase {
         XCTAssertEqual(messages.current, .kept, "the next page of the same post")
         messages.leavePost()
         XCTAssertNil(messages.current)
-        for stays in [FeedMessage.hidden, .almostFull] {
+        for stays in [FeedMessage.hidden, .unloved, .wentUp, .almostFull] {
             messages.say(stays)
             messages.leavePost()
             XCTAssertEqual(messages.current, stays, "it is not about the post")
@@ -135,7 +135,7 @@ final class FeedMessagesTests: XCTestCase {
     /// Only what can be pressed takes a finger away from the photograph.
     func testAHintHasNoButton() {
         for message in [FeedMessage.song, .sound, .hold, .swipe, .top] { XCTAssertNil(message.action) }
-        for message in [FeedMessage.hidden, .almostFull, .kept] {
+        for message in [FeedMessage.hidden, .unloved, .wentUp, .almostFull, .kept] {
             XCTAssertNotNil(message.action)
         }
     }
@@ -147,7 +147,9 @@ final class FeedMessagesTests: XCTestCase {
         let song = song(
             "A song with a very long name of its own", by: "And everybody who plays on it"
         )
-        for message in [FeedMessage.hidden, .almostFull, .kept, .song, .sound, .hold, .swipe, .top] {
+        for message in [
+            FeedMessage.hidden, .unloved, .wentUp, .almostFull, .kept, .song, .sound, .hold, .swipe, .top
+        ] {
             let host = UIHostingController(
                 rootView: FeedMessageCapsule(message: message, song: song)
                     .dynamicTypeSize(.large)

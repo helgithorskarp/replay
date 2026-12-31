@@ -50,6 +50,13 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
         loved.insert(LovedPost(post: post, lovedAt: date), at: 0)
     }
 
+    /// Hearts that somebody took away and gives again: each is where it was.
+    public mutating func giveBack(_ hearts: [LovedPost]) {
+        for heart in hearts where !isLoved(heart.post) {
+            loved.insert(heart, at: loved.firstIndex { $0.lovedAt < heart.lovedAt } ?? loved.endIndex)
+        }
+    }
+
     /// Takes back the heart that was given to this post. One that has none of its own shows
     /// those of the posts that lie whole in it, and they go together. Returns the ids they
     /// were kept under, which may not be `post.id`.

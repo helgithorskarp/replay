@@ -109,6 +109,8 @@ struct FeedView: View {
     /// binding cannot tell a swipe from an assignment, and the reveal lock
     /// must: while the feed is still a draft, only a thumb may deepen it.
     @State private var programmaticVisiblePostID: String?
+    /// Where they were when they tapped the name.
+    @State private var leftForTheTop: String?
 
     /// Where the feed was when the reader last put it down. Core's
     /// `lastShownPositions` cannot serve, because it is a generation-time cooldown
@@ -251,7 +253,7 @@ struct FeedView: View {
                         isMuted: model.playback.isSpeakerOff,
                         toggleMuted: { model.toggleMuted(naming: look) },
                         song: model.songHeard,
-                        backToTop: model.requestBackToTop,
+                        backToTop: goToTheTop,
                         showLoved: { showLoved(true) },
                         showSettings: { settingsPresented = true },
                         story: look.isOnTail ? nil : currentPost.map(storyActions)
@@ -303,6 +305,10 @@ struct FeedView: View {
             switch message {
             case .hidden: model.undoHide()
             case .almostFull: settingsPresented = true
+            case .unloved: model.giveTheHeartBack()
+            case .wentUp:
+                guard model.readablePosts.contains(where: { $0.id == leftForTheTop }) else { break }
+                model.requestVisiblePost(leftForTheTop)
             case .kept:
                 FeedLesson.learnt(FeedMessages.hasReadKeptKey)
                 showLoved(true)
@@ -349,6 +355,16 @@ struct FeedView: View {
         } message: { post in
             Text(model.neverShowWording(for: post).explanation)
         }
+    }
+
+    /// The name in the corner is touched out of curiosity too. Whoever was further down than a
+    /// swipe or two is told what happened, and can go back.
+    private func goToTheTop() {
+        if let visiblePostID, model.isFarFromTheOpening(visiblePostID) {
+            leftForTheTop = visiblePostID
+            look.messages.say(.wentUp)
+        }
+        model.requestBackToTop()
     }
 
     private func storyActions(for post: PostSpec) -> FeedHeader.StoryActions {
