@@ -26,6 +26,8 @@ struct WholeDayTests {
         var isClip = false
         /// It came without a place and without a camera's name.
         var isSent = false
+        /// At sea and in a tunnel no phone knows where it is.
+        var isLost = false
         /// What the pauses between the pictures make one occasion.
         var occasion = "day"
         /// So many degrees north of where the day out went.
@@ -103,7 +105,7 @@ struct WholeDayTests {
         for shot in promised + standing + posts.flatMap({ $0 }) + left + hidden {
             assets.append(AssetRecord(
                 stableID: shot.id, creationDate: Self.start.addingTimeInterval(shot.minute * 60),
-                coordinate: shot.isSent ? nil : Coordinate(latitude: (shot.isOut ? 12 : 10) + shot.north, longitude: 20),
+                coordinate: shot.isSent || shot.isLost ? nil : Coordinate(latitude: (shot.isOut ? 12 : 10) + shot.north, longitude: 20),
                 timeZoneIdentifier: "UTC", mediaType: shot.isClip ? .video : .photo,
                 duration: shot.isClip ? 8 : 0, hasCameraMetadata: !shot.isSent
             ))
@@ -192,7 +194,13 @@ struct WholeDayTests {
             candidateRecipes: &recipes, gone: gone, fuller: &fuller, assetsByID: byID, pageLaw: law,
             context: context
         )
+        let dayless = FeedRanker.tellTheOuting(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
+            candidateRecipes: &recipes, fuller: &fuller, inItsJourney: true, assetsByID: byID, pageLaw: law,
+            context: context
+        )
         let after = told()
+        #expect(after.count + dayless.count + went.count == before.count)
         #expect(after.flatMap(\.orderedAssetIDs).count == before.flatMap(\.orderedAssetIDs).count + came.pictures)
         #expect(Set(after.flatMap(\.orderedAssetIDs)).count == after.flatMap(\.orderedAssetIDs).count)
         return (before, after)
@@ -310,6 +318,43 @@ struct WholeDayTests {
         #expect(told(3) == [4, 3])
         #expect(told(2) == [5, 1])
         #expect(told(1) == [5])
+    }
+
+    /// Two ports, and a dinner at sea between them that nobody can place. The first port keeps
+    /// its name and one picture of the dinner, and the journey gathers what its days left over.
+    /// Then the rest of the dinner belongs in there, and not somewhere else in the feed.
+    @Test func theDayOfAJourneyGoesToItsPost() throws {
+        let towns = try GazetteerFixture.resolver([
+            GazetteerFixture.town("Great Haven", 12, 20, population: 330_000),
+            GazetteerFixture.town("North Haven", 14, 20, population: 330_000),
+        ])
+        let others = (0..<10).map {
+            [Shot(id: "o\($0)", minute: -Double(100 + 9 * $0) * 24 * 60, axis: 20 + $0, isOut: false)]
+        }
+        func lost(_ shot: Shot) -> Shot { var shot = shot; shot.isLost = true; return shot }
+        let port = [
+            Shot(id: "a0", minute: 0, axis: 0), Shot(id: "a1", minute: 70, axis: 1),
+            Shot(id: "a2", minute: 540, axis: 2, isLost: true),
+        ]
+        func told(_ dinner: [Shot], next days: Double = 3, holiday: String? = nil) -> [Int] {
+            let next = Shot(id: "c", minute: days * 24 * 60, axis: 3, north: 2)
+            return pictures(feed(
+                others + [port, [next], dinner], places: [10: "Great Haven", 11: "North Haven"], towns: towns,
+                holidays: holiday.map { [12: $0] } ?? [:]
+            ).after).dropFirst(10).map(\.count)
+        }
+        let dinner = Self.shots(2, "b", from: 541, axis: 5).map(lost)
+        #expect(told(dinner) == [6])
+        // Another evening is a story by itself, but not of a weekend.
+        let second = [Shot(id: "b", minute: 24 * 60 + 60, axis: 0, off: 0.7)]
+            + Self.shots(3, "d", from: 24 * 60 + 70, axis: 5)
+        #expect(told(second) == [4, 4])
+        #expect(told(second, next: 2) == [8])
+        // A holiday is a post, and so is a dinner of ten.
+        #expect(told(dinner, holiday: "New Year's Eve") == [4, 2])
+        #expect(told(Self.shots(10, "b", from: 541, axis: 5, every: 7).map(lost)) == [4, 10])
+        // What says where it was goes on saying it.
+        #expect(told(Self.shots(2, "b", from: 541, axis: 5)).count == 2)
     }
 
     /// A post that said where it was goes on saying it.

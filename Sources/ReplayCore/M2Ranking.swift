@@ -2002,6 +2002,17 @@ public enum FeedRanker {
             gone: best.gone.union(repeats.taken), fuller: &fuller,
             assetsByID: withHearts, pageLaw: pageLaw, context: context
         )
+        // What a journey left over can be of a day that has a post of its own. The two are one,
+        // once nothing more comes to that day.
+        let dayless = tellTheOuting(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            fuller: &fuller, inItsJourney: true,
+            assetsByID: withHearts, pageLaw: pageLaw, context: context
+        )
+        dayless.forEach {
+            rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-with-its-journey")
+        }
         let waiting = holdBackWhatWasTold(
             selected: &selected, prepared: prepared, fuller: &fuller,
             assetsByID: withHearts, context: context
@@ -2015,9 +2026,9 @@ public enum FeedRanker {
                     + "another post of their day."
             )
         }
-        if outings.count + reached.count + completed.pictures > 0 {
+        if outings.count + reached.count + dayless.count + completed.pictures > 0 {
             warnings.append(
-                "whole days: \(outings.count + reached.count) posts went into the post of their outing, and "
+                "whole days: \(outings.count + reached.count + dayless.count) posts went into the post of their outing, and "
                     + "\(completed.posts) took in \(completed.pictures) pictures of their day."
             )
         }

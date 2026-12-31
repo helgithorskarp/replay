@@ -162,10 +162,12 @@ extension FeedRanker {
 
     /// Whether a post tells a day, or a few of a journey, and nobody has judged it yet. One that
     /// was put together from a month tells a day too where all of it is of that day.
-    private static func mayBeCompleted(_ spec: PostSpec, book: DayBook) -> Bool {
+    private static func mayBeCompleted(
+        _ spec: PostSpec, book: DayBook, isAJourney: Bool = false
+    ) -> Bool {
         let context = book.context, state = context.feedState, choices = state.readerChoices
         return spec.archetype != .thenAndNow
-            && (isAboutADay(spec) || Set(spec.orderedAssetIDs.map(book.day)).count == 1)
+            && (isAJourney || isAboutADay(spec) || Set(spec.orderedAssetIDs.map(book.day)).count == 1)
             && !choices.isLoved(spec) && !state.likedPostIDs.contains(spec.id)
             && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
             && !spec.orderedAssetIDs.contains { context.prints.contains($0) || context.arrived.contains($0) }
@@ -181,10 +183,11 @@ extension FeedRanker {
         selected: inout [Int], prepared: inout [PreparedPost],
         descriptors: inout [StoryDescriptor],
         candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
-        fuller: inout FullerFeed, beyondTheDay: Bool = false,
+        fuller: inout FullerFeed, beyondTheDay: Bool = false, inItsJourney: Bool = false,
         assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
     ) -> [Int] {
-        guard !context.isFirstChapter, !RuleSwitches.isDisabled("rank.oneOutingOnePost") else { return [] }
+        guard !context.isFirstChapter, !RuleSwitches.isDisabled("rank.oneOutingOnePost"),
+              !inItsJourney || !RuleSwitches.isDisabled("rank.journeyTakesItsDay") else { return [] }
         let book = DayBook(assetsByID: assetsByID, context: context)
         struct Piece {
             /// Nil for one that stands in the feed already.
@@ -198,15 +201,23 @@ extension FeedRanker {
             var showsFaces: Bool
             /// It has taken in a picture of the day before or after.
             var hasReached = false
+            /// What several days of a journey left over (`gather`).
+            var isAJourney = false
             var ids: [String] { spec.orderedAssetIDs }
         }
-        func piece(_ spec: PostSpec, index: Int?, wasSeen: Bool = false) -> Piece? {
+        func piece(
+            _ spec: PostSpec, index: Int?, wasSeen: Bool = false, holdsAJourney: Bool = false
+        ) -> Piece? {
             let ids = spec.orderedAssetIDs, days = ids.compactMap(book.day)
-            guard mayBeCompleted(spec, book: book), let first = days.min(), let last = days.max()
-            else { return nil }
+            guard let first = days.min(), let last = days.max() else { return nil }
+            let isAway = book.isAway(ids), isAJourney = inItsJourney && index != nil && isAway
+                && first < last && last - first < TimePlaceCaption.dayRangeLongest
+                && (holdsAJourney || spec.provenance.clusterID.contains(gathered))
+            guard mayBeCompleted(spec, book: book, isAJourney: isAJourney) else { return nil }
             return Piece(
-                index: index, spec: spec, wasSeen: wasSeen, days: first...last, isAway: book.isAway(ids),
-                isAboutAnimals: book.isAboutAnimals(ids), showsFaces: ids.contains(where: book.desk.hasFace)
+                index: index, spec: spec, wasSeen: wasSeen, days: first...last, isAway: isAway,
+                isAboutAnimals: book.isAboutAnimals(ids), showsFaces: ids.contains(where: book.desk.hasFace),
+                isAJourney: isAJourney
             )
         }
         var pieces = selected.compactMap { piece(prepared[$0].spec, index: $0) }
@@ -230,9 +241,18 @@ extension FeedRanker {
                 && !namesItsDay(one) && !namesItsDay(two)
                 && min(one.ids.count, two.ids.count) == 1 && one.ids.count + two.ids.count >= 4
         }
+        /// A weekend is one story. A day of a longer journey is one by itself, unless the post of
+        /// the journey shows some of it too.
+        func isOneStory(_ journey: Piece, _ day: Piece) -> Bool {
+            journey.isAJourney && !day.isAJourney && journey.days.overlaps(day.days)
+                && !namesItsDay(day)
+                && (journey.days.count <= 3 || !Set(journey.ids.compactMap(book.day))
+                    .isDisjoint(with: day.ids.compactMap(book.day)))
+        }
         func pause(_ one: Piece, _ two: Piece) -> TimeInterval? {
             let small = min(one.ids.count, two.ids.count), both = one.ids.count + two.ids.count
-            guard two.index != nil, both <= (small <= 3 ? mostWithLeftovers : mostOfADay),
+            guard !inItsJourney || one.index != nil && (isOneStory(one, two) || isOneStory(two, one)),
+                  two.index != nil, both <= (small <= 3 ? mostWithLeftovers : mostOfADay),
                   one.days.lowerBound - 1 <= two.days.upperBound,
                   two.days.lowerBound - 1 <= one.days.upperBound,
                   context.phone(of: one.spec) == context.phone(of: two.spec)
@@ -273,6 +293,11 @@ extension FeedRanker {
                 >= roomOfItsOwn * Double(prepared[guest].spec.orderedAssetIDs.count) else { return nil }
             return post
         }
+        /// Whether a day that said where it was still says so under the heading of its journey.
+        func keepsWhere(_ day: PostSpec, in journey: PostSpec) -> Bool {
+            let own = ground(of: day, assetsByID: assetsByID, context: context)
+            return own == nil || own == ground(of: journey, assetsByID: assetsByID, context: context)
+        }
         var gone: [Int] = [], refused = Set<[String]>()
         while true {
             var next: (pause: TimeInterval, one: Int, two: Int)?
@@ -286,8 +311,10 @@ extension FeedRanker {
             }
             guard let next, let guest = pieces[next.two].index else { break }
             let host = pieces[next.one], other = pieces[next.two]
-            let isReach = !host.days.overlaps(other.days) || !book.keepsItsDate(host.spec, with: other.ids)
-            guard !isReach || mayReach(host, other), var post = joined(host, guest)
+            let isReach = !inItsJourney
+                && (!host.days.overlaps(other.days) || !book.keepsItsDate(host.spec, with: other.ids))
+            guard !isReach || mayReach(host, other), var post = joined(host, guest),
+                  !inItsJourney || keepsWhere(host.isAJourney ? other.spec : host.spec, in: post.spec)
             else { refused.insert([host.spec.id, other.spec.id]); continue }
             if let index = host.index {
                 prepared[index] = post
@@ -304,8 +331,9 @@ extension FeedRanker {
             gone.append(guest)
             refused = refused.filter { !$0.contains(host.spec.id) }
             pieces.remove(at: next.two)
-            guard var whole = piece(post.spec, index: host.index, wasSeen: host.wasSeen)
-            else { pieces.remove(at: next.one); continue }
+            guard var whole = piece(
+                post.spec, index: host.index, wasSeen: host.wasSeen, holdsAJourney: inItsJourney
+            ) else { pieces.remove(at: next.one); continue }
             whole.hasReached = host.hasReached || other.hasReached || isReach
             pieces[next.one] = whole
         }
