@@ -7,6 +7,7 @@ struct HiddenListView: View {
 
     var body: some View {
         let items = model.hiddenItems
+        let offered = items.count { !$0.isFromBefore }
         List {
             Section {
                 ForEach(items) { item in
@@ -28,13 +29,13 @@ struct HiddenListView: View {
         .navigationBarTitleDisplayMode(.inline)
         .floatsOverThePhotograph()
         .toolbar {
-            if items.count > 1 {
+            if offered > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Unhide all") { isAsking = true }
                 }
             }
         }
-        .alert("Unhide all \(items.count.formatted())?", isPresented: $isAsking) {
+        .alert("Unhide all \(offered.formatted())?", isPresented: $isAsking) {
             Button("Cancel", role: .cancel) {}
             Button("Unhide all") { showAll() }
         } message: {
@@ -67,13 +68,15 @@ private struct HiddenRow: View {
                 words
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Button("Unhide", action: leave)
-                .font(ReplayStyle.body.weight(.semibold))
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .fixedSize()
-                .frame(minHeight: ReplayStyle.button)
-                .accessibilityLabel("Unhide \(first)")
+            if !item.isFromBefore {
+                Button("Unhide", action: leave)
+                    .font(ReplayStyle.body.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .buttonBorderShape(.capsule)
+                    .fixedSize()
+                    .frame(minHeight: ReplayStyle.button)
+                    .accessibilityLabel("Unhide \(first)")
+            }
         }
         .padding(.vertical, 2)
         .opacity(isLeaving ? 0 : 1)
@@ -96,6 +99,11 @@ private struct HiddenRow: View {
             Text(item.title.isEmpty ? count : "\(item.dateText), \(count)")
                 .font(ReplayStyle.body)
                 .quietOnGlass()
+            if item.isFromBefore, let year = model.firstYear?.formatted(.dateTime.year()) {
+                Text("From before \(year)")
+                    .font(ReplayStyle.body)
+                    .quietOnGlass()
+            }
         }
         .accessibilityElement(children: .combine)
     }

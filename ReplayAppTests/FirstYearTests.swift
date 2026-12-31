@@ -216,6 +216,44 @@ final class FirstYearTests: XCTestCase {
         }
     }
 
+    /// It can only be shown again once its year is. Until then it stays where it can be found.
+    @MainActor
+    func testAHiddenPostFromBeforeTheYearStaysHidden() throws {
+        let model = makeModel([Self.day(2019), Self.day(2021), Self.day(2021, 7)])
+        let old = model.persisted.feedState.queue[0]
+        model.hide(post: old)
+        model.neverShowMedia(in: model.persisted.feedState.queue[0])
+        begin(model, with: Self.start(2021))
+        let item = try XCTUnwrap(model.hiddenItems.first { $0.id == "story:post-0" })
+        model.showAgain(item)
+        XCTAssertEqual(model.hiddenItems.count, 2)
+        model.showAllHiddenAgain()
+        XCTAssertEqual(model.hiddenItems.map(\.id), ["story:post-0"])
+        XCTAssertEqual(model.persisted.preferences.hiddenPostIDs, ["post-0"])
+        XCTAssertEqual(Set(model.persisted.feedState.queue.map(\.id)), ["post-1", "post-2"])
+
+        begin(model, with: nil)
+        model.showAgain(try XCTUnwrap(model.hiddenItems.first))
+        XCTAssertTrue(model.hiddenItems.isEmpty)
+        XCTAssertTrue(model.persisted.feedState.queue.contains { $0.id == "post-0" })
+        model.refillTask?.cancel()
+    }
+
+    /// The posts of that year are there, one tap away in Settings. One from before it is not.
+    @MainActor
+    func testHiddenPostsOfTheYearAreTheReason() {
+        let model = makeModel([Self.day(2019), Self.day(2021)])
+        model.hide(post: model.persisted.feedState.queue[0])
+        begin(model, with: Self.start(2021))
+        let last = model.persisted.feedState.queue[0]
+        model.persisted.feedState.queue = []
+        XCTAssertEqual(model.emptyFeed, .nothingSince)
+        model.persisted.feedState.queue = [last]
+        model.hide(post: last)
+        model.refillTask?.cancel()
+        XCTAssertEqual(model.emptyFeed, .allHidden)
+    }
+
     @MainActor
     func testNoPostSinceThenHasAWayBack() {
         let model = makeModel([Self.day(2019), Self.day(2021)])

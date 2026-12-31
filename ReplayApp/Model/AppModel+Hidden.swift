@@ -13,6 +13,8 @@ struct HiddenItem: Identifiable, Hashable, Sendable {
     let assetIDs: [String]
     /// A hidden story, as opposed to photographs that are never to be shown.
     let isStory: Bool
+    /// From before the year the feed begins with. It cannot be in the feed, so it stays here.
+    var isFromBefore = false
 }
 
 /// The story that has just been hidden, for as long as it can be undone.
@@ -176,7 +178,8 @@ extension AppModel {
                     ?? choice.hiddenAt,
                 dateText: caption.date,
                 assetIDs: ids,
-                isStory: choice.isStory
+                isStory: choice.isStory,
+                isFromBefore: ids.contains(where: isLeftOut)
             )
         }
         // Photographs hidden by a version that wrote down only their ids.
@@ -184,27 +187,36 @@ extension AppModel {
         let earlier = persisted.feedState.hiddenAssetIDs.subtracting(known)
             .compactMap { assetsByStableID[$0] }
             .sorted { $0.creationDate > $1.creationDate }
-        if let newest = earlier.first, let oldest = earlier.last {
+        for isFromBefore in [false, true] {
+            let earlier = earlier.filter { isLeftOut($0) == isFromBefore }
+            guard let newest = earlier.first, let oldest = earlier.last else { continue }
             items.append(HiddenItem(
-                id: Self.earlierPhotosID,
+                id: Self.earlierPhotosID + (isFromBefore ? ":before" : ""),
                 title: "",
                 date: newest.creationDate,
                 dateText: SpokenDate.span(oldest.creationDate, newest.creationDate),
                 assetIDs: earlier.map(\.stableID),
-                isStory: false
+                isStory: false,
+                isFromBefore: isFromBefore
             ))
         }
         return items
     }
 
     func showAgain(_ item: HiddenItem) {
+        guard !item.isFromBefore else { return }
+        bringBack([forgetHiding(item)].compactMap(\.self))
+    }
+
+    /// The post that was hidden with it, if one was.
+    private func forgetHiding(_ item: HiddenItem) -> PostSpec? {
         let choices = persisted.feedState.readerChoices.hidden
         let choice = choices.first {
             $0.isStory == item.isStory
                 && item.id == ($0.isStory ? "story:" : "photos:") + $0.id
         }
         if item.isStory {
-            guard let choice else { return }
+            guard let choice else { return nil }
             if justHidden?.postID == choice.id { justHidden = nil }
             forgetHiding(postID: choice.id)
         } else {
@@ -220,16 +232,14 @@ extension AppModel {
                 Set(choice?.assetIDs ?? item.assetIDs).subtracting(stillHidden)
             )
         }
-        bringBack([choice?.post].compactMap(\.self))
+        return choice?.post
     }
 
+    /// All that the list offers. What is out of reach is not in it, and nobody was asked
+    /// about that.
     func showAllHiddenAgain() {
-        let posts = persisted.feedState.readerChoices.hidden.map(\.post)
         justHidden = nil
-        persisted.feedState.readerChoices.hidden = []
-        persisted.feedState.hiddenAssetIDs = []
-        persisted.preferences.hiddenPostIDs = []
-        bringBack(posts)
+        bringBack(hiddenItems.filter { !$0.isFromBefore }.compactMap(forgetHiding))
     }
 
     private static let earlierPhotosID = "photos:earlier"
@@ -238,14 +248,25 @@ extension AppModel {
     /// on, where nothing they have already passed has to move.
     private func bringBack(_ posts: [PostSpec]) {
         var predecessor = readerPlace(in: persisted.feedState.queue)
+        // Of a feed that is still being made only what was promised stays.
+        let promised = feedIsProvisional ? persisted.feedState.streamingReveal?.revealedPostIDs : nil
+        if let promised, !promised.contains(where: { $0 == predecessor }) { predecessor = promised.last }
         for post in posts {
             let queue = persisted.feedState.queue
-            guard let post = post.keepingOnly({
+            guard let post = post.telling(only: {
                 assetsByStableID[$0] != nil
                     && !persisted.feedState.hiddenAssetIDs.contains($0)
-            }), !queue.contains(where: { $0.tellsTheSameStory(as: post) })
+            }, assets: assetsByStableID, deviceTimeZone: .current),
+                !queue.contains(where: { $0.tellsTheSameStory(as: post) })
             else { continue }
             persisted.feedState.insert(post, after: predecessor)
+            if let promised {
+                if promised.isEmpty, predecessor == nil {
+                    persisted.feedState.streamingReveal?.revealedPostIDs = [post.id]
+                }
+                // The arrangement that is running does not know it.
+                revealedSpecsByID[post.id] = post
+            }
             predecessor = post.id
         }
         applyCropHintsAndHardFilters()

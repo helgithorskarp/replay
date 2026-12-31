@@ -490,7 +490,7 @@ final class DiceLife {
             neverShown.append(post)
             putAway += 1
         case .unhide:
-            let items = model.hiddenItems
+            let items = model.hiddenItems.filter { !$0.isFromBefore }
             guard !items.isEmpty else { break }
             let item = items[pick % items.count]
             askedBack.formUnion(item.assetIDs)
@@ -507,11 +507,14 @@ final class DiceLife {
             }
             broughtBack.formUnion(Set(phone.posts.map(\.id)).subtracting(orderBefore))
         case .unhideAll:
-            guard !model.hiddenItems.isEmpty else { break }
-            askedBack.formUnion(model.hiddenItems.flatMap(\.assetIDs))
+            // What is not in the list, or from before the year, stays where it is.
+            let items = model.hiddenItems.filter { !$0.isFromBefore }
+            guard !items.isEmpty else { break }
+            let ids = Set(items.map(\.id))
+            askedBack.formUnion(items.flatMap(\.assetIDs))
             model.showAllHiddenAgain()
-            hiddenStories = []
-            neverShown = []
+            hiddenStories.removeAll { ids.contains("story:" + $0.id) }
+            neverShown.removeAll { ids.contains("photos:" + $0.id) }
             broughtBack.formUnion(Set(phone.posts.map(\.id)).subtracting(orderBefore))
         case .photo: arrive(1, pick: pick, today: true)
         case .photos: arrive(2 + pick % 12, pick: pick, today: pick % 2 == 0)

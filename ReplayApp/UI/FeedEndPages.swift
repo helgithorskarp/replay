@@ -6,19 +6,20 @@ import SwiftUI
 /// (see the pager), so there is nothing to tap.
 struct LoadingMorePageView: View {
     @Environment(AppModel.self) private var model
+    @State private var isStandingStill = false
 
     var body: some View {
         MessageScreen(
             title: "Still looking for more posts",
-            detail: (model.libraryRead.map { "\($0) read.\n" } ?? "")
-                + "New posts appear here by themselves.",
+            detail: model.whileTheRestIsLookedAt(isStandingStill: isStandingStill),
             earth: .feed
         )
         // They come only while the phone is awake. Nobody says when the pager has come to
-        // rest here or the scan has ended, so they are asked.
+        // rest here, the scan has ended or the phone is too hot for it, so they are asked.
         .task {
             while !Task.isCancelled {
                 UIApplication.shared.isIdleTimerDisabled = model.needsScreen
+                if isStandingStill != model.isCoolingDown { isStandingStill = model.isCoolingDown }
                 try? await Task.sleep(for: .seconds(1))
             }
         }

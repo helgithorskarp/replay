@@ -110,8 +110,14 @@ final class PhoneStateTests: XCTestCase {
         let still = looked(phone)
         try await Task.sleep(for: .seconds(2))
         XCTAssertEqual(looked(phone), still)
+        // Behind the last post it says so, and promises no posts meanwhile.
+        let lastPage = { phone.model.whileTheRestIsLookedAt(isStandingStill: phone.model.isCoolingDown) }
+        XCTAssertTrue(lastPage().hasSuffix(
+            "Your phone is too warm right now. Manstu goes on by itself when it has cooled."
+        ), lastPage())
         PhoneState.tell(["REPLAY_PACE": "40", "REPLAY_HEAT": "fair"])
         await wait(12, for: "and goes on") { looked(phone) > still }
+        XCTAssertTrue(lastPage().hasSuffix("New posts appear here by themselves."), lastPage())
         try await phone.end()
     }
 

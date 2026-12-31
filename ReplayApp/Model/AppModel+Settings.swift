@@ -60,13 +60,22 @@ extension AppModel {
     /// The last line of the feed. One photograph in ten is worth a word there; fewer
     /// are missed by nobody. On a full phone none of them comes on its own.
     var whatIsStillToCome: String {
-        manyAreStillToCome
-            ? "Manstu still has to look through the rest."
-            : "Manstu looks through new ones on its own."
+        guard manyAreStillToCome else { return "Manstu looks through new ones on its own." }
+        return storageIsFull
+            ? "The rest is only in iCloud, and you can fetch it in Settings."
+            : "Manstu still has to look through the rest."
     }
 
     private var manyAreStillToCome: Bool {
-        deferredAssetCount > 0 && !storageIsFull && deferredAssetCount * 10 >= librarySize
+        deferredAssetCount > 0 && deferredAssetCount * 10 >= librarySize
+    }
+
+    /// On the page behind the last post while the rest is looked at. While the phone is too
+    /// hot for that nothing moves there, and the page says why.
+    func whileTheRestIsLookedAt(isStandingStill: Bool) -> String {
+        (libraryRead.map { "\($0) read.\n" } ?? "") + (isStandingStill
+            ? "Your phone is too warm right now. Manstu goes on by itself when it has cooled."
+            : "New posts appear here by themselves.")
     }
 
     /// Under the title of the last page. Who gets there after a few posts wonders what
@@ -78,9 +87,11 @@ extension AppModel {
             return "\(feedSummary).\n" + (isShort && !manyAreStillToCome
                 ? "\(whatStaysOut) Your feed grows with your photos." : whatIsStillToCome)
         }
+        let picked = "\(feedSummary)\(firstYear == nil ? " you picked" : "").\n"
+        // Nobody turned those down, so nobody has to pick others.
+        guard !manyAreStillToCome else { return picked + whatIsStillToCome }
         let more = "Add more photos and Manstu will look for more posts."
-        guard isShort else { return more }
-        return "\(feedSummary)\(firstYear == nil ? " you picked" : "").\n\(whatStaysOut) \(more)"
+        return isShort ? "\(picked)\(whatStaysOut) \(more)" : more
     }
 
     private func libraryKinds(of assets: [AssetRecord]) -> (photos: Bool, videos: Bool) {

@@ -842,6 +842,27 @@ final class ComingBackTests: XCTestCase {
         )
     }
 
+    /// Most of them have not been looked at, and nobody is told that they were turned down.
+    @MainActor
+    func testTheLastPageSaysThatPhotosWaitInICloud() {
+        let model = finishedModel(posts: 2, photosEach: 15)
+        for asset in model.persisted.assets.dropFirst(5) {
+            model.persisted.ioFailureReasons[asset.stableID] = AppModel.deferredFetchReason
+        }
+        let rest = "Manstu still has to look through the rest."
+        model.photoAuthorization = .authorized
+        XCTAssertEqual(model.whatIsBehindTheFeed, "2 posts from 5 of 30 photos.\n\(rest)")
+        model.photoAuthorization = .limited
+        XCTAssertEqual(model.whatIsBehindTheFeed, "2 posts from 5 of 30 photos you picked.\n\(rest)")
+
+        // Nothing comes by itself onto a phone without room.
+        model.storageIsFull = true
+        let asked = "The rest is only in iCloud, and you can fetch it in Settings."
+        XCTAssertEqual(model.whatIsBehindTheFeed, "2 posts from 5 of 30 photos you picked.\n\(asked)")
+        model.photoAuthorization = .authorized
+        XCTAssertEqual(model.whatIsBehindTheFeed, "2 posts from 5 of 30 photos.\n\(asked)")
+    }
+
     /// What the night finds. It would read the phone's own feed over this one otherwise.
     @MainActor
     private func feedOfTheNight() -> AppModel {

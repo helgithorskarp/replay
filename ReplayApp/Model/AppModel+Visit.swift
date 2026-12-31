@@ -263,9 +263,9 @@ extension AppModel {
         let isLimited = photoAuthorization == .limited
         if count == 0 { return isLimited ? .nothingChosen : .noPhotos }
         // Before iCloud: these posts are there already, one tap away. Only while
-        // Settings still has some of them to show again. With a year chosen they can be
-        // from before it.
-        if !hiddenItems.isEmpty, firstYear == nil { return .allHidden }
+        // Settings still has some of them to show again. One from before the year that was
+        // chosen cannot be.
+        if hiddenItems.contains(where: { !$0.isFromBefore }) { return .allHidden }
         // A download that failed is still a photograph nobody has looked at. One that
         // is on the phone and could not be looked at waits for nothing in iCloud.
         // One that was judged by its small copy waits there to be read. A clip that is too

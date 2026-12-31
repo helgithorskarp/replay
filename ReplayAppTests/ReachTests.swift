@@ -1393,7 +1393,7 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.whatIsStillToCome, "Manstu still has to look through the rest.")
         model.storageIsFull = true
         XCTAssertFalse(fetches(model))
-        XCTAssertEqual(model.whatIsStillToCome, "Manstu looks through new ones on its own.")
+        XCTAssertEqual(model.whatIsStillToCome, "The rest is only in iCloud, and you can fetch it in Settings.")
         XCTAssertTrue(model.whenTheRestJoins.hasSuffix("looks through it when you ask."), model.whenTheRestJoins)
     }
 

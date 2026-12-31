@@ -51,6 +51,33 @@ extension PostSpec {
             post.cropRects.removeValue(forKey: id)
             post.videoTrims.removeValue(forKey: id)
         }
+        return telling(post, assets: assets, deviceTimeZone: deviceTimeZone)
+    }
+
+    /// This post with nothing but these photographs, however few they are, in the words of
+    /// their own days. For what somebody loved, or asks to see again. Nil when none is left.
+    public func telling(
+        only isShowable: (String) -> Bool, assets: [String: AssetRecord], deviceTimeZone: TimeZone
+    ) -> PostSpec? {
+        guard var left = keepingOnly(isShowable) else { return nil }
+        let kept = left.orderedAssetIDs
+        guard kept.count < orderedAssetIDs.count else { return left }
+        if kept.count == 1 { left.archetype = .heroShot }
+        var whole = self
+        if let madeOf {
+            whole.captionInputs = facts(
+                for: madeOf.filter { !Set(kept).isDisjoint(with: $0.orderedAssetIDs) }, of: madeOf
+            )
+        }
+        return whole.telling(left, assets: assets, deviceTimeZone: deviceTimeZone)
+    }
+
+    /// What is left of this post, in the words for it.
+    private func telling(
+        _ left: PostSpec, assets: [String: AssetRecord], deviceTimeZone: TimeZone
+    ) -> PostSpec {
+        var post = left
+        let kept = left.orderedAssetIDs
         // A post from before its zones were kept knew no camera's clock.
         let members = kept.compactMap { assets[$0].map(onItsOwnClock) }
             .map { asset in var asset = asset; asset.headerClock = nil; return asset }

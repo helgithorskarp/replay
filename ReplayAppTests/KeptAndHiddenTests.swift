@@ -628,6 +628,61 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertFalse(model.indexNeedsSaving, "nothing changed")
     }
 
+    /// An arrangement that began while the story was hidden does not know that it is back.
+    func testAStoryShownAgainDuringTheFirstPassStays() async throws {
+        let posts = ["a", "b", "c"].map { post($0, [$0]) }
+        for hidden in [[0], [1], [2], [0, 1, 2]] {
+            let model = model(posts) {
+                var reveal = StreamingRevealState()
+                reveal.isOpen = true
+                reveal.revealedPostIDs = ["a", "b"]
+                $0.checkpoint.lastCompletedAt = nil
+                $0.feedState.streamingReveal = reveal
+            }
+            model.photoAuthorization = .authorized
+            model.phase = .ready
+            model.didShowPost(id: "a")
+            for index in hidden { model.hide(post: posts[index]) }
+            model.justHidden = nil
+            // It would look at the photographs of this phone.
+            model.refillTask?.cancel()
+            var made = await model.runPipeline()
+            made.state.queue = posts.filter { post in !hidden.contains { posts[$0].id == post.id } }
+            for item in model.hiddenItems { model.showAgain(item) }
+            model.apply(made)
+            XCTAssertTrue(model.hiddenItems.isEmpty)
+            XCTAssertEqual(
+                model.persisted.feedState.queue.map(\.id).sorted(), ["a", "b", "c"], "\(hidden)"
+            )
+            model.refillTask?.cancel()
+        }
+    }
+
+    /// What is left of it is told by its own days.
+    func testAStoryThatComesBackWithoutAPhotographSaysTheDaysOfTheOthers() throws {
+        func day(_ year: Int) -> Date {
+            Calendar.current.date(from: DateComponents(year: year, month: 6, day: 15, hour: 12))!
+        }
+        var story = post("a", ["1", "2"])
+        story.archetype = .thenAndNow
+        story.captionInputs = CaptionInputs(
+            startDate: day(2015), endDate: day(2024), season: .summer, assetCount: 2
+        )
+        let model = model([story, post("b", ["3"])]) { state in
+            state.assets[0].creationDate = day(2015)
+            state.assets[1].creationDate = day(2024)
+        }
+        XCTAssertTrue(story.caption().date.contains("2015"))
+        model.hide(post: story)
+        model.persisted.assets.removeAll { $0.stableID == "1" }
+        model.rebuildAssetIndex()
+        model.showAgain(try XCTUnwrap(model.hiddenItems.first))
+        let back = try XCTUnwrap(model.persisted.feedState.queue.first { $0.id == "a" })
+        XCTAssertEqual(back.orderedAssetIDs, ["2"])
+        XCTAssertFalse(back.caption().date.contains("2015"), back.caption().date)
+        XCTAssertTrue(back.caption().date.contains("2024"), back.caption().date)
+    }
+
     // MARK: Settings
 
     func testShowAgainBringsAStoryBackIntoTheFeed() throws {
@@ -654,6 +709,29 @@ final class KeptAndHiddenTests: XCTestCase {
         model.showAllHiddenAgain()
         XCTAssertTrue(model.persisted.feedState.hiddenAssetIDs.isEmpty)
         XCTAssertTrue(model.hiddenItems.isEmpty)
+    }
+
+    /// With access to some photographs only, the list and its question name those. What is
+    /// out of reach stays hidden, for when it is within reach again.
+    func testUnhideAllLeavesWhatIsNotInTheList() {
+        let posts = ["a", "b", "c", "d"].map { post($0, [$0]) }
+        let model = model(posts) { $0.feedState.hiddenAssetIDs = ["d", "old"] }
+        model.hide(post: posts[0])
+        model.hide(post: posts[1])
+        model.neverShowMedia(in: posts[2])
+        let all = model.persisted.assets
+        model.persisted.assets.removeAll { ["b", "c"].contains($0.stableID) }
+        model.rebuildAssetIndex()
+        XCTAssertEqual(model.hiddenItems.count, 2)
+        model.showAllHiddenAgain()
+        XCTAssertTrue(model.hiddenItems.isEmpty)
+        XCTAssertTrue(model.persisted.feedState.queue.contains { $0.id == "a" })
+
+        model.persisted.assets = all
+        model.rebuildAssetIndex()
+        XCTAssertEqual(Set(model.hiddenItems.flatMap(\.assetIDs)), ["b", "c"])
+        XCTAssertEqual(model.persisted.preferences.hiddenPostIDs, ["b"])
+        XCTAssertEqual(model.persisted.feedState.hiddenAssetIDs, ["c", "old"])
     }
 
     func testPhotosHiddenByAnEarlierVersionAreListed() throws {

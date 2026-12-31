@@ -809,6 +809,44 @@ struct VisitOrderTests {
         #expect(trimmed.captionInputs?.assetCount == 3)
     }
 
+    /// A loved or hidden post stays however little is left of it, and says the days of that.
+    @Test
+    func whatIsLeftOfAKeptPostSaysItsOwnDays() throws {
+        let then = Date(timeIntervalSince1970: 1_434_000_000), now = then.addingTimeInterval(3_290 * day)
+        var both = post("both", assets: ["then", "now"])
+        both.archetype = .thenAndNow
+        both.cropRects = ["then": .full, "now": .full]
+        var assets = records([both])
+        assets["then"]?.creationDate = then
+        assets["now"]?.creationDate = now
+        both = both.saying(CaptionInputs(
+            startDate: then, endDate: now, season: .summer, placeName: "Lisbon", assetCount: 2
+        ))
+        #expect(both.subhead.contains("2015") && both.subhead.contains("2024"))
+        func left(of post: PostSpec, _ ids: Set<String>) -> PostSpec? {
+            post.telling(only: ids.contains, assets: assets, deviceTimeZone: zone)
+        }
+        let one = try #require(left(of: both, ["now"]))
+        #expect(one.orderedAssetIDs == ["now"] && one.id == both.id)
+        #expect(one.cropRects == ["now": .full])
+        #expect(one.subhead.contains("2024") && !one.subhead.contains("2015"))
+        #expect(one.captionInputs?.startDate == now)
+        #expect(left(of: both, ["then", "now"]) == both)
+        #expect(left(of: both, []) == nil)
+
+        // Of two that were joined, the one that is left does not take the other's town.
+        var parts = [post("a", assets: ["then"]), post("b", assets: ["now"])]
+        for (index, town) in ["Lisbon", "Porto"].enumerated() {
+            let date = index == 0 ? then : now
+            parts[index].captionInputs = CaptionInputs(
+                startDate: date, endDate: date, season: .summer, placeName: town, assetCount: 1
+            )
+        }
+        both.madeOf = parts
+        #expect(left(of: both, ["now"])?.captionInputs?.placeName == "Porto")
+        #expect(left(of: both, ["then"])?.captionInputs?.placeName == "Lisbon")
+    }
+
     /// A post cut back to one day may name it, and one cut back to an ordinary
     /// day may not go on naming the holiday that left.
     @Test
