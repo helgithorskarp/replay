@@ -38,11 +38,16 @@ decoder.dateDecodingStrategy = .custom { decoder in
         debugDescription: "Unrecognized date encoding"
     )
 }
+// A check that changes a library writes a copy of it. What was measured in the pictures lies
+// beside the library that the copy was made of, which `REPLAY_COPY_OF` names.
+let original = ProcessInfo.processInfo.environment["REPLAY_COPY_OF"].map {
+    URL(fileURLWithPath: NSString(string: $0).expandingTildeInPath)
+} ?? url
 let (snap, measured) = {
     var snap = try! decoder.decode(IndexSnapshot.self, from: Data(contentsOf: url))
-    let framed = ShippedInputs.framed(snap.signals, besides: url)
+    let framed = ShippedInputs.framed(snap.signals, besides: original)
     snap.signals = framed.value ?? snap.signals
-    let faced = ShippedInputs.faced(snap.signals, besides: url)
+    let faced = ShippedInputs.faced(snap.signals, besides: original)
     snap.signals = faced.value ?? snap.signals
     return (snap, framed.banner + "\n" + faced.banner)
 }()
@@ -51,10 +56,10 @@ print(measured)
 // A pulled embeddings sidecar beside the snapshot puts diag in the same embedding
 // space the device runs in — without it, distances come from the 64-d compact
 // fallback and every threshold conclusion is about the wrong geometry.
-let sidecar = ShippedInputs.embeddingSidecar(besides: url)
+let sidecar = ShippedInputs.embeddingSidecar(besides: original)
 let fullEmbeddings = sidecar.value ?? [:]
 print(sidecar.banner)
-let plateSidecar = ShippedInputs.plateSidecar(besides: url)
+let plateSidecar = ShippedInputs.plateSidecar(besides: original)
 let plates = plateSidecar.value ?? [:]
 print(plateSidecar.banner)
 
