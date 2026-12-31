@@ -204,37 +204,50 @@ public enum PostCoherence {
             z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
             return z ^ (z >> 31)
         }
-        var distances: [Double] = []
-        distances.reserveCapacity(samplePairs)
+        // One of the shortest is asked for. What is longer than all that can still be the one
+        // is only counted, and that takes a glance (`FeaturePrint.isClearly`). Those below the
+        // constant are all kept, to see whether half of all are.
+        let kept = Int((rarity * Double(samplePairs)).rounded()) + 1
+        let tail = constant * constant
+        var shortest: [Double] = []
+        var room = 4 * kept
+        var bar = Double.infinity
+        var count = 0
         // Attempts are capped so a library shot almost entirely on one day cannot
         // spin here.
         var attempts = 0
         let attemptCeiling = samplePairs * 4
         // Squared distances, with one square root at the end: this loop is many
         // high-dimensional differences and runs before the feed can be ranked.
-        while distances.count < samplePairs, attempts < attemptCeiling {
+        while count < samplePairs, attempts < attemptCeiling {
             attempts += 1
             let a = eligible[Int(next() % UInt64(eligible.count))]
             let b = eligible[Int(next() % UInt64(eligible.count))]
             guard a != b, frames[a].dayKey != frames[b].dayKey else { continue }
-            guard let square = frames[a].look.squaredDistance(to: frames[b].look)
+            count += 1
+            guard let square = frames[a].look.squaredDistance(to: frames[b].look, below: bar)
             else { continue }
-            distances.append(square)
+            shortest.append(square)
+            if shortest.count >= room {
+                shortest.sort()
+                bar = max(shortest[kept - 1], tail).nextUp
+                shortest.removeSubrange(shortest.partitioningIndex { $0 >= bar }...)
+                room = max(room, 2 * shortest.count)
+            }
         }
-        guard Double(distances.count) * rarity >= 100 else { return nil }
+        guard Double(count) * rarity >= 100 else { return nil }
         // Sorting the squares sorts the distances.
-        distances.sort()
+        shortest.sort()
         // The constant has to be a tail bar here before this may replace it.
-        if constant > 0 {
-            let median = distances[distances.count / 2]
-            guard constant * constant < median else { return nil }
+        if constant > 0, shortest.partitioningIndex(where: { $0 > tail }) > count / 2 {
+            return nil
         }
         // Nearest-rank quantile, clamped so rarity never selects past an end.
         let rank = min(
-            distances.count - 1,
-            max(0, Int((rarity * Double(distances.count)).rounded()) - 1)
+            count - 1,
+            max(0, Int((rarity * Double(count)).rounded()) - 1)
         )
-        return sqrt(distances[rank])
+        return sqrt(shortest[rank])
     }
 
     /// The components that share no day with the post's dominant one.

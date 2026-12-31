@@ -86,6 +86,49 @@ struct HalfTheWorkTests {
         #expect(Look.whole(long).isNear(.whole(short), below: 0.1))
     }
 
+    /// The bars of a library are one of the shortest distances of many thousand pairs. Longer
+    /// ones are no longer worked out, and the bar has to be what it was when all were.
+    @Test
+    func theBarOfALibraryIsTheOneOfAllItsPairs() {
+        let day = 86_400.0, start = Date(timeIntervalSince1970: 1_700_000_000)
+        let looks = (0..<90).map { print(UInt64($0) + 1, off: Float($0 % 9 + 1) / 4) }
+        let frames = looks.enumerated().map { at, look in
+            PostCoherence.Frame(
+                dayKey: "day \(at / 2)", date: start.addingTimeInterval(Double(at / 2) * day),
+                look: .whole(look), eventKey: ""
+            )
+        }
+        func bar(rarity: Double, constant: Double, pairs: Int) -> Double? {
+            var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+            func next() -> Int {
+                state &+= 0x9E37_79B9_7F4A_7C15
+                var z = state
+                z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+                z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+                return Int((z ^ (z >> 31)) % UInt64(frames.count))
+            }
+            var all: [Double] = []
+            while all.count < pairs {
+                let a = next(), b = next()
+                guard frames[a].dayKey != frames[b].dayKey,
+                      let far = ReplayMath.vectorDistance(looks[a].values, looks[b].values)
+                else { continue }
+                all.append(far)
+            }
+            all.sort()
+            guard constant == 0 || constant < all[all.count / 2] else { return nil }
+            return all[Int((rarity * Double(all.count)).rounded()) - 1]
+        }
+        let middle = bar(rarity: 0.5, constant: 0, pairs: 20_000) ?? 0
+        for rarity in [0.03, 0.2] {
+            for constant in [0, middle * 0.4, middle * 0.99, middle * 1.01] {
+                #expect(PostCoherence.attachDistanceBar(
+                    frames: frames, rarity: rarity, replacing: constant, samplePairs: 20_000
+                ) == bar(rarity: rarity, constant: constant, pairs: 20_000))
+            }
+        }
+    }
+
     // MARK: Small copies
 
     @Test
