@@ -1031,18 +1031,29 @@ final class PassTests: XCTestCase {
     // MARK: Nothing learned
 
     /// A finished feed over the first photographs of the simulator's library.
+    ///
+    /// - Parameter lastWasSent: the last is one whose file nobody has asked who took it.
     private func libraryModel(
-        _ count: Int, read: Bool = true, known: (inout [AssetRecord]) -> Void = { _ in }
+        _ count: Int, lastWasSent: Bool = false, read: Bool = true,
+        known: (inout [AssetRecord]) -> Void = { _ in }
     ) async throws -> (AppModel, PretendPhone, [String]) {
         let phone = try PretendPhone()
         PretendPhone.removeLibraryFile()
         var records = await PhotoLibraryAdapter().fetchMetadata().filter { $0.mediaType == .photo }
         try XCTSkipIf(records.count < count, "there is no library here")
+        if lastWasSent {
+            for at in records.indices { records[at].hasCameraMetadata = nil }
+            let sent = try XCTUnwrap(records.lastIndex(where: AppModel.wantsItsCamera))
+            records.append(records[sent])
+            records.remove(at: sent)
+        }
         records = records.suffix(count)
         let ids = records.map(\.stableID)
         phone.inLibrary = Set(ids)
         phone.writeLibrary()
-        for at in records.indices { records[at].hasCameraMetadata = true }
+        for at in records.indices.dropLast(lastWasSent ? 1 : 0) {
+            records[at].hasCameraMetadata = true
+        }
         known(&records)
         let model = makeModel(records, posts: ids.map { [$0] }, read: read ? Set(ids) : [])
         model.persistence = AppPersistence(root: phone.folder)
@@ -1869,24 +1880,131 @@ final class PassTests: XCTestCase {
         }
     }
 
-    /// The cropped picture comes out of iCloud and is somebody's passport. The other three of its
-    /// post stay up.
-    func testACropThatMayNotBeShownTakesOnlyItselfAway() async throws {
-        DeferredFetchGate.shared.pretended = Self.home
-        let (model, _, ids) = try await libraryModel(4) { $0[1].pixelWidth += 300 }
-        model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
-        model.persisted.feedState.queue = [Self.post(of: ids)]
-        model.picturesToRead = Self.pictures(away: [ids[1]])
-        model.vision = VisionAdapter(reader: WordReader { _, _ in
-            ["PASSPORT", "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
-             "L898902C36UTO7408122F1204159ZE184226B<<<<<10"].map {
-                RecognizedTextLine(text: $0, confidence: 1)
+    /// Somebody was sent a picture, and nobody has read who took it. Three others wait while iCloud
+    /// is silent. Its file lies on the phone and answers, which says nothing about iCloud. Where
+    /// the file did come out of iCloud, the three are at fault themselves.
+    func testAFileOnThePhoneDoesNotSayThatICloudAnswers() async throws {
+        for isHere in [true, false] {
+            DeferredFetchGate.shared.pretended = Self.home
+            let (model, _, ids) = try await libraryModel(5, lastWasSent: true)
+            let away = Set(ids[1...3]), sent = ids[4]
+            XCTAssertTrue(AppModel.wantsItsCamera(try XCTUnwrap(model.assetsByStableID[sent])))
+            model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+            model.persisted.checkpoint.copies = away
+            for id in away.union([sent]) { model.persisted.signals[id]?.textReadLongestSide = nil }
+            model.picturesToRead.photograph = { id, _ in
+                away.contains(id) ? nil
+                    : VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: false) }
             }
-        }, isInBackground: { false })
-        await model.indexLibrary(reason: .libraryChange)
-        await model.indexTask?.value
-        XCTAssertTrue(model.wasRefused(ids[1]))
-        XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [[ids[0], ids[2], ids[3]]])
+            model.picturesToRead.file = { id, mayFetch in
+                (id == sent && (isHere || mayFetch) ? true : nil, nil, nil)
+            }
+            await model.indexLibrary(reason: .libraryChange)
+            await model.indexTask?.value
+            XCTAssertEqual(model.assetsByStableID[sent]?.hasCameraMetadata, true)
+            XCTAssertEqual(
+                Set(model.persisted.checkpoint.didNotComeAt?.keys.map(\.self) ?? []),
+                isHere ? [] : away, "on the phone: \(isHere)"
+            )
+            guard isHere else { continue }
+
+            DeferredFetchGate.shared.pretended = Self.underground
+            DeferredFetchGate.shared.pretended = Self.home
+            model.picturesToRead = Self.pictures(away: away)
+            await model.indexLibrary(reason: .libraryChange)
+            await model.indexTask?.value
+            XCTAssertEqual(ids.filter(model.needsWords), [])
+        }
+    }
+
+    /// The Wi-Fi was dead, and none of three came. The app is ended, and opened again as a new
+    /// program. One of them is asked for, and when it comes the others are as well. Another
+    /// pass may have to be made first.
+    func testANewStartFindsOutWhetherICloudAnswersAgain() async throws {
+        for (answers, isBehind) in [(true, false), (true, true), (false, false), (false, true)] {
+            let name = "answers: \(answers), behind: \(isBehind)"
+            DeferredFetchGate.shared.pretended = Self.home
+            let (model, phone, ids) = try await libraryModel(4)
+            let away = Set(ids[1...3])
+            model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+            model.persisted.checkpoint.copies = away
+            for id in away { model.persisted.signals[id]?.textReadLongestSide = nil }
+            let asked = OSAllocatedUnfairLock(initialState: [String]())
+            @MainActor func open(_ model: AppModel, answers: Bool) async {
+                model.persistence = AppPersistence(root: phone.folder)
+                model.photoAuthorization = .authorized
+                for id in ids {
+                    try? await model.persistence.appendEmbedding(assetID: id, vector: [1, 0])
+                }
+                let pictures = Self.pictures(away: away)
+                model.picturesToRead.photograph = { id, mayFetch in
+                    if away.contains(id), mayFetch { asked.withLock { $0.append(id) } }
+                    return away.contains(id) && !answers ? nil
+                        : await pictures.photograph(id, mayFetch)
+                }
+                model.checkLibrary()
+                await model.libraryCheck?.value
+                await model.indexTask?.value
+            }
+            await open(model, answers: false)
+            XCTAssertEqual(asked.withLock { Set($0) }, away, name)
+            asked.withLock { $0 = [] }
+
+            let next = try await reopened(model, away: away) {
+                $0.checkpoint.hasDeferredLibraryChange = isBehind
+            }
+            await open(next, answers: answers)
+            let start = ContinuousClock.now
+            while answers ? next.isIndexing || ids.contains(where: next.needsWords)
+                : asked.withLock({ $0.isEmpty }), ContinuousClock.now - start < .seconds(5) {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            if answers {
+                XCTAssertEqual(ids.filter(next.needsWords), [], name)
+                XCTAssertNil(next.persisted.checkpoint.nobodyGotAt, name)
+                continue
+            }
+            // Once for all of them, however often somebody comes back to it.
+            await open(next, answers: false)
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(asked.withLock { $0.count }, 1, name)
+            XCTAssertEqual(next.passesEnteredThisProcess, isBehind ? 1 : 0, name)
+            XCTAssertEqual(
+                Set(next.persisted.checkpoint.nobodyGotAt?.keys.map(\.self) ?? []), away, name
+            )
+            XCTAssertNil(next.persisted.checkpoint.didNotComeAt, name)
+        }
+    }
+
+    /// The cropped picture comes out of iCloud and is somebody's passport. The other three of its
+    /// post stay up, also when that is the page in front, which changes when it is turned.
+    func testACropThatMayNotBeShownTakesOnlyItselfAway() async throws {
+        for isInFront in [false, true] {
+            DeferredFetchGate.shared.pretended = Self.home
+            let (model, _, ids) = try await libraryModel(5) { $0[1].pixelWidth += 300 }
+            model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+            let post = Self.post(of: Array(ids[0...3])), other = Self.post(of: [ids[4]])
+            model.persisted.feedState.queue = [post, other]
+            model.isSceneActive = isInFront
+            if isInFront { model.onScreenPostID = post.id }
+            model.picturesToRead = Self.pictures(away: [ids[1]])
+            model.vision = VisionAdapter(reader: WordReader { _, _ in
+                ["PASSPORT", "P<UTOERIKSSON<<ANNA<MARIA<<<<<<<<<<<<<<<<<<<",
+                 "L898902C36UTO7408122F1204159ZE184226B<<<<<10"].map {
+                    RecognizedTextLine(text: $0, confidence: 1)
+                }
+            }, isInBackground: { false })
+            await model.indexLibrary(reason: .libraryChange)
+            await model.indexTask?.value
+            XCTAssertTrue(model.wasRefused(ids[1]))
+            if isInFront {
+                XCTAssertEqual(model.posts.first?.orderedAssetIDs, post.orderedAssetIDs)
+                model.didShowPost(id: other.id, previousID: post.id)
+            }
+            let left = [[ids[0], ids[2], ids[3]], [ids[4]]]
+            XCTAssertEqual(model.posts.map(\.orderedAssetIDs), left, "in front: \(isInFront)")
+            XCTAssertEqual(queue(model), left, "in front: \(isInFront)")
+        }
     }
 }
 #endif

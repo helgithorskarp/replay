@@ -334,18 +334,23 @@ extension AppModel {
         }
         let refused = Set(next.filter { !isCleared($0) }.map(\.id))
         if !refused.isEmpty {
-            // The one on screen waits until the page is turned.
-            let held = heldDeletedPostID
-            let before = persisted.feedState.queue
-            setQueue(before.compactMap { post in
-                guard refused.contains(post.id), post.id != held else { return post }
-                return without(post) { !isCleared($0, isNew: false) }
-            })
-            writeDownWhatWasCut(from: before, to: persisted.feedState.queue)
+            // The one on screen waits until the page is turned (`letGoOfDeletedPost`).
+            cut(refused.subtracting([heldDeletedPostID].compactMap(\.self))) {
+                !isCleared($0, isNew: false)
+            }
         }
         publishPersistedState()
         if phase == .indexing, !posts.isEmpty { arrive() }
         return toRead() != next
+    }
+
+    /// These posts go on without the pictures that cannot be shown.
+    func cut(_ postIDs: Set<String>, _ cannotBeShown: (String) -> Bool) {
+        let before = persisted.feedState.queue
+        setQueue(before.compactMap {
+            postIDs.contains($0.id) ? without($0, cannotBeShown) : $0
+        })
+        writeDownWhatWasCut(from: before, to: persisted.feedState.queue)
     }
 
     /// The last rebuild of a first scan reads the whole feed before it takes the old
@@ -470,7 +475,7 @@ extension AppModel {
                 }
                 if isShown || unjudged.contains(id), mayFetchItsFile(id) {
                     sent.file = Task.detached(priority: priority) {
-                        await pictures.file(id, true)
+                        await Self.whatTheFileSays(of: id, nil, pictures, mayFetch: true)
                     }
                 }
                 coming[id] = sent
@@ -738,7 +743,7 @@ extension AppModel {
     /// What has been sent for before it is a photograph's turn. Nil is not on its way.
     struct OnItsWay {
         var picture: Task<ReadablePicture?, Never>?
-        var file: Task<FileOrigin, Never>?
+        var file: Task<FileAnswer, Never>?
 
         func cancel() {
             picture?.cancel()
@@ -802,8 +807,9 @@ extension AppModel {
         let start = ContinuousClock.now
         let isClip = record.mediaType == .video
         // Beside the reading, because the file may have to come out of iCloud.
-        async let said = asked.header && !isClip
-            ? whatTheFileSays(of: id, onItsWay?.file, pictures) : (nil, nil, nil)
+        async let said: FileAnswer = asked.header && !isClip
+            ? whatTheFileSays(of: id, onItsWay?.file, pictures)
+            : ((nil, nil, nil) as FileOrigin, false)
         // The original when it is on the phone. Else it is fetched to be read, and is
         // only measured on the copy that was looked at. A clip is measured on the
         // poster that stands for it.
@@ -848,11 +854,10 @@ extension AppModel {
                 wasLookedThrough = people != nil
             }
         } else if isClip {
-            var film = await pictures.film(id, false)
-            if film == nil, mayFetch, !isTooLongToFetch(record) {
-                film = await pictures.film(id, true)
-                fetch = film == nil ? .failed : .came
-            }
+            let (film, iCloudWasAsked) = await hereOrOutOfICloud(
+                mayFetch: mayFetch && !isTooLongToFetch(record), isThere: { $0 != nil }
+            ) { await pictures.film(id, $0) }
+            if iCloudWasAsked { fetch = film == nil ? .failed : .came }
             isAway = film == nil
             if let film {
                 if isWide {
@@ -880,7 +885,8 @@ extension AppModel {
             } catch { wasUnheard = true }
         }
         // A film's is read off the film, which had to come first.
-        let probe = asked.header && isClip ? await pictures.file(id, false) : await said
+        let (probe, fileWasFetched) = asked.header && isClip
+            ? await whatTheFileSays(of: id, nil, pictures) : await said
         var measured = await framing
         measured?.peopleInFilm = people ?? asked.still?.peopleInFilm
         // Behind the lock screen iOS refuses to look, and the clip is asked again. With the app
@@ -903,8 +909,8 @@ extension AppModel {
         }
         return ReadPhotograph(
             assetID: id, asked: asked, words: words, whole: whole, framing: measured,
-            expression: smile, hasCameraMake: probe.0, origin: probe.1, clock: probe.2,
-            fileWasFetched: onItsWay?.file != nil,
+            expression: smile, hasCameraMake: probe.hasMake, origin: probe.origin,
+            clock: probe.clock, fileWasFetched: fileWasFetched,
             wasRefused: wasRefused, wasUnheard: wasUnheard, isAway: isAway, fetch: fetch
         )
     }
@@ -922,11 +928,13 @@ extension AppModel {
 
     /// Who made it, off the file that was sent for or else off the one on the phone.
     nonisolated private static func whatTheFileSays(
-        of id: String, _ sent: Task<FileOrigin, Never>?,
-        _ pictures: PicturesToRead
-    ) async -> FileOrigin {
+        of id: String, _ sent: Task<FileAnswer, Never>?,
+        _ pictures: PicturesToRead, mayFetch: Bool = false
+    ) async -> FileAnswer {
         if let sent { return await hear(sent) }
-        return await pictures.file(id, false)
+        return await hereOrOutOfICloud(mayFetch: mayFetch, isThere: { $0.hasMake != nil }) {
+            await pictures.file(id, $0)
+        }
     }
 
     nonisolated private static func lookWhoSmiles(in image: CGImage?) async -> FaceExpression? {

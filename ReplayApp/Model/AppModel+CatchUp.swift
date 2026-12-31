@@ -34,7 +34,7 @@ extension AppModel {
                askedICloudAtChange != DeferredFetchGate.shared.changes {
                 isOwed = someMayBeFetched(await DeferredFetchGate.shared.reading())
             }
-            guard isOwed else { return }
+            guard isOwed else { return fetchWhatWaits() }
             launchIndex(reason: .libraryChange)
         }
     }
@@ -181,12 +181,17 @@ extension AppModel {
     /// The post on screen, which keeps what it shows until the page is turned.
     var heldDeletedPostID: String? { isSceneActive ? onScreenPostID : nil }
 
-    /// The page was turned away from a post whose photographs may be gone.
+    /// The page was turned away from a post whose photographs may be gone, or may not be shown
+    /// any more since they were cropped.
     func letGoOfDeletedPost(_ id: String?) {
+        func isRefused(_ id: String) -> Bool { !isCleared(id, isNew: false) && wasRefused(id) }
         guard let post = persisted.feedState.queue.first(where: { $0.id == id })
         else { return }
-        guard post.orderedAssetIDs.contains(where: isGone) else { return }
+        let hasRefused = persisted.checkpoint.lastCompletedAt != nil
+            && post.orderedAssetIDs.contains(where: isRefused)
+        guard hasRefused || post.orderedAssetIDs.contains(where: isGone) else { return }
         trimDeletedPhotographs()
+        if hasRefused { cut([post.id], isRefused) }
         publishPersistedState()
         saveSoon()
     }

@@ -226,6 +226,16 @@ extension AppModel {
         if came { noteThatICloudAnswers() }
     }
 
+    /// The phone is asked first, so only what comes after that came out of iCloud, and nothing
+    /// else says that iCloud answers. `readablePicture` asks for a picture in the same order.
+    nonisolated static func hereOrOutOfICloud<Answer>(
+        mayFetch: Bool, isThere: (Answer) -> Bool, _ ask: (_ mayFetch: Bool) async -> Answer
+    ) async -> (answer: Answer, iCloudWasAsked: Bool) {
+        let here = await ask(false)
+        guard mayFetch, !isThere(here) else { return (here, false) }
+        return (await ask(true), true)
+    }
+
     /// The picture its words would have been read off did not come.
     ///
     /// - Parameter wasAsked: iCloud was, and had nothing. Otherwise nobody could ask it.
@@ -285,6 +295,8 @@ struct PicturesNobodyGot {
     private(set) var isAnswered = false
     /// Those that failed while nothing came.
     private var inDoubt: [String: Try] = [:]
+    /// An earlier program got none of several, and this one has not asked for anything yet.
+    private var isHearsay = false
 
     var ids: Set<String> { Set(inDoubt.keys) }
 
@@ -293,6 +305,13 @@ struct PicturesNobodyGot {
 
     init(askedAt: [String: Date]? = nil) {
         inDoubt = (askedAt ?? [:]).mapValues { Try(at: $0, isOfThisPass: false) }
+        isHearsay = inDoubt.count > 1
+    }
+
+    /// Of these one is worth asking for, to learn about the others. Only the first time.
+    mutating func takeHearsay() -> Set<String> {
+        defer { isHearsay = false }
+        return isHearsay ? ids : []
     }
 
     /// Nobody can tell whether it is the one an earlier program asked over. It counts as that
@@ -320,6 +339,7 @@ struct PicturesNobodyGot {
 
     /// - Returns: whether it is the photograph's own fault.
     mutating func noteFailure(of id: String, over connection: Int, at now: Date = .now) -> Bool {
+        isHearsay = false
         let isTheSecondTime = inDoubt[id] != nil && !isInDoubt(id, over: connection, at: now)
         if isAnswered || isTheSecondTime {
             inDoubt[id] = nil
@@ -354,6 +374,7 @@ struct FetchesToRead {
 /// What a file says of itself: whether a camera made it, where it came from, and the clock
 /// it was taken by.
 typealias FileOrigin = (hasMake: Bool?, origin: SourceHint?, clock: Int?)
+typealias FileAnswer = (answer: FileOrigin, iCloudWasAsked: Bool)
 
 /// Where reading gets its pictures. A value, so that a test can be a phone whose
 /// photographs are in iCloud.

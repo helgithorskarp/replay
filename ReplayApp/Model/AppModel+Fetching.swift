@@ -95,11 +95,33 @@ extension AppModel {
     func fetchWhatWaits() {
         guard isOpen, !storageIsFull, persisted.checkpoint.lastCompletedAt != nil,
               photoAuthorization == .authorized || photoAuthorization == .limited,
-              !isIndexing, passLaunchInFlight == nil, hasDeferredFetchWork,
+              !isIndexing, passLaunchInFlight == nil
+        else { return }
+        guard hasDeferredFetchWork,
               askedICloudAtChange != DeferredFetchGate.shared.changes,
               someMayBeFetched(DeferredFetchGate.shared.lastKnownReading)
-        else { return }
+        else { return askForOneThatNobodyGot() }
         launchIndex(reason: .libraryChange)
+    }
+
+    /// iCloud was silent when the app was open the last time, and nobody can tell whether the
+    /// phone is somewhere else now. The newest is asked for, once in every program. If it comes
+    /// the others are due at once, and if not they wait as they did.
+    private func askForOneThatNobodyGot() {
+        guard Self.mayFetch(
+            reason: whoAsks ?? .libraryChange, isOpen: true,
+            reading: DeferredFetchGate.shared.lastKnownReading
+        ), let newest = picturesNobodyGot.takeHearsay().filter(didNotCome)
+            .compactMap({ assetsByStableID[$0] }).filter({ $0.mediaType != .video })
+            .max(by: { ($0.creationDate, $0.stableID) < ($1.creationDate, $1.stableID) })
+        else { return }
+        let pictures = picturesToRead
+        Task {
+            guard await pictures.photograph(newest.stableID, true)?.wasFetched == true
+            else { return }
+            noteThatICloudAnswers()
+            fetchWhatWaits()
+        }
     }
 
     /// What is learned can be written down again, so what was given up for it is due.
