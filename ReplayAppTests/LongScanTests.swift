@@ -124,6 +124,29 @@ final class LongScanTests: XCTestCase {
         }
     }
 
+    /// Nor those of clips that were looked at by one moment.
+    func testAScanOfClipsDoesNotKeepTheirPrintsInMemory() async {
+        let model = scanning()
+        for number in 0..<4_010 {
+            await model.keep(
+                Self.looked(
+                    at: "clip-\(number)", print: Self.print(of: number),
+                    plate: Self.plate(of: number), clip: true
+                ),
+                cameraMetadataUpdates: [:]
+            )
+        }
+        XCTAssertEqual(model.fullEmbeddings.values.count { !isWindow($0) }, 10)
+        XCTAssertEqual(model.plates.values.count { !isWindow($0) }, 10)
+        // The whole of one is read, ahead of the reader.
+        await read("clip-7", print: Self.print(of: 9_000), plate: Self.plate(of: 9_000), in: model)
+        await model.exchangePrints(of: 1)
+        XCTAssertTrue(model.fullEmbeddings.values.allSatisfy { isWindow($0) })
+        XCTAssertTrue(model.plates.values.allSatisfy { isWindow($0) })
+        XCTAssertEqual(model.fullEmbeddings["clip-7"], FeaturePrint(Self.print(of: 9_000)))
+        XCTAssertEqual(model.plates["clip-7"], Self.plate(of: 9_000))
+    }
+
     /// iOS asks for memory, and does not wait for the next thousands.
     func testAWarningIsAnsweredWithWhatThereIs() async throws {
         let model = scanning()
@@ -263,6 +286,24 @@ final class LongScanTests: XCTestCase {
         XCTAssertEqual(model.fullEmbeddings.count, 8_000)
         XCTAssertTrue(model.fullEmbeddings.values.allSatisfy { isWindow($0) })
         XCTAssertTrue(model.plates.values.allSatisfy { isWindow($0) })
+    }
+
+    /// What a full phone kept in memory is gone with everything else, and the new scan lets
+    /// go of its first thousands as any other does.
+    func testStartingOverForgetsWhatAFullPhoneKept() async {
+        let model = scanning()
+        PhoneState.tell(["REPLAY_DISK_FULL": "1"])
+        await look(at: 0..<4_000, in: model)
+        XCTAssertEqual(model.printsInMemory.stayed, 4_000)
+        PhoneState.tell()
+        await model.startOverFromScratch()
+        XCTAssertTrue(model.fullEmbeddings.isEmpty)
+        XCTAssertTrue(model.printsInMemory.ids.isEmpty)
+        model.stateLoaded = true
+        model.embeddingLoad = Task {}
+        model.passRunningReason = .initial
+        await look(at: 0..<4_010, in: model)
+        XCTAssertEqual(model.fullEmbeddings.values.count { !isWindow($0) }, 10)
     }
 
     /// A feed is finished while the files are read, and an app that is away holds nothing.

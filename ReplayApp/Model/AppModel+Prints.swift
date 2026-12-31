@@ -22,6 +22,9 @@ extension AppModel {
         var areLeaving = false
         /// Sixteen megabytes. The first posts are chosen long before that.
         static let portion = 4_000
+
+        /// None of them is held any longer. An exchange under way finds that out itself.
+        mutating func forget() { (ids, stayed) = ([], 0) }
     }
 
     /// Whatever a scan has put in memory is a window into its file afterwards. Nothing
@@ -35,11 +38,6 @@ extension AppModel {
         let leaving = printsInMemory.ids, wipes = timesWiped, load = embeddingLoad
         printsInMemory = PrintsInMemory(areLeaving: true)
         defer { printsInMemory.areLeaving = false }
-        // The whole of a clip may be read ahead of the reader from here on, and its print
-        // is in memory before its plate is. So they are noted before anything else.
-        let glances = await Task.detached(priority: .utility) { [signals = persisted.signals] in
-            signals.values.filter { $0.isGlance == true }.map(\.assetID)
-        }.value
         let filed = await persistence.loadEmbeddings().vectors
         let filedPlates = await persistence.loadPlates()
         var (prints, grey, staying) = await Task.detached(priority: .utility) { [
@@ -57,7 +55,7 @@ extension AppModel {
         // let go of them all since.
         guard wipes == timesWiped, load == embeddingLoad else { return }
         // Looked at meanwhile, or the whole of a clip was, ahead of the reader.
-        for id in printsInMemory.ids.union(glances) {
+        for id in printsInMemory.ids {
             prints[id] = fullEmbeddings[id]
             grey[id] = plates[id]
         }
@@ -129,7 +127,7 @@ extension AppModel {
         let clips = clipsThePagesCompare
         fullEmbeddings = fullEmbeddings.filter { clips.contains($0.key) }
         plates = [:]
-        (printsInMemory.ids, printsInMemory.stayed) = ([], 0)
+        printsInMemory.forget()
         embeddingLoad = nil
     }
 }

@@ -1605,6 +1605,7 @@ final class AppModel {
         fullEmbeddings.removeAll()
         embeddingsCouldNotBeRead = false
         plates.removeAll()
+        printsInMemory.forget()
         goneWhileReading.removeAll()
         askedICloudAtChange = nil
         hasStableFirstFeed = false

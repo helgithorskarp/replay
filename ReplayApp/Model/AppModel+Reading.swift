@@ -647,12 +647,14 @@ extension AppModel {
             persisted.signals[id] = ReadBeforeShow.keepingWords(of: glance, in: whole.signals)
             persisted.cropHints[id] = whole.cropHint
             persisted.checkpoint.scoredAssetIDs.insert(id)
+            // All of it before a file is waited for, as in a scan.
+            printsInMemory.ids.insert(id)
             fullEmbeddings[id] = FeaturePrint(whole.fullFeatureVector)
+            if let plate = whole.plate { plates[id] = plate }
             try? await persistence.appendEmbedding(
                 assetID: id, vector: whole.fullFeatureVector
             )
             if let plate = whole.plate {
-                plates[id] = plate
                 try? await persistence.appendPlate(assetID: id, plate: plate)
             }
         }
