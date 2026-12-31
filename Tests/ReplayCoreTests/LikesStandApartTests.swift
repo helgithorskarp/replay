@@ -98,6 +98,27 @@ import Testing
         #expect(after.filter { $0 != "p\(count - 3)" } == before.filter { $0 != "p\(count - 3)" })
     }
 
+    /// Thirteen places before its like nothing is repeated any more. It went on to right behind
+    /// the first ten posts, and everything between moved down.
+    @Test("What repeats the last post goes no further up than it needs to", arguments: [30, 40, 60])
+    func theNearest(count: Int) {
+        var feed = posts(count)
+        feed[count - 3].axis = count - 1
+        #expect(steps("p\(count - 3)", "p\(count - 1)", in: arranged(feed)) == 13)
+    }
+
+    @Test("The feed closes on the same two posts, also with a lone picture between them")
+    func theLastTwo() {
+        // The furthest from its like would be the place between those two.
+        var feed = posts(16)
+        feed[12].axis = 9
+        let lone = (0..<3).map {
+            Post(id: "lone\($0)", day: 1_000 + 9 * $0, axis: 40 + $0, filler: true)
+        }
+        let after = arranged(feed + lone)
+        #expect(after.filter { $0.hasPrefix("p") }.suffix(2) == ["p14", "p15"], "\(after)")
+    }
+
     @Test("A lone picture does not stand beside another post of its day")
     func oneDay() {
         var feed = posts(30)

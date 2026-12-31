@@ -2944,20 +2944,28 @@ extension FeedRanker {
         let seen = 3.9
         // What helps most is moved first, and then the feed is looked at anew.
         for _ in selected {
-            var best = (order: order, gain: seen)
+            var best = (order: order, gain: seen, steps: 0)
+            let end = order.firstIndex { $0 >= given && closers.contains(selected[$0 - given]) }
             for place in first...(last + 1) {
                 let index = selected[order[place] - given], isFiller = filler.contains(index)
                 guard isFiller || !closers.contains(index) && (isShort || place > last - 3),
                       repeats(at: place, in: order) > seen else { continue }
                 let reach = isFiller ? 4 : 2 * window
                 for other in first...last where other != place {
-                    if abs(other - place) > reach || isFiller && other < given + start { continue }
+                    let steps = abs(other - place)
+                    if steps > reach || isFiller && other < given + start { continue }
+                    // Only a lone picture may come in between the last two.
+                    if !isFiller, let end, other >= end { continue }
                     let stretch = min(place, other)...max(place, other)
                     guard !stretch.contains(where: { posts[order[$0]].isLoved }) else { continue }
                     var tried = order
                     tried.insert(tried.remove(at: place), at: other)
                     let gain = echoes(in: order, over: stretch) - echoes(in: tried, over: stretch)
-                    if gain > best.gain + 0.001 { best = (tried, gain) }
+                    // Of places that help as much the nearest: everything between moves too.
+                    if gain > best.gain + 0.001
+                        || steps < best.steps && gain > best.gain - 0.001 {
+                        best = (tried, gain, steps)
+                    }
                 }
             }
             guard best.order != order else { break }
