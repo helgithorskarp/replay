@@ -14,6 +14,9 @@ struct SharedPost: Sendable, Equatable {
     let frames: [String: TemplateFrame]
     let place: String?
     let date: String?
+    /// Those of all pictures that are sent of this post, so that nothing jumps from one to the
+    /// next. See `FeedPostCopy`.
+    var places: [String] = []
 
     /// This picture is wider for its height than most phones. Photographs that lie
     /// under the words there fill it by showing more at their sides, never less. When
@@ -246,7 +249,7 @@ struct SharedPost: Sendable, Equatable {
                 ) { Image(decorative: image, scale: 1).resizable().interpolation(.high) }
             }
             HStack(alignment: .lastTextBaseline, spacing: 14) {
-                FeedPostCopy(place: place, date: date, isOnAPicture: isUnderWords)
+                FeedPostCopy(place: place, date: date, isOnAPicture: isUnderWords, places: places)
                 HStack(spacing: 4) {
                     IconOutline().frame(width: 10, height: 40 / 3)
                     Text(Wordmark.name).font(ReplayStyle.small.weight(.heavy)).fixedSize()

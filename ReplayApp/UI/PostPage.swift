@@ -180,9 +180,7 @@ struct PageCaption: View {
         let caption = captions.indices.contains(page) ? captions[page] : post.caption()
         let date = dateOfThePage(pages, page) ?? caption.date
         PostCaption(
-            place: caption.place, date: date, count: count,
-            places: Set(captions.map(\.place)).count > 1
-                ? Set(captions.compactMap(\.place)).sorted() : []
+            place: caption.place, date: date, count: count, places: FeedPostCopy.places(of: captions)
         )
         .environment(\.captionPlace, caption.place)
         .environment(\.picturesFoot, foot)

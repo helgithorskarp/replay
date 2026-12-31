@@ -25,6 +25,10 @@ struct LargeCaption: Equatable {
     /// How far above the bottom of the glass the words end and begin.
     var foot: CGFloat
     var top: CGFloat
+    /// What the date has to itself, up to where the place stands: as much on every page as the
+    /// longest date of the post takes, or the place would move from one page to the next.
+    var room: CGFloat
+    var date: String
     var isOnThePicture: Bool
 }
 
@@ -57,30 +61,47 @@ struct CaptionGrowth: DynamicProperty {
         guard typeSize.isAccessibilitySize else { return nil }
         let room = pageWidth - 2 * ReplayStyle.margin
         let name = place.map { $0.isEmpty ? 0 : height($0, .semibold, in: room) } ?? 0
-        let said = own ?? longestDate ?? ""
+        let longest = longestDate ?? own ?? ""
         // Any date is about as long as this one, but for the days of two years.
         func date(in room: CGFloat) -> CGFloat {
-            max(height("28 to 30 September 2025", .regular, in: room), height(said, .regular, in: room))
+            max(height("28 to 30 September 2025", .regular, in: room), height(longest, .regular, in: room))
         }
         let narrow = pageWidth - ReplayStyle.margin - CaptionPlace.besideTheCapsule
-        let beside = date(in: narrow)
+        let beside = date(in: narrow), row = max(CaptionPlace.dateRow, beside)
         // One line stands in the middle of its row. Two fill it, down to the page marks.
-        let isOneLine = height(said, .regular, in: narrow) <= font.lineHeight.rounded(.up)
-        let foot = max(
-            ReplayStyle.footCentre - CaptionPlace.dateRow / 2,
-            isOneLine ? 0 : ReplayStyle.marksCentre + PageMarks.height + 4
-        )
-        let row = max(CaptionPlace.dateRow, beside)
+        func end(of said: String) -> CGFloat {
+            max(
+                ReplayStyle.footCentre - CaptionPlace.dateRow / 2,
+                isOneLine(said, in: narrow) ? 0 : ReplayStyle.marksCentre + PageMarks.height + 4
+            )
+        }
+        let foot = end(of: own ?? longest), over = end(of: longest) + row
         // The letters of a date alone end below the top of its row.
-        let top = foot + (name > 0 ? row + name : (row + beside) / 2)
+        let top = name > 0 ? over + name : foot + (row + beside) / 2
         if let edge = picturesFoot, edge > foot, edge < top + 8 {
             let gap = name > 0 ? PageMetrics.copyGap : 0
             return LargeCaption(
                 foot: edge + 10, top: edge + 10 + date(in: room) + gap + name,
-                isOnThePicture: true
+                room: date(in: room),
+                date: Self.dayByDay(own ?? longest) { isOneLine($0, in: room) }, isOnThePicture: true
             )
         }
-        return LargeCaption(foot: foot, top: top, isOnThePicture: false)
+        return LargeCaption(
+            foot: foot, top: top, room: max(row, over - foot),
+            date: Self.dayByDay(own ?? longest) { isOneLine($0, in: narrow) }, isOnThePicture: false
+        )
+    }
+
+    /// A span that takes two lines breaks between its days, not between a month and its day.
+    static func dayByDay(_ date: String, isOneLine: (String) -> Bool) -> String {
+        let days = date.components(separatedBy: " to ")
+        guard days.count == 2, !isOneLine(date), isOneLine(days[0] + " to"), isOneLine(days[1])
+        else { return date }
+        return days.joined(separator: " to\n")
+    }
+
+    @MainActor private func isOneLine(_ date: String, in room: CGFloat) -> Bool {
+        height(date, .regular, in: room) <= font.lineHeight.rounded(.up)
     }
 
     @MainActor private var font: UIFont {
@@ -249,7 +270,7 @@ struct FeedPostCopy: View {
                 // other comes. The date keeps its room, or the place would move.
                 let goes = Animation.easeOut(duration: 0.1)
                 let comes = Animation.easeOut(duration: 0.2).delay(0.1)
-                turning(date, font: ReplayStyle.small, lines: large == nil ? 1 : 2)
+                turning(large?.date ?? date, font: ReplayStyle.small, lines: large == nil ? 1 : 2)
                     .opacity(count == nil ? 1 : 0)
                     .animation(count == nil ? comes : goes, value: count == nil)
                     .accessibilityHidden(count != nil)
@@ -275,6 +296,7 @@ struct FeedPostCopy: View {
                             ))
                         }
                     }
+                    .frame(minHeight: large?.room, alignment: .bottomLeading)
             }
         }
         .modifier(AnswersAsAButton())
@@ -282,6 +304,11 @@ struct FeedPostCopy: View {
         .shadow(color: .black.opacity(isOnAPicture ? 0.35 : 0), radius: 6, y: 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    /// What stands over the date on the pages of one post, if that is not the same on all.
+    static func places(of captions: [DisplayCaption]) -> [String] {
+        Set(captions.map(\.place)).count > 1 ? Set(captions.compactMap(\.place)).sorted() : []
     }
 
     /// Words that may be others on the next page, with room for all of these.

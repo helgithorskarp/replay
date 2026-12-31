@@ -76,7 +76,8 @@ extension AppModel {
             return sharePageKind(of: pages[index]) == .page
                 ? [.page(shared(pages[index]))] : pages[index].assetIDs.prefix(1).map(item)
         }
-        return zip(pages, captions(of: post)).prefix(Self.mostSharedPages).map { page, caption in
+        let captions = captions(of: post)
+        return zip(pages, captions).prefix(Self.mostSharedPages).map { page, caption in
             var frames: [String: TemplateFrame] = [:]
             for case let record? in page.assetIDs.map(assetRecord) {
                 frames[record.stableID] = TemplateFrame(record: record, signals: persisted.signals[record.stableID])
@@ -86,7 +87,7 @@ extension AppModel {
                 ? shareTitle(for: page.assetIDs.prefix(1).map(item), of: post) : nil
             return .post(SharedPost(
                 page: shared(page), frames: frames,
-                place: caption.place, date: day ?? caption.date
+                place: caption.place, date: day ?? caption.date, places: FeedPostCopy.places(of: captions)
             ).laidOut(from: phone))
         }
     }

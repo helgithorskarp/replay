@@ -16,7 +16,7 @@ final class PageWordsTests: XCTestCase {
     ]
 
     /// Four pages over three days, the second and third of one day and one town.
-    private func trip(place: String?) throws -> (AppModel, PostSpec) {
+    private func trip(place: String?, from noon: Date = noon) throws -> (AppModel, PostSpec) {
         let ids = ["a", "b", "c", "d"], days = [0.0, 1, 1.1, 2], at = [0, 1, 1, 2]
         var post = PostSpec(
             id: "trip", archetype: .photoDump, orderedAssetIDs: ids, cropRects: [:],
@@ -25,7 +25,7 @@ final class PageWordsTests: XCTestCase {
             cohesionScore: 1
         )
         var facts = CaptionInputs(
-            startDate: Self.noon, endDate: Self.noon + 2 * 86_400, season: .summer,
+            startDate: noon, endDate: noon + 2 * 86_400, season: .summer,
             timeZoneIdentifier: "UTC", placeName: place, assetCount: 4
         )
         let towns = zip(ids, at).map { id, at in
@@ -41,7 +41,7 @@ final class PageWordsTests: XCTestCase {
         state.feedState.queue = [post]
         state.assets = ids.indices.map {
             AssetRecord(
-                stableID: ids[$0], creationDate: Self.noon + days[$0] * 86_400,
+                stableID: ids[$0], creationDate: noon + days[$0] * 86_400,
                 coordinate: Self.spots[at[$0]], timeZoneIdentifier: "UTC", mediaType: .photo
             )
         }
@@ -81,6 +81,30 @@ final class PageWordsTests: XCTestCase {
             ).compactMap { if case let .post(sent) = $0 { sent } else { nil } }
             XCTAssertEqual(sent.map(\.place), towns)
             XCTAssertEqual(sent.map(\.date), [post.caption().date, day(1), day(1), day(2)])
+        }
+    }
+
+    /// Whoever swipes through what was sent sees the words change and nothing jump.
+    func testTheWordsStandAtOneHeightInAllPicturesThatAreSent() async throws {
+        for place in ["Sea", nil] {
+            let (model, post) = try trip(place: place)
+            var feet: [CGFloat] = []
+            for case let .post(sent) in model.shareItems(
+                for: post, page: 0, scope: .post, pageSize: CGSize(width: 375, height: 667)
+            ) {
+                let black = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30)).image {
+                    $0.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+                }
+                let image = try XCTUnwrap(sent.draw(sent.page.pictures.map { _ in try XCTUnwrap(black.cgImage) }))
+                let drawn = try await PageSnapshot.of(
+                    Image(decorative: image, scale: SharedPost.scale),
+                    size: CGSize(width: SharedPost.glass.width, height: SharedPost.glass.height)
+                )
+                feet.append(try XCTUnwrap(drawn.rows(brighterThan: 0.6)).upperBound)
+            }
+            XCTAssertEqual(feet.count, 4)
+            // The tail of a comma or a J may end a hair lower.
+            for foot in feet { XCTAssertEqual(foot, feet[0], accuracy: 1, "\(place ?? "none") \(feet)") }
         }
     }
 
@@ -141,6 +165,8 @@ final class PageWordsTests: XCTestCase {
                 Color.black
                 PageCaption(post: post, page: page, saysItsOwnDay: true)
             }
+            // As `PostPage` says it.
+            .environment(\.captionDate, model.captions(of: post).map(\.date).max { $0.count < $1.count })
             .environment(model).dynamicTypeSize(size),
             size: CGSize(width: glass.width, height: glass.height)
         )
@@ -157,6 +183,31 @@ final class PageWordsTests: XCTestCase {
                 XCTAssertEqual(own.upperBound, whole.upperBound, accuracy: 1, "\(size) \(page)")
                 XCTAssertLessThan(own.lowerBound, whole.lowerBound - 8, "a town over it")
             }
+        }
+    }
+
+    /// The heading of a journey over the turn of a year takes two lines beside the capsule on
+    /// every phone, and the days under the other pages take one. The place stays where it is.
+    func testThePlaceStandsStillOverALongHeading() async throws {
+        let (model, post) = try trip(place: "Sea", from: Self.noon + 212 * 86_400)
+        for size in [DynamicTypeSize.accessibility1, .accessibility2, .accessibility5] {
+            let whole = try await rows(model, post, page: 0, of: size)
+            for page in 1..<4 {
+                let own = try await rows(model, post, page: page, of: size)
+                XCTAssertEqual(own.lowerBound, whole.lowerBound, accuracy: 0.5, "\(size) \(page)")
+            }
+        }
+    }
+
+    func testASpanOverTwoLinesBreaksBetweenItsDays() {
+        func said(_ date: String, in letters: Int) -> String {
+            CaptionGrowth.dayByDay(date) { $0.count <= letters }
+        }
+        XCTAssertEqual(said("30 December to 1 January 2025", in: 20), "30 December to\n1 January 2025")
+        // It fits, or a day alone does not, or there is only one.
+        for (date, letters) in [("30 December to 1 January 2025", 40), ("30 December to 1 January 2025", 12),
+                                ("1 January 2025", 8)] {
+            XCTAssertEqual(said(date, in: letters), date)
         }
     }
 
