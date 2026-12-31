@@ -248,6 +248,30 @@ struct GatheredTests {
         #expect(month(1_500) == [["d0", "d3", "d9"], ["d6"]])
     }
 
+    /// A week elsewhere leaves the month at home a month, and a child with two homes has a
+    /// month in each of them.
+    @Test func aMonthIsMadeOfWhatWasTakenThere() {
+        func told(_ days: [Double], far: Set<Int>, nowhere: Set<Int> = []) -> [[String]] {
+            var lone = babies(days)
+            for at in lone.indices where !nowhere.contains(at) {
+                lone[at].spot = Coordinate(latitude: far.contains(at) ? 14 : 10, longitude: -30)
+            }
+            return pictures(feed(lone, unseen: atHome))
+        }
+        let days = [0, 3, 6, 9, 12, 15].map(Double.init)
+        #expect(told(days, far: [1, 2]) == [["d0", "d9", "d12", "d15"], ["d3"], ["d6"]])
+        #expect(told(days, far: [0, 1]) == [["d0"], ["d3"], ["d6", "d9", "d12", "d15"]])
+        // The first of them knows no place, and the second is the one from elsewhere.
+        #expect(told(Array(days.prefix(4)), far: [1], nowhere: [0]) == [["d0", "d6", "d9"], ["d3"]])
+        // Whoever moves house in the middle of it has a month here and one there.
+        #expect(told(days, far: [3, 4, 5]) == [["d0", "d3", "d6"], ["d9", "d12", "d15"]])
+        // Those that know no place are not what a month is made of.
+        #expect(told(days, far: [1, 2], nowhere: [4, 5]) == days.map { ["d\(Int($0))"] })
+        #expect(told((0..<12).map { Double($0 * 3) }, far: [1, 3, 5, 7, 9, 11]) == [
+            ["d0", "d6", "d12", "d18"], ["d3", "d9", "d15", "d21"], ["d24"], ["d27"], ["d30"], ["d33"],
+        ])
+    }
+
     /// A heading that names a holiday is true of that day only, so such a picture joins no month.
     @Test func christmasIsNoDayOfAMonth() {
         var month = babies([0, 3, 6, 9])
@@ -318,6 +342,18 @@ struct GatheredTests {
         #expect(later(finished: true).grown.isEmpty)
         #expect(pictures(later(finished: true)) == [["d9"], ["d12"], ["d15"], ["d60"]])
         #expect(later(ReaderChoices(loved: [LovedPost(post: month, lovedAt: Self.may)])).grown.isEmpty)
+    }
+
+    /// What was taken elsewhere takes no seat from the next one at home.
+    @Test func aMonthGrowsWhereItWasTaken() {
+        func at(_ latitude: Double, _ days: [Double]) -> [Lone] {
+            babies(days).map { var one = $0; one.spot = Coordinate(latitude: latitude, longitude: -30); return one }
+        }
+        let before = at(10, [0, 3, 6]), up = (0..<10).map { Lone(id: "up\($0)", day: -300, shows: [:]) }
+        let queue = up.map { Self.spec([$0.id], at: Self.may, .heroShot) } + feed(before, unseen: atHome).posts
+        let later = feed(at(14, [9]) + at(10, [12]), unseen: atHome, queue: queue, of: up + before)
+        #expect(later.grown.map(\.orderedAssetIDs) == [["d0", "d3", "d6", "d12"]])
+        #expect(pictures(later) == [["d9"]])
     }
 
     /// A heart belongs to the pictures: a feed that is made from nothing gives them back as

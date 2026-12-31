@@ -98,8 +98,8 @@ extension FeedRanker {
             for (at, post) in queue.enumerated()
             where at >= untouchedPosts && post.provenance.clusterID.hasPrefix(gathered)
                 && !read.contains(post.id) && !isJudged(post) {
-                let more = child.inOneRegion(
-                    child.month(from: free, joining: post.orderedAssetIDs), with: post.orderedAssetIDs
+                let more = child.month(
+                    from: child.inOneRegion(free, with: post.orderedAssetIDs), joining: post.orderedAssetIDs
                 )
                 guard let first = more.first else { continue }
                 var host = prepared[first.index]
@@ -116,9 +116,13 @@ extension FeedRanker {
                     .sorted { ($0.day, $0.id) < ($1.day, $1.id) }
                 while let first = left.first {
                     var month = child.month(from: left, joining: [])
-                    let near = child.inOneRegion(month)
-                    if near.count >= least { join(near) }
-                    if month.count < least { month = [first] }
+                    if month.count >= least {
+                        let told = child.months(of: month, from: left, least: least)
+                        told.forEach { join($0) }
+                        month += told.joined()
+                    } else {
+                        month = [first]
+                    }
                     left.removeAll { one in month.contains { $0.index == one.index } }
                 }
             }
@@ -578,9 +582,8 @@ extension FeedRanker {
             return month
         }
 
-        /// Those of a month that were taken where most of it was, and of two places the one where
-        /// the child is photographed more often. Who knows no place stays. What was far away
-        /// keeps its own post, and the months after it stay as they are.
+        /// Those that were taken where most of them were, or most of `own`, and of two places the
+        /// one where the child is photographed more often. Who knows no place stays.
         func inOneRegion(_ month: [Lone], with own: [String] = []) -> [Lone] {
             func isNear(_ one: Coordinate, _ two: Coordinate) -> Bool {
                 ReplayGeography.distanceKilometers(from: one, to: two) <= Self.oneRegion
@@ -592,6 +595,30 @@ extension FeedRanker {
             }.max { ($0.here, $0.ever) < ($1.here, $1.ever) }
             guard let most, !RuleSwitches.isDisabled("rank.childInOneRegion") else { return month }
             return month.filter { spots[$0.id].map { isNear($0, most.spot) } ?? true }
+        }
+
+        /// A month as it is told: by itself where all of it was taken in one region, else one for
+        /// each region that has enough. Where a region has too few of this month, those known to
+        /// have been taken there next fill it up, so a week elsewhere leaves home its month.
+        func months(of month: [Lone], from alone: [Lone], least: Int) -> [[Lone]] {
+            var rest = month, told: [[Lone]] = []
+            func without(_ gone: [Lone], _ all: [Lone]) -> [Lone] {
+                all.filter { one in !gone.contains { $0.index == one.index } }
+            }
+            while !rest.isEmpty {
+                var here = inOneRegion(rest)
+                rest = without(here, rest)
+                if here.count < least {
+                    let known = without(here + told.joined(), alone).filter { spots[$0.id] != nil }
+                    here = self.month(
+                        from: here + inOneRegion(known, with: here.map(\.id)), joining: []
+                    )
+                }
+                guard here.count >= least else { continue }
+                told.append(here)
+                rest = without(here, rest)
+            }
+            return told
         }
 
         private func isOneMonth(_ ids: [String]) -> Bool {
