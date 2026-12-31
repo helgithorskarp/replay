@@ -307,12 +307,13 @@ extension AppModel {
         if !posts.isEmpty { putBackWhatNobodyLookedAt() }
         // One moment of a clip did for the opening. The whole of it is looked at with its
         // story. Of one whose film is in iCloud there is no more to see before it is chosen.
-        persisted.checkpoint.scoredAssetIDs.subtract(
-            persisted.signals.values.filter { $0.isGlance == true }
-                .map(\.assetID).filter { !isCopy($0) }
+        let glances = Set(
+            persisted.signals.values.filter { $0.isGlance == true }.map(\.assetID).filter { !isCopy($0) }
         )
+        persisted.checkpoint.scoredAssetIDs.subtract(glances)
         let scan = BehindTheReader(
-            plan: await storyPlan(), knownAtRebuild: persisted.checkpoint.scoredAssetIDs
+            glances: glances, plan: await storyPlan(with: glances),
+            knownAtRebuild: persisted.checkpoint.scoredAssetIDs
         )
         if await passShouldLeave(passGen: passGen, at: "plan") { return .atBoundary }
         await lookNext(at: scan)
@@ -335,9 +336,10 @@ extension AppModel {
         return stop
     }
 
-    /// The library in stories, by its dates and places and the journeys that are known.
-    private func storyPlan() async -> StoryPlan {
-        let readable = readableAssets(), journeys = knownJourneys ?? []
+    /// The library in stories, by its dates and places and the journeys that are known. A clip of
+    /// the opening is in its story also where nobody could read its words then.
+    private func storyPlan(with glances: Set<String>) async -> StoryPlan {
+        let readable = readableAssets(and: glances), journeys = knownJourneys ?? []
         return await Task.detached(priority: .userInitiated) {
             StoryPlan(assets: readable(), trips: journeys, deviceTimeZone: .current)
         }.value
@@ -356,11 +358,14 @@ extension AppModel {
     /// What the scan tells the work that goes on beside it.
     @MainActor
     final class BehindTheReader {
+        /// The clips of the opening, of which one moment was looked at.
+        let glances: Set<String>
         var plan: StoryPlan
         let line = LookLine([])
         /// Those that had been looked at when the last rebuild began, in vain or not.
         var knownAtRebuild: Set<String>
-        init(plan: StoryPlan, knownAtRebuild: Set<String>) {
+        init(glances: Set<String> = [], plan: StoryPlan, knownAtRebuild: Set<String>) {
+            self.glances = glances
             self.plan = plan
             self.knownAtRebuild = knownAtRebuild
         }
@@ -453,7 +458,7 @@ extension AppModel {
         let isLonger = clearedDepth(of: output.state.queue, isNew: true) >= posts.count
         if isLonger { apply(output) }
         // A scan that was taken up again hears of the journeys from its first rebuild.
-        if !knewJourneys { scan.plan = await storyPlan() }
+        if !knewJourneys { scan.plan = await storyPlan(with: scan.glances) }
         await lookNext(at: scan)
         await savePersisted()
         await FirstOpenTrace.shared.mark("rerun.done", [

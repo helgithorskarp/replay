@@ -445,10 +445,10 @@ extension AppModel {
     }
 
     /// The photographs worth looking at that have not failed to load, to be asked
-    /// for off the main actor.
-    func readableAssets() -> @Sendable () -> [AssetRecord] {
+    /// for off the main actor. `glances` failed in a moment that did for the opening.
+    func readableAssets(and glances: Set<String> = []) -> @Sendable () -> [AssetRecord] {
         let assets = persisted.assets
-        let failed = Set(persisted.ioFailureReasons.keys)
+        let failed = Set(persisted.ioFailureReasons.keys).subtracting(glances)
         let exclusions = MetadataExclusions(feedState: persisted.feedState)
         let configuration = Self.pipelineConfiguration
         return {

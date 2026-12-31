@@ -210,6 +210,38 @@ final class PassTests: XCTestCase {
         XCTAssertTrue(model.needsWords("clip"), "it is asked again")
     }
 
+    /// One moment of a clip did for the opening, and nobody answered about its words. The clip
+    /// left its post, and the whole of it is looked at with its story all the same.
+    func testAClipOfTheOpeningNobodyCouldReadIsLookedAtBehindTheReader() async throws {
+        let clip = AssetRecord(stableID: "clip", creationDate: .now, mediaType: .video, duration: 5)
+        let others = (0..<30).map { Self.photograph("other-\($0)", minute: -$0) }
+        let model = makeModel([clip, Self.photograph("first")] + others, posts: [["first"], ["clip"]], read: ["first"])
+        model.musicLibrary = try MusicLibrary.load()
+        model.persisted.checkpoint.lastCompletedAt = nil
+        model.persisted.signals["clip"]?.isGlance = true
+        var reveal = StreamingRevealState()
+        (reveal.isOpen, reveal.seenDepth, reveal.revealedPostIDs) = (true, 1, ["post-first"])
+        model.persisted.feedState.streamingReveal = reveal
+        let url = try await clipOnDisk()
+        model.picturesToRead.film = { _, _ in AVURLAsset(url: url) }
+        model.vision = VisionAdapter(reader: WordReader(patience: .init(
+            first: .milliseconds(100), afterwards: .milliseconds(100), again: .seconds(600),
+            altogether: .milliseconds(200)
+        )) { _, _ in
+            await Task.detached { try? await Task.sleep(for: .seconds(600)) }.value
+            return []
+        }, isInBackground: { false })
+        _ = await model.readOn(posts: 2, width: { 1 }, passGen: model.passGeneration)
+        XCTAssertEqual(model.persisted.feedState.queue.map(\.orderedAssetIDs), [["first"]], "its post has left")
+        XCTAssertEqual(model.persisted.ioFailureReasons["clip"], AppModel.failedReadingReason)
+        XCTAssertTrue(model.persisted.checkpoint.scoredAssetIDs.contains("clip"))
+        model.vision = VisionAdapter(reader: WordReader { _, _ in [] }, isInBackground: { false })
+        let stop = await model.lookAtTheRest(passGen: model.passGeneration)
+        XCTAssertNil(stop)
+        XCTAssertTrue(others.allSatisfy { model.persisted.checkpoint.scoredAssetIDs.contains($0.stableID) })
+        XCTAssertTrue(model.persisted.checkpoint.scoredAssetIDs.contains("clip"), "nobody looked at it again")
+    }
+
     // MARK: Nobody reads
 
     /// Neither reader has answered for longer than anybody waits. That is no verdict on the
