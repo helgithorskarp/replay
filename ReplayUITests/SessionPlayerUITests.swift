@@ -23,6 +23,8 @@ final class SessionPlayerUITests: XCTestCase {
         var feed: [Post] = []
         var shelf: [Post] = []
         var loved: [Post] = []
+        /// So many posts of the last visit stand above the one this visit opens on.
+        var above: Int?
     }
 
     private struct Now: Decodable {
@@ -570,11 +572,12 @@ final class SessionPlayerUITests: XCTestCase {
 
     // MARK: What must hold
 
-    /// Among the first twelve posts nothing was read before today and nothing is left of
-    /// what was, as long as there is something else.
+    /// Among the first twelve posts, from the one the visit opens on, nothing was read before
+    /// today and nothing is left of what was, as long as there is something else. What was
+    /// read in the visit before stands above them.
     private func aNewDay(_ when: String) {
         read()
-        let row = feed.feed
+        let row = Array(feed.feed.dropFirst(feed.above ?? 0))
         func isOld(_ post: Post) -> Bool {
             post.photos.count { old.contains($0) } * 2 >= post.photos.count
         }
