@@ -10,7 +10,10 @@ extension AppModel {
         // The index is kept for when the photographs come back, and until then
         // there is nothing of it to see.
         guard !libraryLooksEmpty else { return "0 posts from \(librarySays(0))" }
-        let posts = Self.counted(posts.count, "post")
+        // The one on screen stays until it is left, also when its photographs were taken away.
+        let posts = Self.counted(posts.count { post in
+            post.orderedAssetIDs.contains { assetsByStableID[$0] != nil }
+        }, "post")
         if let read = libraryRead { return "\(posts) so far, from \(read)" }
         let since = firstYear.map { " since \($0.formatted(.dateTime.year()))" } ?? ""
         let all = librarySays(librarySize) + since

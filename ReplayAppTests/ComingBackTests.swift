@@ -1009,6 +1009,13 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.feedSummary, "2 posts from 8 photos")
         model.libraryLooksEmpty = true
         XCTAssertEqual(model.feedSummary, "0 posts from 0 photos")
+        // They took back access to the post they are at, and it stays until they leave it.
+        model.libraryLooksEmpty = false
+        var state = model.persisted
+        state.assets.removeAll { $0.stableID.hasPrefix("asset-0-") }
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.posts.count, 2)
+        XCTAssertEqual(model.feedSummary, "1 post from 4 photos")
     }
 
     /// Wi-Fi without internet. Every photograph asked for uses up its one try, and

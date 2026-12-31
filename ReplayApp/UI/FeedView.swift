@@ -178,6 +178,8 @@ struct FeedView: View {
                         if isNewVisit {
                             placedVisit = model.visitNumber
                             lastActivatedPostID = nil
+                            // It was asked about a post of the last visit.
+                            neverShowCandidate = nil
                             look.showTop()
                         }
                         model.rememberFreePosts()

@@ -134,6 +134,9 @@ private struct ReplayWindow: View {
             .onChange(of: model.isWaiting, initial: true) {
                 UIApplication.shared.isIdleTimerDisabled = model.needsScreen
             }
+            // A clip keeps the screen on by itself. Lying on a table, the phone locks on a
+            // photograph too.
+            .task(id: model.listening) { await model.listen(to: model.listening) }
             .onChange(of: model.storageIsFull) { if !model.storageIsFull { model.roomCameBack() } }
     }
 }

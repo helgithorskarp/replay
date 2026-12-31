@@ -178,10 +178,35 @@ extension AppModel {
     /// Whether the screen has to stay on: during the wait, and while files are
     /// fetched. A phone that locks itself leaves the app, and that ends a share. It also
     /// ends the looking, for which somebody waits behind the last post. A phone too hot to
-    /// look at anything may go dark and cool.
+    /// look at anything may go dark and cool. And a photograph is looked at for as long as
+    /// its song is heard.
     var needsScreen: Bool {
-        isWaiting || sharing != nil || readerIsAtTheEnd && isSceneActive && phase == .ready
+        isWaiting || sharing != nil || isListenedTo && isSceneActive || readerIsAtTheEnd && isSceneActive && phase == .ready
             && lovedShelf == nil && isIndexing && !feedIsWhole && !isCoolingDown
+    }
+
+    /// A photograph with its song, and which page of its post it is on.
+    struct Listening: Equatable {
+        let song: URL
+        let page: Int?
+    }
+
+    var listening: Listening? {
+        playback.songHeard.map { song in
+            Listening(song: song, page: onScreenPostID.flatMap { carouselPages[$0] })
+        }
+    }
+
+    /// An iPhone that cannot see whether somebody looks at it would lock itself in the middle
+    /// of the song. Nobody looks at one page for longer than this.
+    func listen(to listening: Listening?, for time: Duration = .seconds(120)) async {
+        func say(_ isListenedTo: Bool) {
+            self.isListenedTo = isListenedTo
+            UIApplication.shared.isIdleTimerDisabled = isSceneActive && needsScreen
+        }
+        say(listening != nil)
+        guard listening != nil, (try? await Task.sleep(for: time)) != nil else { return }
+        say(false)
     }
 
     private func updateShare(_ id: UUID, _ change: (inout ActiveShare) -> Void) {

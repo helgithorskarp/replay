@@ -586,6 +586,25 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertTrue(player.preventsDisplaySleepDuringVideoPlayback)
     }
 
+    /// A photograph is looked at for as long as its song is heard, but nobody looks at one for
+    /// minutes.
+    func testASongKeepsTheScreenAwakeForAWhile() async throws {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        XCTAssertFalse(model.needsScreen)
+        let listening = Task {
+            await model.listen(to: .init(song: first, page: nil), for: .milliseconds(400))
+        }
+        await wait(100)
+        XCTAssertTrue(model.needsScreen)
+        model.isSceneActive = false
+        XCTAssertFalse(model.needsScreen, "nobody is there")
+        model.isSceneActive = true
+        await listening.value
+        XCTAssertFalse(model.needsScreen)
+        await model.listen(to: nil)
+        XCTAssertFalse(model.needsScreen)
+    }
+
     /// The system's audio process died and took every player with it.
     func testAfterTheSystemStartsItsAudioAgainTheSongIsOpenedAgain() async throws {
         let playback = makeController()

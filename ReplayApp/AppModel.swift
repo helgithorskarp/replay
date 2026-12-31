@@ -146,6 +146,8 @@ final class AppModel {
     var justHidden: JustHidden?
     /// The hearts taken away since the app was opened, the last one at the end.
     @ObservationIgnored var heartsTakenAway: [LovedPost] = []
+    /// A song is heard over a photograph, and not for long (`ReplayWindow`).
+    @ObservationIgnored var isListenedTo = false
 
     /// Owned by `PlaybackController`, which knows what is audible.
     var isMuted: Bool {
