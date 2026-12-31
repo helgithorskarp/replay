@@ -2154,9 +2154,19 @@ final class AppModel {
             persisted.checkpoint.scoredAssetIDs.remove(id)
         }
         // Somebody who gives a photograph a heart in Photos wants to see it, and it comes in
-        // as if it were new. A feed that is still being made asks for hearts by itself.
+        // as if it were new, also when an earlier feed has shown it. What they hid stays away.
+        // A feed that is still being made asks for hearts by itself.
         if persisted.checkpoint.lastCompletedAt != nil, !news.marked.isEmpty {
-            owe(news.marked.subtracting(persisted.feedState.queue.lazy.flatMap(\.orderedAssetIDs)))
+            var marked = news.marked
+            marked.subtract(persisted.feedState.queue.lazy.flatMap(\.orderedAssetIDs))
+            marked.subtract(persisted.feedState.hiddenAssetIDs)
+            marked.subtract(persisted.feedState.readerChoices.hidden.flatMap(\.assetIDs))
+            if !marked.isEmpty {
+                owe(marked)
+                persisted.feedState.tellingHistory = VisitOrder.wantedBack(
+                    marked, in: persisted.feedState.tellingHistory
+                )
+            }
         }
         if !news.cropped.isEmpty {
             persisted.checkpoint.changedAssetIDs =
@@ -2170,14 +2180,21 @@ final class AppModel {
         enforceHardExclusions()
         await tellAgain(newDay: news.newDay, newPlace: news.newPlace, before: before.1)
         // Whoever goes from all photographs to a few picks the ones that are to be told, and
-        // the app may know them already. What stands in no post is arranged once more.
-        if photoAuthorization == .limited, !gone.isEmpty,
+        // the app may know them already. What stands in no post is arranged once more. Of those
+        // few, one that they leave out later only goes, and nothing comes for it.
+        let hadChosen = persisted.checkpoint.libraryFingerprint == Self.chosenLibrary
+        persisted.checkpoint.libraryFingerprint =
+            photoAuthorization == .limited ? Self.chosenLibrary : ""
+        if photoAuthorization == .limited, !hadChosen, !gone.isEmpty,
            persisted.checkpoint.lastCompletedAt != nil {
             owe(persisted.checkpoint.scoredAssetIDs.subtracting(
                 persisted.feedState.queue.lazy.flatMap(\.orderedAssetIDs)
             ))
         }
     }
+
+    /// The library as it was listed last held only what somebody had picked for the app.
+    private static let chosenLibrary = "chosen"
 
     /// The list as the library gives it now, with what was earned by reading a
     /// file: whether a camera made it, that it came off the web, that Replay made it.

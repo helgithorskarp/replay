@@ -20,6 +20,11 @@ public enum VisitOrder {
     /// a day less than fourteen, for the night on which the clocks change.
     private static let longestTrip: TimeInterval = 13.5 * 86_400
 
+    /// What was taken this long before they had a post on the screen is of the days they were
+    /// living with the feed. It can join the post after that: it was taken a minute before the
+    /// app was opened, or lay in iCloud until the evening.
+    public static let looksBack: TimeInterval = 86_400
+
     // MARK: Read or not
 
     /// When each post in `queue` was last on screen, for the ones that were.
@@ -115,13 +120,14 @@ public enum VisitOrder {
                 queue: queue, tellingHistory: tellingHistory, since: readThroughAt
             )
         }
-        // What was photographed after they had the post on the screen, or after they left, they
-        // have not seen: a post grows with its day. Of a clock that runs ahead every picture
-        // says so, and one that was on the screen is not new.
+        // A post grows with its day, and what joined it since they had it on the screen they have
+        // not seen. An older picture that a post holds now is no news, or a feed that is made
+        // anew would begin with what they have read. Of a clock that runs ahead every picture
+        // says that it is new, and one that was on the screen is not.
         let seen = shown(in: tellingHistory)
         func hasSomethingNew(_ post: PostSpec) -> Bool {
             let date = readAt[post.id].flatMap { $0 > .distantPast ? $0 : nil }
-            guard let since = date ?? lastVisitAt else { return false }
+            guard let since = date.map({ $0 - looksBack }) ?? lastVisitAt else { return false }
             return post.orderedAssetIDs.contains {
                 !seen.contains($0) && (assets[$0]?.creationDate ?? .distantPast) > since
             }
@@ -163,6 +169,22 @@ public enum VisitOrder {
     public static func shown(in tellingHistory: [String: [TellingRecord]]) -> Set<String> {
         tellingHistory.values.reduce(into: []) { shown, records in
             for record in records where record.wasSeen { shown.formUnion(record.assetIDs) }
+        }
+    }
+
+    /// The same history as if these photographs had never been on the screen, for somebody who
+    /// asks to have them back. What else was shown with them stays read.
+    public static func wantedBack(
+        _ ids: Set<String>, in tellingHistory: [String: [TellingRecord]]
+    ) -> [String: [TellingRecord]] {
+        tellingHistory.compactMapValues { records in
+            let left = records.compactMap { record -> TellingRecord? in
+                guard record.wasSeen, !ids.isDisjoint(with: record.assetIDs) else { return record }
+                var record = record
+                record.assetIDs.subtract(ids)
+                return record.assetIDs.isEmpty ? nil : record
+            }
+            return left.isEmpty ? nil : left
         }
     }
 

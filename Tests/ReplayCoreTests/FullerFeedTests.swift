@@ -2211,6 +2211,25 @@ struct FullerFeedTests {
         #expect(two.count == 23 && two.contains(["h"]) && two.contains { Set($0) == ["x", "y"] })
     }
 
+    /// A heart on a clip of half a second makes no post. The place kept for it goes to
+    /// somebody else, and a heart that can be told still has its own.
+    @Test func aPlaceKeptForAHeartInVainIsGivenBack() {
+        func slip(_ number: Int) -> Frame {
+            Frame(id: "s\(number)", day: 150 + number, axis: 60, clip: true, seconds: 0.5, favourite: true)
+        }
+        let before = [told] + others, slips = (0..<4).map(slip)
+        let one = feed(before, leaving: untold + [slip(0)], limit: 22)
+        #expect(one.count == 22 && one.contains { Set($0) == ["x", "y"] })
+        let many = feed(before, leaving: untold + slips, limit: 23)
+        #expect(many == feed(before, leaving: untold, limit: 23))
+        #expect(many.count == 22)
+        let plain = Frame(id: "h", day: 140, axis: 62, worth: 0.2, favourite: true)
+        let full = feed(before, leaving: untold + slips + [plain], limit: 22)
+        #expect(full.count == 22 && full.contains(["h"]))
+        let both = feed(before, leaving: untold + slips + [plain], limit: 23)
+        #expect(both.count == 23 && both.contains(["h"]) && both.contains { Set($0) == ["x", "y"] })
+    }
+
     /// Where no post was made of anything, what is there says itself what is good enough,
     /// once all of it was looked at. No page and no paper is ever that.
     @Test func whereNothingWasToldTheBestIsTheFeed() {

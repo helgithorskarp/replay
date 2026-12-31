@@ -295,6 +295,46 @@ final class ComingBackTests: XCTestCase {
         XCTAssertNil(model.persisted.checkpoint.unrankedAssetIDs)
     }
 
+    /// They saw it in an earlier feed, and it stands in no post now. With a heart it comes
+    /// back like a new one, once. What they hid does not.
+    @MainActor
+    func testAHeartGivenInPhotosBringsBackWhatWasSeen() async {
+        let model = finishedModel()
+        model.didShowPost(id: "post-0")
+        model.didShowPost(id: "post-1", previousID: "post-0")
+        var back = model.persisted.feedState.queue.removeFirst()
+        back.id = "back"
+        back.seed = 99
+        back.orderedAssetIDs = ["asset-0-0"]
+        let left = model.persisted.feedState.queue
+        model.feedLength = left.count
+        model.persisted.feedState.hiddenAssetIDs = ["asset-0-1"]
+        func arrived() -> [String] {
+            let place = model.slippingIn(
+                startingIDs: Set(left.map(\.id)), newAssetIDs: ["asset-0-0"]
+            )
+            return place(left + [back], left).map(\.id)
+        }
+        XCTAssertEqual(arrived(), left.map(\.id), "what was seen is no news by itself")
+
+        var list = model.persisted.assets
+        for at in list.indices where ["asset-0-0", "asset-0-1"].contains(list[at].stableID) {
+            list[at].isFavorite = true
+        }
+        await model.reconcile(with: list)
+        XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, ["asset-0-0"])
+        XCTAssertEqual(
+            arrived(), ["post-1", "post-2", "back", "post-3", "post-4", "post-5"]
+        )
+        // Whoever has not come to it by the next visit still finds it before what they read.
+        model.persisted.feedState.queue = left + [back]
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-7 * hour))
+        XCTAssertEqual(ids(model).last, "post-1")
+        // And then they have.
+        model.didShowPost(id: "back")
+        XCTAssertEqual(arrived(), left.map(\.id))
+    }
+
     // MARK: Deleted photographs
 
     @MainActor
@@ -709,6 +749,21 @@ final class ComingBackTests: XCTestCase {
         model.photoAuthorization = .limited
         await model.reconcile(with: shown + spare.prefix(2))
         XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, ["spare-0", "spare-1"])
+
+        // From then on what they leave out goes, and nothing comes for it.
+        model.persisted.checkpoint.unrankedAssetIDs = nil
+        await model.reconcile(with: shown + spare.prefix(1))
+        XCTAssertNil(model.persisted.checkpoint.unrankedAssetIDs)
+        await model.reconcile(with: Array(shown.dropFirst()) + spare.prefix(1))
+        XCTAssertNil(model.persisted.checkpoint.unrankedAssetIDs)
+
+        // All of them once more, and a few again: those that stand in no post by now.
+        model.photoAuthorization = .authorized
+        await model.reconcile(with: shown + spare)
+        model.persisted.checkpoint.scoredAssetIDs = Set(model.persisted.assets.map(\.stableID))
+        model.photoAuthorization = .limited
+        await model.reconcile(with: shown + spare.suffix(1))
+        XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, ["asset-0-0", "spare-2"])
     }
 
     // MARK: Nothing to show

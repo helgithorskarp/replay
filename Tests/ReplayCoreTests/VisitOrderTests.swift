@@ -196,11 +196,32 @@ struct VisitOrderTests {
         // Before they left, and after it.
         #expect(order(taken: 0.95) == ["a", "b", "c"])
         #expect(order(taken: 0.5) == ["a", "b", "c"])
-        // It is older than what they read, and only came in later.
-        #expect(order(taken: 1.5) == ["b", "c", "a"])
+        // Taken shortly before they read the post, and looked at only after that.
+        #expect(order(taken: 1.01) == ["a", "b", "c"])
+        #expect(order(taken: 1.5) == ["a", "b", "c"])
+        #expect(order(taken: 1.5, wasSeen: true) == ["b", "c", "a"])
+        // Older than the days they lived with the feed: it only came in later.
+        #expect(order(taken: 2.5) == ["b", "c", "a"])
+        #expect(order(taken: 400) == ["b", "c", "a"])
         // The clock of the camera runs ahead.
         #expect(order(taken: -3) == ["a", "b", "c"])
         #expect(order(taken: -3, wasSeen: true) == ["b", "c", "a"])
+    }
+
+    /// Somebody wants a photograph back that they have seen. Its post is one they have not
+    /// read, and what else was on the screen stays known.
+    @Test
+    func whatIsWantedBackCountsAsNeverShown() {
+        let lone = post("lone", assets: ["wanted"])
+        let pair = post("pair", assets: ["other", "wanted"]), rest = post("rest", assets: ["other"])
+        let before = history([(lone, 9), (pair, 8)])
+        let after = VisitOrder.wantedBack(["wanted"], in: before)
+        #expect(VisitOrder.shown(in: before) == ["wanted", "other"])
+        #expect(VisitOrder.shown(in: after) == ["other"])
+        #expect(VisitOrder.readDates(queue: [lone], tellingHistory: before).count == 1)
+        #expect(VisitOrder.readDates(queue: [lone], tellingHistory: after).isEmpty)
+        #expect(VisitOrder.readDates(queue: [rest], tellingHistory: after).count == 1)
+        #expect(VisitOrder.wantedBack(["never seen"], in: before) == before)
     }
 
     @Test

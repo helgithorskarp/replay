@@ -205,12 +205,15 @@ struct Life {
     /// both answers are right.
     func isNew(_ post: PostSpec) -> Bool { !wasRead(post) && !readStories.contains(post.id) }
 
-    /// Holds something they photographed after they had met it, and stands with the new ones.
+    /// Holds something of the days since they met it that was never on the screen, and stands
+    /// with the new ones.
     func hasGrown(_ post: PostSpec) -> Bool {
         let own = Set(post.orderedAssetIDs)
         let met = read.filter { !$0.photographs.isDisjoint(with: own) }.map(\.at).min() ?? .distantFuture
         let seen = read.reduce(into: Set<String>()) { $0.formUnion($1.photographs) }
-        return own.contains { !seen.contains($0) && (known[$0]?.creationDate ?? .distantPast) > met }
+        return own.contains {
+            !seen.contains($0) && (known[$0]?.creationDate ?? .distantPast) > met - VisitOrder.looksBack
+        }
     }
 
     /// A visit on some day: the order it is read in.

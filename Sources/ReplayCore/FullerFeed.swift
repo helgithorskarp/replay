@@ -1047,6 +1047,7 @@ extension FeedRanker {
 
     /// `gone` are pictures that gave their seat to a better one of their own occasion, and
     /// `repeats` those that the last look took out. No other take of these comes in either.
+    /// `inVain` are occasions with a heart that are known to get no post: no place is kept for them.
     static func tellMore(
         selected: inout [Int],
         prepared: inout [PreparedPost],
@@ -1058,9 +1059,11 @@ extension FeedRanker {
         looseBar: Double?,
         gone: Set<String>,
         repeats: Set<String> = [],
+        inVain: Set<String> = [],
         pageLaw: PageLaw,
         context: RankingContext
     ) -> FullerFeed {
+        let start = (selected, prepared, descriptors, candidateAssetSets, candidateRecipes, context)
         var outcome = FullerFeed()
         var context = context
         context.sameShot.filmsOfOneSecondAreMany = true
@@ -1279,10 +1282,27 @@ extension FeedRanker {
         var promised: Set<String> = context.heartsAreNotes || RuleSwitches.isDisabled("heart.keepsItsPlace")
             ? [] : Set(context.assets.lazy.filter { $0.isFavorite }.compactMap {
                 context.eventOfAsset[$0.stableID] ?? context.loved[$0.stableID]
-            }.filter { told[$0] == nil && !shut.contains($0) })
+            }.filter { told[$0] == nil && !shut.contains($0) && !inVain.contains($0) })
+        /// Somebody went without because of those places.
+        var wasTurnedAway = false
         func hasRoom(for ids: [String]) -> Bool {
-            new.count + (ids.contains(where: left.isLoved) ? 0 : promised.count) < free
-                || new.count < most && !since.isDisjoint(with: ids)
+            if new.count + (ids.contains(where: left.isLoved) ? 0 : promised.count) < free
+                || new.count < most && !since.isDisjoint(with: ids) { return true }
+            wasTurnedAway = wasTurnedAway || new.count < free
+            return false
+        }
+        /// Which hearts make no post is only known at the end. When places are still free then
+        /// that others wanted, all of this is told once more without keeping them.
+        func withoutPlacesInVain() -> FullerFeed? {
+            guard wasTurnedAway, !promised.isEmpty, new.count < free else { return nil }
+            (selected, prepared, descriptors, candidateAssetSets, candidateRecipes, _) = start
+            return tellMore(
+                selected: &selected, prepared: &prepared, descriptors: &descriptors,
+                candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+                assetsByID: assetsByID, assetSubjectKeys: assetSubjectKeys, looseBar: looseBar,
+                gone: gone, repeats: repeats, inVain: inVain.union(promised), pageLaw: pageLaw,
+                context: start.5
+            )
         }
         /// The new posts of an occasion.
         var born: [String: [Int]] = [:]
@@ -2287,6 +2307,7 @@ extension FeedRanker {
             tellTheRestOfTheDay()
             tellTheRestOfTheNight()
             tellTheBestThereIs()
+            if let whole = withoutPlacesInVain() { return whole }
             addAnotherMoment()
             return outcome
         }
@@ -2502,6 +2523,7 @@ extension FeedRanker {
         tellTheRestOfTheDay()
         tellTheRestOfTheNight()
         tellTheBestThereIs()
+        if let whole = withoutPlacesInVain() { return whole }
         addAnotherMoment()
         return outcome
     }
