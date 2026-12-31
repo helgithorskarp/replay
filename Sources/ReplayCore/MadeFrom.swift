@@ -40,20 +40,21 @@ enum PlateParts {
     /// Of the tiles with something in them. Cards of one maker share the frame, and no middle.
     typealias Shares = (alike: Float, same: Float, middle: Float)
     typealias Plane = PlateMatcher.Plane
+    typealias Numbers = PlateMatcher.Numbers
     private static let lock = NSLock()
     /// A feed is arranged dozens of times over the same pictures.
     nonisolated(unsafe) private static var known: [[UInt64]: Bool] = [:]
 
     static func isLeftAlone(_ first: GreyPlate, _ second: GreyPlate) -> Bool {
-        // All that were made agree by .60 or more as a whole, and hardly any other pair.
-        guard PlateDesk.shared.match(first, second).fine >= 0.5 else { return false }
+        // Not whether the two are alike as a whole: one dark band of words is enough that they
+        // are not, and the matcher then never looks at the detail.
         let pair = [first, second].sorted { $0.key < $1.key }, key = pair.map(\.key)
         if let answer = lock.withLock({ known[key] }) { return answer }
         let ladders = pair.compactMap { $0.pixels() }.map(PlateMatcher.Ladder.init)
         guard ladders.count == 2 else { return false }
         let found = shares(ladders[0], ladders[1])
-        // The least of those that were made have .42, .21 and .40. Two groups before one sign
-        // have .26 and .14, and the cards .25 in the middle.
+        // Between what was made out of a photograph and what only shares its background, like
+        // two groups before one sign, or a frame, like two cards.
         let answer = found.alike >= 0.35 && found.same >= 0.20 && found.middle >= 0.35
         lock.withLock { known[key] = answer }
         return answer
@@ -64,8 +65,7 @@ enum PlateParts {
         for (still, moved) in [(one, two), (two, one)] {
             var best: (score: Float, zoom: Float, x: Int, y: Int) = (0, 1, 0, 0)
             func slide(_ size: Float, _ zoom: Float, _ across: ClosedRange<Int>, _ down: ClosedRange<Int>) {
-                let a = still.detail(zoom: size), b = moved.detail(zoom: zoom * size)
-                for dy in down {
+                still.detail(zoom: size).read { a in moved.detail(zoom: zoom * size).read { b in for dy in down {
                     for dx in across {
                         let x = max(0, dx)..<max(0, dx, min(a.width, dx + b.width))
                         let y = max(0, dy)..<max(0, dy, min(a.height, dy + b.height))
@@ -73,7 +73,7 @@ enum PlateParts {
                         let score = agreement(a, b, dx, dy, x, y).value
                         if score > best.score { best = (score, zoom, dx, dy) }
                     }
-                }
+                } } }
             }
             // Everywhere at a third of the size, then around that place at the full one, with a
             // pixel more or less on the long edge.
@@ -88,7 +88,7 @@ enum PlateParts {
                     [0, right, below, right + below].reduce(0) { $0 + b.pixels[min(at + $1, last)] / 4 }
                 }, hasSums: false)
                 for at in 0..<9 {
-                    let here = tiles(a, half, best.x + at % 3 - 1, best.y + at / 3 - 1)
+                    let here = a.read { a in half.read { tiles(a, $0, best.x + at % 3 - 1, best.y + at / 3 - 1) } }
                     if here.alike + here.same > found.alike + found.same { found = here }
                 }
             }
@@ -96,7 +96,7 @@ enum PlateParts {
         return found
     }
 
-    private static func tiles(_ a: Plane, _ b: Plane, _ dx: Int, _ dy: Int) -> Shares {
+    private static func tiles(_ a: Numbers, _ b: Numbers, _ dx: Int, _ dy: Int) -> Shares {
         let left = max(0, dx), top = max(0, dy)
         let across = max(0, min(a.width, dx + b.width) - left) / 8
         let down = max(0, min(a.height, dy + b.height) - top) / 8
@@ -117,15 +117,12 @@ enum PlateParts {
 
     /// How well one part of the detail agrees, and how much there is in the fuller of the two.
     private static func agreement(
-        _ a: Plane, _ b: Plane, _ dx: Int, _ dy: Int, _ columns: Range<Int>, _ rows: Range<Int>
+        _ a: Numbers, _ b: Numbers, _ dx: Int, _ dy: Int, _ columns: Range<Int>, _ rows: Range<Int>
     ) -> (value: Float, most: Float) {
-        var shared: Float = 0, mine: Float = 0, its: Float = 0
-        for y in rows {
-            for x in columns {
-                let p = a.pixels[y * a.width + x], q = b.pixels[(y - dy) * b.width + x - dx]
-                (shared, mine, its) = (shared + p * q, mine + p * p, its + q * q)
-            }
-        }
-        return (shared / max(1e-3, (mine * its).squareRoot()), max(mine, its))
+        let x0 = columns.lowerBound, x1 = columns.upperBound, y0 = rows.lowerBound, y1 = rows.upperBound
+        let mine = PlateMatcher.window(a.squares, a.width, x0, y0, x1, y1)
+        let its = PlateMatcher.window(b.squares, b.width, x0 - dx, y0 - dy, x1 - dx, y1 - dy)
+        let shared = PlateMatcher.product(a, b, dx, dy, x0, y0, x1, y1)
+        return (Float(shared / max(1e-3, (mine * its).squareRoot())), Float(max(mine, its)))
     }
 }

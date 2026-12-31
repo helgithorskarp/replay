@@ -1996,6 +1996,12 @@ public enum FeedRanker {
         dayless.forEach {
             rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-with-its-journey")
         }
+        takeDownWhatWasMade(
+            selected: &selected, prepared: &prepared, fuller: &fuller,
+            assetsByID: withHearts, context: context
+        ).forEach {
+            rejectionReasons[prepared[$0].candidate.id, default: []].insert("same-shot-already-shown")
+        }
         let waiting = holdBackWhatWasTold(
             selected: &selected, prepared: prepared, fuller: &fuller,
             assetsByID: withHearts, context: context

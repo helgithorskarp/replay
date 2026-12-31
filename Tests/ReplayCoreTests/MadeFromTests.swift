@@ -6,6 +6,8 @@ import Testing
 @Suite("Made out of a photograph")
 struct MadeFromTests {
     private static let room = Scene(1).plate(shape: (3, 4))
+    /// Light and dark lie otherwise here than in what is put over it.
+    private static let hall = Scene(2).plate(shape: (3, 4))
 
     /// The photograph, and `made` three and a half minutes later, too far apart in look and time
     /// for a copy.
@@ -27,28 +29,90 @@ struct MadeFromTests {
     }
 
     /// What people do to a photograph.
-    static let edits: [(String, GreyPlate)] = [
-        ("another toy in the arms", room.with(Scene(5).plate(shape: (3, 4)), across: 0.35..<0.62, down: 0.38..<0.62)),
-        ("a band of words", room.withWords(down: 0.6..<0.72)),
+    static let edits: [(String, GreyPlate, GreyPlate)] = [
+        ("another toy in the arms", room.with(Scene(5).plate(shape: (3, 4)), across: 0.35..<0.62, down: 0.38..<0.62), room),
+        ("a band of words", room.withWords(down: 0.6..<0.72), room),
         ("cut by some per cent", Scene(1).plate(shape: (3, 4), x: 0.02, y: 0.03, side: 0.93)
-            .withWords(down: 0.6..<0.72)),
-        ("cut square, and words", Scene(1).plate(x: 0, y: 0.1, side: 0.75).withWords(down: 0.7..<0.82)),
+            .withWords(down: 0.6..<0.72), room),
+        ("cut square, and words", Scene(1).plate(x: 0, y: 0.1, side: 0.75).withWords(down: 0.7..<0.82), room),
         ("brighter, and a friend", Scene(1).plate(shape: (3, 4), gain: 0.9, lift: 12)
-            .with(Scene(6).plate(shape: (3, 4)), across: 0.55..<1, down: 0.3..<0.8)),
+            .with(Scene(6).plate(shape: (3, 4)), across: 0.55..<1, down: 0.3..<0.8), room),
+        // As a whole these two are no longer alike.
+        ("a dark band over what was bright", hall.withWords(down: 0.6..<0.8), hall),
+        ("a friend over what was dark", hall.with(Scene(6).plate(shape: (3, 4)), across: 0.5..<1, down: 0.4..<1), hall),
     ]
 
     @Test("It leaves for the photograph, out of the same post and out of another", arguments: edits)
-    func itLeaves(_ name: String, _ made: GreyPlate) throws {
+    func itLeaves(_ name: String, _ made: GreyPlate, _ photograph: GreyPlate) throws {
         for header in [true, false] {
-            let roll = roll(made, header: header)
+            let roll = roll(made, photograph: photograph, header: header)
             #expect(!SameShot.isSame("made", "photograph", in: roll.context))
             let mine = PlateMatcher.Ladder(try #require(made.pixels()))
-            let its = PlateMatcher.Ladder(try #require(Self.room.pixels()))
+            let its = PlateMatcher.Ladder(try #require(photograph.pixels()))
             #expect(PlateParts.shares(mine, its) == PlateParts.shares(its, mine))
             #expect(try posts(roll, [["made", "photograph", "other"]]) == [["photograph", "other"]])
             #expect(try posts(roll, [["made", "other"], ["photograph"]]) == [["other"], ["photograph"]])
             #expect(try posts(roll, [["made"], ["photograph", "other"]]) == [["photograph", "other"]])
         }
+    }
+
+    /// It may have lost to the first one long before, and then nobody has its pixels at hand.
+    @Test("It leaves too for a photograph that the last look brings in as the better take",
+          arguments: [false, true])
+    func itLeavesForTheBetterTake(lost: Bool) throws {
+        var roll = Roll()
+        roll.add("first", at: 0, print: 1, faces: 1, camera: true,
+                 plate: Scene(1).plate(shape: (3, 4), x: 0.05, side: 1.1, people: 32),
+                 shape: (3_024, 4_032), quality: 0.4)
+        roll.add("photograph", at: 4, print: 1, off: 0.2, faces: 1, camera: true,
+                 plate: Self.room, shape: (3_024, 4_032), quality: 0.6)
+        roll.add("made", at: 223, print: 1, off: 0.87, faces: 1, camera: false,
+                 plate: Self.edits[0].1, shape: (1_086, 1_448))
+        roll.add("other", at: 9_000, print: 9, camera: true, plate: Scene(9).plate(shape: (3, 4)))
+        if lost { roll.lost = ["photograph"] }
+        let shown = try roll.rank(
+            [("day", ["first", "made", "other"])], takes: Set(roll.assets.map(\.stableID))
+        ).posts.flatMap(\.orderedAssetIDs)
+        #expect(shown == ["photograph", "other"])
+    }
+
+    /// A dozen other days, and an evening of which nobody told more than what was made.
+    @Test("It leaves too for a photograph that only the last pass brings in")
+    func itLeavesForWhatComesLast() throws {
+        func evening(star: Bool = false, liked: Bool = false) throws -> [[String]] {
+            var roll = Roll()
+            let start = 40_000_000.0
+            for (id, seconds, seed, plate) in [
+                ("photograph", 0.0, 1, Self.room), ("other", 2_400, 502, Scene(3).plate(shape: (3, 4))),
+                ("more", 4_800, 503, Scene(4).plate(shape: (3, 4))),
+            ] {
+                roll.add(id, at: start + seconds, print: seed, faces: 1, camera: true, plate: plate,
+                         shape: (3_024, 4_032))
+            }
+            roll.add("made", at: start + 219, print: 1, off: 0.94, faces: 1, star: star, camera: false,
+                     plate: Self.edits[0].1, shape: (1_536, 2_048))
+            var tellings = [("evening", ["made"])]
+            for post in 0..<12 {
+                let ids = (0..<2).map { "full\(post)-\($0)" }
+                for (at, id) in ids.enumerated() {
+                    roll.add(id, at: 90_000 * Double(post) + 4_000 * Double(at), print: 11 + 2 * post + at,
+                             faces: 1, camera: true, shape: (3_024, 4_032))
+                }
+                tellings.append((ids[0], ids))
+            }
+            let all = roll.assets.map(\.stableID)
+            let hearts = liked ? Set(try roll.rank(tellings).posts.map(\.id)) : []
+            return try roll.rank(
+                tellings, feedState: FeedState(likedPostIDs: hearts), takes: Set(all),
+                worth: Dictionary(uniqueKeysWithValues: all.map { ($0, 0.7) }),
+                lastPass: Dictionary(uniqueKeysWithValues: all.map {
+                    ($0, $0.hasPrefix("full") ? String($0.dropLast(2)) : "evening")
+                })
+            ).posts.map { $0.orderedAssetIDs.sorted() }.filter { !$0[0].hasPrefix("full") }
+        }
+        #expect(try evening() == [["more", "other", "photograph"]])
+        #expect(try evening(star: true) == [["made", "more", "other", "photograph"]])
+        #expect(try evening(liked: true).flatMap { $0 }.contains("made"))
     }
 
     @Test("When only it is told it stays")

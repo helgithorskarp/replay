@@ -310,7 +310,7 @@ enum PlateMatcher {
     // MARK: Sums
 
     @inline(__always)
-    private static func window(
+    static func window(
         _ sums: UnsafeBufferPointer<Double>, _ width: Int,
         _ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int
     ) -> Double {
@@ -321,7 +321,7 @@ enum PlateMatcher {
 
     /// Sum of a times b over the part of `a` that `b`, moved by (dx, dy), covers.
     @inline(__always)
-    private static func product(
+    static func product(
         _ a: Numbers, _ b: Numbers, _ dx: Int, _ dy: Int,
         _ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int
     ) -> Double {

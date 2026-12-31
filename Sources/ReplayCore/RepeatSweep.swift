@@ -73,13 +73,11 @@ extension FeedRanker {
         }
         var leaving = SameShot.leaving(tellings, in: context.sameShot)
         // What somebody made out of a photograph leaves for it, and nobody brings it in behind
-        // this. It stays where the reader has seen it or gave its post a heart.
-        let state = context.feedState
-        let kept = queue + state.readerChoices.loved.map(\.post)
-            + selected.map { prepared[$0].spec }.filter { state.likedPostIDs.contains($0.id) }
-        let up = tellings.indices.flatMap { at in tellings[at].frames.filter { !leaving[at].contains($0) } }
-        let made = SameShot.madeOut(of: Set(up), in: context.sameShot)
-            .subtracting(kept.flatMap(\.orderedAssetIDs))
+        // this.
+        let made = made(
+            outOf: Set(tellings.indices.flatMap { at in tellings[at].frames.filter { !leaving[at].contains($0) } }),
+            beside: selected.map { prepared[$0].spec }, in: context
+        )
         outcome.taken = made
         for at in tellings.indices { leaving[at].formUnion(made.intersection(tellings[at].frames)) }
         for (position, index) in selected.enumerated() {
@@ -112,6 +110,56 @@ extension FeedRanker {
             }
         }
         return outcome
+    }
+
+    /// Everything that was made out of one of the pictures that are `up`, but for what the reader
+    /// has seen or gave its post a heart.
+    private static func made(
+        outOf up: Set<String>, beside posts: [PostSpec], in context: RankingContext
+    ) -> Set<String> {
+        let state = context.feedState
+        let kept = state.queue + state.readerChoices.loved.map(\.post)
+            + posts.filter { state.likedPostIDs.contains($0.id) }
+        // A better take that had lost before is known by its pixels for this one question.
+        var known = context.sameShot
+        known.learn(known.lostPlates.filter { up.contains($0.key) })
+        return SameShot.madeOut(of: up, in: known).subtracting(kept.flatMap(\.orderedAssetIDs))
+    }
+
+    /// Asked once more when nothing comes in any longer: the last pass may have brought the
+    /// photograph of something that was up already. Returns the posts that showed nothing else.
+    static func takeDownWhatWasMade(
+        selected: inout [Int], prepared: inout [PreparedPost], fuller: inout FullerFeed,
+        assetsByID: [String: AssetRecord], context: RankingContext
+    ) -> [Int] {
+        guard !RuleSwitches.isDisabled("rank.sameShotSweep") else { return [] }
+        let posts = selected.map { prepared[$0].spec }
+        let up = Set((context.feedState.queue + fuller.rejoined + posts).flatMap(\.orderedAssetIDs))
+        let made = made(outOf: up, beside: posts, in: context)
+            .filter { up.contains($0) && assetsByID[$0]?.isFavorite != true }
+        /// The post in the words for what is left of it, also where it was made of several.
+        func without(_ post: PostSpec) -> PostSpec? {
+            guard var left = post.telling(
+                only: { !made.contains($0) }, assets: assetsByID, deviceTimeZone: context.deviceTimeZone
+            ) else { return nil }
+            hold(left.orderedAssetIDs, in: &left, assetsByID: assetsByID)
+            return left
+        }
+        for post in fuller.rejoined where !made.isDisjoint(with: post.orderedAssetIDs) {
+            without(post).map { fuller.rejoin($0) }
+        }
+        var withdrawn: [Int] = []
+        for index in selected where !made.isDisjoint(with: prepared[index].spec.orderedAssetIDs) {
+            guard let left = without(prepared[index].spec) else {
+                withdrawn.append(index)
+                continue
+            }
+            prepared[index].spec = left
+            prepared[index].candidate.orderedAssetIDs = left.orderedAssetIDs
+            prepared[index].candidate.tileDimensionsAgree = left.tileDimensionsAgree
+        }
+        selected.removeAll(where: withdrawn.contains)
+        return withdrawn
     }
 
     /// A photo saved again carries the day it was saved. When that copy is all
