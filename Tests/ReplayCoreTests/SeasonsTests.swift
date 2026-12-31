@@ -443,6 +443,75 @@ struct SeasonsTests {
         #expect(after("subject:dog:2024M01", party).contains { Set($0) == ["cake", "candles"] })
     }
 
+    // MARK: - No time is told twice
+
+    /// What the feed holds of the animal with these collections of it, by cluster. Beside
+    /// forty posts of people one collection is enough of it, beside a hundred it is not.
+    private func collections(
+        _ posts: [(cluster: String, shots: [Shot])], after told: [(cluster: String, shots: [Shot])] = [],
+        leaving left: [Shot] = [], among others: Int = 40
+    ) -> [String: [String]] {
+        let all = people(others) + days
+        let feed = feed(
+            all.map { Self.post($0[0].id, $0.map(\.id)) } + posts.map { Self.post($0.cluster, $0.shots.map(\.id)) },
+            under: told.map { Self.post($0.cluster, $0.shots.map(\.id)) },
+            showing: all.flatMap(\.self) + (posts + told).flatMap(\.shots), leaving: left,
+            gathered: true
+        ).filter { isOfTheAnimal($0.orderedAssetIDs) && $0.orderedAssetIDs.count > 1 }
+        return Dictionary(feed.map { ($0.provenance.clusterID, $0.orderedAssetIDs) }) { one, _ in one }
+    }
+
+    /// A year of the animal goes through all of its seasons, whether it shows them or not.
+    @Test func aSeasonThatAYearGoesThroughIsNotToldAgain() {
+        func summers(beside days: [Int], of animal: String = "dog", among others: Int = 40) -> Int {
+            let year = days.enumerated().map { dog(12 + $0, day: $1) }
+            return collections([("subject:\(animal):2024M01", year)], leaving: summer, among: others)
+                .count { $0.key.hasSuffix("2024S3") }
+        }
+        #expect(summers(beside: [-400, -350, -300]) == 1)
+        #expect(summers(beside: [-90, 2, 120]) == 0)
+        #expect(summers(beside: [-90, 120]) == 0)
+        #expect(summers(beside: [-90, 2, 120], of: "cat") == 1)
+        // A rare guest is welcome again.
+        #expect(summers(beside: [-90, 2, 120], among: 100) == 1)
+    }
+
+    /// The best of both, as many as each of them had, behind the picture the first one opened on.
+    @Test func twoCollectionsOfOneTimeAreOne() {
+        let first = (0..<6).map { dog($0, day: -150 + 50 * $0, worth: 0.6) }
+        let second = (6..<12).map { dog($0, day: -390 + 50 * $0, worth: $0 < 9 ? 0.8 : 0.5) }
+        let before = (12..<15).map { dog($0, day: -800 + 20 * $0) }
+        let years = [
+            ("subject:dog:2024M01:part1", first), ("subject:dog:2024M01:part0", second),
+            ("subject:dog:2022M01", before),
+        ]
+        let feed = collections(years)
+        #expect(Set(feed.keys) == ["subject:dog:2024M01:part1", "subject:dog:2022M01"])
+        #expect(feed["subject:dog:2024M01:part1"] == ["dog0", "dog1", "dog6", "dog2", "dog7", "dog8"])
+        #expect(feed["subject:dog:2022M01"] == before.map(\.id))
+        // A heart in Photos counts for more than how many there are.
+        var loved = second
+        for at in 3..<6 { loved[at].favourite = true }
+        let more = collections([years[0], ("subject:dog:2024M01:part0", loved)])["subject:dog:2024M01:part1"] ?? []
+        #expect(more.count == 6 && Set(more).isSuperset(of: ["dog0", "dog9", "dog10", "dog11"]))
+        #expect(collections(years, among: 200).mapValues(\.count) == [
+            "subject:dog:2024M01:part1": 6, "subject:dog:2024M01:part0": 6, "subject:dog:2022M01": 3,
+        ])
+    }
+
+    /// Somebody has it, or is about to come to it.
+    @Test func aTimeTheFeedHasToldIsNotToldAgain() {
+        let told = (0..<6).map { dog($0, day: -150 + 50 * $0) }
+        func new(_ days: [Int]) -> [String] {
+            let more = days.enumerated().map { dog(6 + $0, day: $1) }
+            let feed = collections([("subject:dog:new", more)], after: [("subject:dog:2024M01", told)])
+            #expect(feed["subject:dog:2024M01"] == told.map(\.id))
+            return feed["subject:dog:new"] ?? []
+        }
+        #expect(new([-100, 0, 60]).isEmpty)
+        #expect(new([-600, -500, -400]) == ["dog6", "dog7", "dog8"])
+    }
+
     /// Whoever puts a season of the dog away has not put the birthday away.
     @Test func aHiddenSeasonDoesNotHideItsDays() {
         let cake = Shot(id: "cake", day: 17, minute: 100, axis: 30, worth: 0.75, faces: 2)

@@ -133,6 +133,14 @@ extension FeedRanker {
         if !isWaiting, !RuleSwitches.isDisabled("rank.lonesOfAKind") {
             for group in lookalikes(among: free, context: context) { join(group, byTheClock: true) }
         }
+        if withJourneys {
+            let new = selected.filter { !gone.contains($0) }
+            gone += tellEachTimeOfTheAnimalOnce(
+                of: new.filter { !isJudged(prepared[$0].spec) }, in: queue + new.map { prepared[$0].spec },
+                prepared: &prepared, standing: queue + choices.loved.map(\.post),
+                assetsByID: assetsByID, context: context, day: day
+            )
+        }
         // Clips too. What came by message says when it came, and not when that was.
         func small(withHolidays: Bool = false) -> [(post: Lone, ids: [String])] {
             selected.enumerated().compactMap { at, index in

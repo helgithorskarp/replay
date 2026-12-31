@@ -59,6 +59,7 @@ public enum RuleSwitches {
         "rank.barKnowsTheFeed", "rank.interestQuality",
         "rank.lonePictureCarries", "rank.lonesOfAKind",
         "rank.oneGroundOnePost", "rank.oneJourneyOnePost",
+        "rank.oneTimeOfTheAnimal",
         "rank.plainPageGoes", "rank.plainPictureOpens",
         "rank.scrapsGo", "rank.storefront", "rank.subjectByPrint",
         // assembly (8)

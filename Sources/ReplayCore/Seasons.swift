@@ -12,6 +12,9 @@ extension FeedRanker {
     private static let openersOfADay = 3
     /// One post in this many is about the animal of the house, all of them counted.
     private static let postsPerAnimal = 8
+    /// With a collection of it in this many posts nobody wants to go through the same months
+    /// again. Where the animal is a rare guest that is welcome.
+    private static let postsPerCollection = 50
     /// So many posts lie between two about an animal, and ahead of the first season.
     private static let betweenAnimals = 4
     private static let aheadOfSeasons = 10
@@ -44,12 +47,19 @@ extension FeedRanker {
         let known = known + loved.flatMap(\.orderedAssetIDs)
         let day = left.day
         /// Winter begins in December, and is that of the year it ends in.
-        func quarter(_ id: String) -> String {
-            let noon = Date(timeIntervalSince1970: (Double(day(id) ?? 0) + 0.5) * 86_400)
+        func count(ofQuarter day: Int) -> Int {
+            let noon = Date(timeIntervalSince1970: (Double(day) + 0.5) * 86_400)
             let date = ReplayMath.calendar(timeZone: .gmt).dateComponents([.year, .month], from: noon)
-            let count = ((date.year ?? 0) * 12 + (date.month ?? 1)) / 3
-            return "\(count / 4)S\(count % 4 + 1)"
+            return ((date.year ?? 0) * 12 + (date.month ?? 1)) / 3
         }
+        func name(ofQuarter count: Int) -> String { "\(count / 4)S\(count % 4 + 1)" }
+        func quarter(_ id: String) -> String { name(ofQuarter: count(ofQuarter: day(id) ?? 0)) }
+        /// The quarters that a collection of the animal goes through, whoever made that one.
+        let passed = Set((feed + loved).compactMap { collection($0, day: day) }
+            .filter { isToldOften($0.animal, in: feed, day: day) }.flatMap { animal, days in
+                (count(ofQuarter: days.lowerBound)...count(ofQuarter: days.upperBound))
+                    .map { "\(animal) \(name(ofQuarter: $0))" }
+            })
         // The same animal within a minute has turned its head. What somebody loves is shown,
         // whatever else shows that minute.
         func tellsItsMinuteAgain(_ id: String, _ other: String, look: Double) -> Bool {
@@ -67,7 +77,8 @@ extension FeedRanker {
         for (quarter, pool) in Dictionary(grouping: good, by: quarter) where !told.contains(quarter) {
             let pool = pool.filter { !desk.isClip($0) } + pool.filter(desk.isClip)
             var tried: [Int: Int] = [:]
-            for opener in pool where showsItPlainly(opener, desk: desk) {
+            for opener in pool where showsItPlainly(opener, desk: desk)
+                && !passed.contains("\(left.assetSubjectKeys[opener] ?? "") \(quarter)") {
                 let own = day(opener) ?? 0
                 guard tried[own, default: 0] < openersOfADay else { continue }
                 tried[own, default: 0] += 1
@@ -90,6 +101,75 @@ extension FeedRanker {
             let one = left.best(of: $0.pictures), two = left.best(of: $1.pictures)
             return one == two ? $0.name < $1.name : one > two
         }
+    }
+
+    private static func isToldOften(
+        _ animal: String, in feed: [PostSpec], day: (String) -> Int?
+    ) -> Bool {
+        !RuleSwitches.isDisabled("rank.oneTimeOfTheAnimal")
+            && feed.count { collection($0, day: day)?.animal == animal } * postsPerCollection > feed.count
+    }
+
+    /// Which animal a collection is of, and its first and last day. Nil for any other post.
+    static func collection(
+        _ spec: PostSpec, day: (String) -> Int?
+    ) -> (animal: String, days: ClosedRange<Int>)? {
+        guard let name = spec.provenance.clusterID.firstMatch(of: /subject:([^:]+)/)?.output.1,
+              SceneWords.companion(String(name)) != nil else { return nil }
+        let days = spec.orderedAssetIDs.compactMap(day)
+        guard let first = days.min(), let last = days.max(), first < last else { return nil }
+        return (String(name), first...last)
+    }
+
+    /// Two collections of one animal that go through the same months are one post, or somebody
+    /// meets the same year on the same sofa twice. It keeps as many pictures as each of them
+    /// had: the best, and none that looks like another. One that the reader has stays as it
+    /// is, and the other is not told. Returns the posts that went.
+    static func tellEachTimeOfTheAnimalOnce(
+        of selected: [Int], in feed: [PostSpec], prepared: inout [PreparedPost], standing: [PostSpec],
+        assetsByID: [String: AssetRecord], context: RankingContext, day: (String) -> Int?
+    ) -> [Int] {
+        let desk = EditorDesk(context: context, assetsByID: assetsByID)
+        func look(_ one: String, _ other: String) -> Double {
+            ReplayMath.vectorDistance(
+                desk.signals[one]?.featureVector ?? [], desk.signals[other]?.featureVector ?? []
+            ) ?? 2
+        }
+        let told = standing.compactMap { collection($0, day: day) }
+        var gone: [Int] = [], groups: [(animal: String, days: ClosedRange<Int>, posts: [Int])] = []
+        // A season was asked before it became one.
+        for index in selected where !isSeason(prepared[index].spec) {
+            guard let (animal, days) = collection(prepared[index].spec, day: day),
+                  isToldOften(animal, in: feed, day: day) else { continue }
+            if told.contains(where: { $0.animal == animal && $0.days.overlaps(days) }) {
+                gone.append(index)
+            } else if let its = groups.firstIndex(where: { $0.animal == animal && $0.days.overlaps(days) }) {
+                groups[its].posts.append(index)
+            } else {
+                groups.append((animal, days, [index]))
+            }
+        }
+        for posts in groups.map(\.posts) where posts.count > 1 {
+            // The one that comes first in the feed, and what it opens on.
+            let host = posts[0]
+            let all = posts.flatMap { prepared[$0].spec.orderedAssetIDs }
+            var kept = [prepared[host].spec.orderedAssetIDs[0]]
+            for id in all.sorted(by: { (desk.appeal($0), $1) > (desk.appeal($1), $0) })
+            where kept.count < picturesOfASeason.upperBound && !kept.contains(id)
+                && kept.allSatisfy({ look($0, id) >= newInSeason && day($0) != day(id) }) {
+                kept.append(id)
+            }
+            for guest in posts.dropFirst() {
+                prepared[host].spec.cropRects.merge(prepared[guest].spec.cropRects) { own, _ in own }
+                prepared[host].spec.videoTrims.merge(prepared[guest].spec.videoTrims) { own, _ in own }
+            }
+            func date(_ id: String) -> Date { assetsByID[id]?.creationDate ?? .distantPast }
+            prepared[host].spec.orderedAssetIDs = kept.prefix(1)
+                + kept.dropFirst().sorted { (date($0), $0) < (date($1), $1) }
+            refreshCaptionAfterTrim(&prepared[host], assetsByID: assetsByID, context: context)
+            gone += posts.dropFirst()
+        }
+        return gone
     }
 
     private static func isSeason(_ spec: PostSpec) -> Bool {
