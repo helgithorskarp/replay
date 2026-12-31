@@ -9,6 +9,19 @@ import XCTest
 /// the reader.
 @MainActor
 final class PageInFrontTests: XCTestCase {
+    /// Until somebody has turned a page the app moves one by itself to show that it can
+    /// be done, and these tests move the pages themselves.
+    override func setUp() async throws {
+        let keys = [FeedLesson.hasTurnedAPageKey, FeedLesson.hasTurnedSidewaysKey]
+        let before = keys.map { UserDefaults.standard.object(forKey: $0) }
+        for key in keys { UserDefaults.standard.set(true, forKey: key) }
+        addTeardownBlock { @MainActor in
+            for (key, value) in zip(keys, before) {
+                UserDefaults.standard.set(value, forKey: key)
+            }
+        }
+    }
+
     private func model(_ posts: [PostSpec]) -> AppModel {
         let model = AppModel(photoLibrary: PhotoLibraryAdapter())
         var state = PersistedReplayState()
