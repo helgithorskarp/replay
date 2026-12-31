@@ -27,7 +27,7 @@ extension AppModel {
             var isOwed = differs || isBehind
             if !picturesNobodyGot.ids.isEmpty {
                 _ = await DeferredFetchGate.shared.reading()
-                picturesNobodyGot.noteFirstConnection(DeferredFetchGate.shared.changes)
+                picturesNobodyGot.noteFirstConnection(DeferredFetchGate.shared.connections)
             }
             // Over the network there is, iCloud was asked already.
             if !isOwed, hasDeferredFetchWork,

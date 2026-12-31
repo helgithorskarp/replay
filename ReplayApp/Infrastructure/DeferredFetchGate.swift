@@ -39,6 +39,8 @@ final class DeferredFetchGate {
     var onChange: (@MainActor () -> Void)?
     /// Goes up with every change.
     private(set) var changes = 0
+    /// Goes up only when the network does, and not with the charger or the heat.
+    private(set) var connections = 0
     private var lastTold: Reading?
 
     /// Counts how often a network came where there was none, or Wi-Fi where there was only
@@ -111,6 +113,8 @@ final class DeferredFetchGate {
         guard reading != lastTold else { return }
         let isBack = reading.isConnected && lastTold?.isConnected != true
             || reading.hasUnmeteredNetwork && lastTold?.hasUnmeteredNetwork != true
+        if reading.hasUnmeteredNetwork != lastTold?.hasUnmeteredNetwork
+            || reading.hasMeteredNetwork != lastTold?.hasMeteredNetwork { connections += 1 }
         lastTold = reading
         changes += 1
         onChange?()

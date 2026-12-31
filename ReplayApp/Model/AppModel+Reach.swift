@@ -271,7 +271,7 @@ extension AppModel {
     /// What failed when nothing came is asked for again right behind this pass.
     func noteThatICloudAnswers() {
         let (atFault, again) = picturesNobodyGot
-            .noteAnswer(over: DeferredFetchGate.shared.changes)
+            .noteAnswer(over: DeferredFetchGate.shared.connections)
         atFault.forEach(putOffForADay)
         if persisted.checkpoint.nobodyGotAt != nil { persisted.checkpoint.nobodyGotAt = nil }
         if again { askedICloudAtChange = nil }

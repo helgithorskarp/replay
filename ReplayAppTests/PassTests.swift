@@ -2038,6 +2038,31 @@ final class PassTests: XCTestCase {
         }
     }
 
+    /// Wi-Fi without internet. The charger is plugged in and the phone gets hot, and that is the
+    /// same Wi-Fi. Nobody is put off for a day, and over the next one all of them come.
+    func testAChargerIsNoOtherConnection() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, _, ids) = try await libraryModel(3, read: false)
+        model.persisted.checkpoint.copies = Set(ids)
+        model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+        model.picturesToRead.photograph = { _, _ in nil }
+        await model.indexLibrary(reason: .libraryChange)
+        await model.indexTask?.value
+        XCTAssertEqual(model.picturesNobodyGot.ids, Set(ids))
+        for (power, isHot) in [(true, false), (true, true), (false, false)] {
+            var reading = Self.home
+            (reading.hasExternalPower, reading.isHot) = (power, isHot)
+            DeferredFetchGate.shared.pretended = reading
+            await model.indexLibrary(reason: .libraryChange)
+            await model.indexTask?.value
+        }
+        XCTAssertNil(model.persisted.checkpoint.didNotComeAt)
+        XCTAssertEqual(model.picturesNobodyGot.ids, Set(ids))
+        DeferredFetchGate.shared.pretended = Self.underground
+        DeferredFetchGate.shared.pretended = Self.home
+        XCTAssertTrue(ids.allSatisfy(model.isAwaited))
+    }
+
     /// Two files are damaged and the others come. The two are not asked for again before tomorrow.
     func testADamagedFileBesideOthersThatComeWaitsForTomorrow() async throws {
         DeferredFetchGate.shared.pretended = Self.home
