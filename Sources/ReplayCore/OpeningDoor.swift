@@ -78,6 +78,32 @@ public struct OpeningDoor: Sendable {
         return DeviceFeedDefaults.openingPosts * max(1, choice - less)
     }
 
+    /// How many posts there are to choose from in a feed. Two that were told together were two
+    /// to choose from, and nobody waits for a third because they are one now.
+    public static func choice(in feed: [PostSpec]) -> Int {
+        guard RankingContext.firstFeedsAreWhole, feed.count >= DeviceFeedDefaults.openingPosts
+        else { return feed.count }
+        return feed.reduce(0) { $0 + parts(of: $1) }
+    }
+
+    /// How many posts of a feed are read before it opens. Of longer ones it is fewer, and the
+    /// next are read while somebody looks at these.
+    public static func opening(of feed: [PostSpec]) -> Int {
+        let promised = DeviceFeedDefaults.openingPosts
+        guard RankingContext.firstFeedsAreWhole else { return promised }
+        var read = 0, posts = 0
+        for post in feed.prefix(promised) where read < promised || posts < fewestToRead {
+            read += parts(of: post)
+            posts += 1
+        }
+        return read < promised ? promised : posts
+    }
+
+    /// Nobody gets to the end of so many before the next ones are read.
+    private static let fewestToRead = 5
+
+    private static func parts(of post: PostSpec) -> Int { max(1, post.madeOf?.count ?? 1) }
+
     /// How many have to be looked at before the next arrangement is worth its
     /// second or two, after one that made `posts` of `looked`: about as many as it
     /// takes to have enough posts, and a third more at the most. One is always made
@@ -206,12 +232,15 @@ public struct OpeningDays: Sendable {
 
     /// What an arrangement did not know of the days it opens with, and what to look
     /// at first, those included.
+    ///
+    /// - Parameter opening: how many posts it opens with.
     public static func rest(
-        of posts: [PostSpec], assets: [AssetRecord], known: Set<String>
+        of posts: [PostSpec], assets: [AssetRecord], known: Set<String>,
+        opening: Int = DeviceFeedDefaults.openingPosts
     ) -> (missing: [String], first: [String]) {
         let shown = posts.prefix(postsAhead).map(\.orderedAssetIDs)
         let missing = OpeningScanPlan.rest(
-            ofDaysWith: shown.prefix(DeviceFeedDefaults.openingPosts).flatMap { $0 },
+            ofDaysWith: shown.prefix(opening).flatMap { $0 },
             assets: assets, looked: known
         )
         return (missing, missing + OpeningScanPlan.rest(

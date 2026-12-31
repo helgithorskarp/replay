@@ -242,7 +242,7 @@ extension AppModel {
         func isEnoughToBeginWith(_ queue: [PostSpec]) -> Bool {
             // Asked every time: the clock leaves out what nobody asked it about.
             let waited = door.waited
-            let opening = queue.prefix(DeviceFeedDefaults.openingPosts)
+            let opening = queue.prefix(OpeningDoor.opening(of: queue))
             let read = clearedDepth(of: queue, isNew: true)
             guard waitIsFinishing, let since = door.isReadingSince,
                   depthInHand(of: opening) >= min(OpeningDoor.postsToBeginWith, opening.count)
@@ -257,7 +257,7 @@ extension AppModel {
         func isRead(_ output: ReplayPipelineOutput) -> Bool {
             let queue = output.state.queue
             return clearedDepth(of: queue, isNew: true)
-                >= min(DeviceFeedDefaults.openingPosts, queue.count)
+                >= min(OpeningDoor.opening(of: queue), queue.count)
                 || isEnoughToBeginWith(queue)
         }
         // From here on only words are missing, so every lane reads. If too much of
@@ -316,10 +316,10 @@ extension AppModel {
             applyCameraMetadataUpdates(&stagedCameraHeaders)
             guard let output = await rebuiltFeed(
                 readingThrough: DeviceFeedDefaults.openingPosts,
-                asWholeFeed: true, passGen: passGen,
+                orOnly: OpeningDoor.opening(of:), asWholeFeed: true, passGen: passGen,
                 placing: { queue in
                     door.arranged = looked
-                    door.posts = queue.count
+                    door.posts = OpeningDoor.choice(in: queue)
                     let placed = OpeningOnThePhone.placing(
                         WaitStories.holdingBack(queue, told: self.photographsOnTheGlobe),
                         isHere: self.isOnThePhone,
@@ -328,7 +328,7 @@ extension AppModel {
                         )
                     )
                     self.openingPhotographs = placed
-                        .prefix(DeviceFeedDefaults.openingPosts)
+                        .prefix(OpeningDoor.opening(of: placed))
                         .flatMap(\.orderedAssetIDs)
                     arrangement = placed
                     finishIfItStands(nothingIsLeft: nothingIsLeft)
@@ -359,7 +359,7 @@ extension AppModel {
             let queue = output.state.queue
             finishIfItStands(nothingIsLeft: nothingIsLeft)
             // Reading may have taken some of it out.
-            door.posts = queue.count
+            door.posts = OpeningDoor.choice(in: queue)
             await FirstOpenTrace.shared.mark("chapter.arranged", [
                 "looked": Double(looked), "posts": Double(queue.count),
                 "cleared": Double(clearedDepth(of: queue, isNew: true)),
@@ -385,7 +385,10 @@ extension AppModel {
     ) async -> Set<String> {
         let readable = readableAssets()
         let rest = await Task.detached(priority: .userInitiated) {
-            OpeningDays.rest(of: posts, assets: readable(), known: known)
+            OpeningDays.rest(
+                of: posts, assets: readable(), known: known,
+                opening: OpeningDoor.opening(of: posts)
+            )
         }.value
         scan.putFirst(rest.first.filter {
             !persisted.checkpoint.scoredAssetIDs.contains($0)

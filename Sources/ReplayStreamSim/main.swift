@@ -270,10 +270,11 @@ do {
     if let path = environment["REPLAY_SIM_FEED"] {
         struct Given: Encodable {
             var chapter: [String]; var told: [String]; var pages: [PostSpec]; var reached: Int
-            var knownAt: [String: Double]; var promisedAt: [String: Double]; var composedAt: [String: Double]
+            var opening: [PostSpec]; var openedAt: Double; var knownAt: [String: Double]; var promisedAt: [String: Double]; var composedAt: [String: Double]
         }
         let given = Given(
             chapter: played.chapter, told: played.told, pages: played.pages, reached: played.reached,
+            opening: played.opening, openedAt: played.openedAt,
             knownAt: played.knownAt, promisedAt: played.promisedAt, composedAt: played.composedAt
         )
         try! JSONEncoder().encode(given).write(to: URL(fileURLWithPath: path))

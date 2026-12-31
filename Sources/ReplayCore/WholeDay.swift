@@ -212,7 +212,7 @@ extension FeedRanker {
         fuller: inout FullerFeed, beyondTheDay: Bool = false, inItsJourney: Bool = false,
         assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
     ) -> [Int] {
-        guard !context.isFirstChapter, !RuleSwitches.isDisabled("rank.oneOutingOnePost"),
+        guard !context.isLeftInPieces, !RuleSwitches.isDisabled("rank.oneOutingOnePost"),
               !inItsJourney || !RuleSwitches.isDisabled("rank.journeyTakesItsDay") else { return [] }
         let book = DayBook(assetsByID: assetsByID, context: context)
         struct Piece {
@@ -415,7 +415,7 @@ extension FeedRanker {
         gone: Set<String>, fuller: inout FullerFeed,
         assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
     ) -> (posts: Int, pictures: Int) {
-        guard !context.isFirstChapter, let left = fuller.left,
+        guard !context.isLeftInPieces, let left = fuller.left,
               !RuleSwitches.isDisabled("full.tellsItsDay") else { return (0, 0) }
         let book = DayBook(assetsByID: assetsByID, context: context)
         let hidden = Set(context.feedState.readerChoices.hidden.flatMap(\.assetIDs))
@@ -429,8 +429,10 @@ extension FeedRanker {
         var shown = Set((context.postsCounted + fuller.rejoined + posts.map(\.spec)).flatMap(\.orderedAssetIDs))
             .union(hidden)
 
+        // Somebody waits for a first feed. What is behind its opening gets its day in the next pass.
+        let reach = context.isFirstChapter ? DeviceFeedDefaults.openingPosts : posts.count
         var hosts: [Int: [Int]] = [:]
-        for (at, post) in posts.enumerated() where mayBeCompleted(post.spec, book: book) {
+        for (at, post) in posts.enumerated().prefix(reach) where mayBeCompleted(post.spec, book: book) {
             for day in Set(post.spec.orderedAssetIDs.compactMap(book.day)) { hosts[day, default: []].append(at) }
         }
         /// The pictures shown on the days around one, which it may not repeat.

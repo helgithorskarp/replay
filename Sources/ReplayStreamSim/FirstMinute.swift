@@ -133,6 +133,8 @@ struct FirstMinute {
         /// The posts it was arranged around.
         var promised: Set<String>
         var missing = Set<String>()
+        /// Of the whole library. The app takes this one however many posts it has.
+        var isLast = false
     }
 
     func play(posts wanted: Int = 40) -> Outcome {
@@ -169,6 +171,8 @@ struct FirstMinute {
         var held: Making?
         var arrangedAt = 0
         var arrangedPosts = 0
+        /// The app arranges once more at the end of a pass, whatever is new by then.
+        var isOfAFirstFeed = true
         var queue: [PostSpec] = []
         /// When the arrangement began that made this queue.
         var queueBegan = 0.0
@@ -234,6 +238,16 @@ struct FirstMinute {
             let ready = isOpen && !isAll ? plan.ready(
                 looked: Set(known.keys), told: queue.flatMap(\.orderedAssetIDs)
             ) : Set(known.keys)
+            let began = clock()
+            defer {
+                if !isOpen {
+                    print(String(
+                        format: "arranged: %d looked at, %d posts, %.2f s of processor at %.1f s",
+                        known.count, making?.posts.count ?? 0,
+                        Double(clock() - began) / Double(CLOCKS_PER_SEC), now
+                    ))
+                }
+            }
             let output = self.arrange(
                 known.filter { ready.contains($0.key) }, promised,
                 queue.prefix(reader + 1).count { post in promised.contains { $0.id == post.id } },
@@ -241,6 +255,7 @@ struct FirstMinute {
             )
             trips = output.lensClusters.filter { $0.lens == .trip }.map(\.assetIDs)
             if isOpen { knownBefore = Set(known.keys) }
+            isOfAFirstFeed = !isOpen
             making = Making(
                 ready: now + took, looked: known.count,
                 posts: output.state.queue, startedAt: now,
@@ -249,8 +264,9 @@ struct FirstMinute {
                 worth: output.rankingResult.worth ?? [:],
                 known: Set(known.keys), promised: Set(promised.map(\.id))
             )
+            making?.isLast = isOpen && isAll
             if isOpen { outcome.rebuilds.append((now, now + took)) }
-            arrangedPosts = making?.posts.count ?? 0
+            arrangedPosts = OpeningDoor.choice(in: making?.posts ?? [])
             arrangedAt = known.count
         }
         /// The other takes of what the first posts show.
@@ -362,8 +378,10 @@ struct FirstMinute {
 
             if var made = making, made.ready <= now {
                 if !isOpen {
-                    let opening = made.posts.prefix(DeviceFeedDefaults.openingPosts)
+                    let opening = made.posts.prefix(OpeningDoor.opening(of: made.posts))
                     if !made.isRead {
+                        made.depth = OpeningDoor.opening(of: made.posts)
+                        making?.depth = made.depth
                         making?.isRead = true
                         making?.isNamed = cleared(made.posts) >= opening.count
                         read(opening)
@@ -372,7 +390,8 @@ struct FirstMinute {
                             + Set(first(made.fuller, of: made).values.joined())
                             .subtracting(measured).sorted().map(Job.crop)
                         let more = OpeningDays.rest(
-                            of: made.posts, assets: readable, known: made.known
+                            of: made.posts, assets: readable, known: made.known,
+                            opening: made.depth
                         )
                         making?.missing = Set(more.missing)
                         let first = Set(more.first)
@@ -380,7 +399,7 @@ struct FirstMinute {
                             + line.filter { !first.contains($0) }
                     }
                     let stands = door.stands(
-                        posts: made.posts.count, looked: made.looked, waited: now,
+                        posts: OpeningDoor.choice(in: made.posts), looked: made.looked, waited: now,
                         nothingIsLeft: nothingIsLeft
                     )
                     if !isFinishing, stands,
@@ -436,7 +455,7 @@ struct FirstMinute {
                         held = making
                         making = nil
                         if door.stands(
-                            posts: made.posts.count, looked: made.looked, waited: now,
+                            posts: OpeningDoor.choice(in: made.posts), looked: made.looked, waited: now,
                             nothingIsLeft: nothingIsLeft && made.looked == known.count
                         ), isFinishing, let ready = held {
                             open(on: ready)
@@ -462,7 +481,7 @@ struct FirstMinute {
                             window: configuration.occasionSpacingPositions
                         )
                     }
-                    if next.count < published {
+                    if next.count < published, !made.isLast {
                         making = nil
                     } else if cleared(next) >= min(next.count, published + (published < queue.count ? 0 : 1)) {
                         // Whoever stands at a post stays there when one behind them leaves.
@@ -479,7 +498,7 @@ struct FirstMinute {
             }
 
             if !isOpen, making == nil, let ready = held, door.stands(
-                posts: ready.posts.count, looked: ready.looked, waited: now,
+                posts: OpeningDoor.choice(in: ready.posts), looked: ready.looked, waited: now,
                 nothingIsLeft: false
             ), days.mayOpen(missing: ready.missing) {
                 outcome.finishing = now
@@ -532,7 +551,8 @@ struct FirstMinute {
             if making == nil {
                 if !isOpen {
                     if isDue { arrange(around: []) }
-                } else if now >= resumesAt, known.count > arrangedAt || !line.isEmpty {
+                } else if now >= resumesAt,
+                          known.count > arrangedAt || !line.isEmpty || isOfAFirstFeed {
                     let since = known.count - lookedBefore
                     let isWanted = known.count >= arrangedAt + PassRerunSchedule.worthAnother
                         && (queue.count - reader <= PassRerunSchedule.postsInHand || knowsMore())

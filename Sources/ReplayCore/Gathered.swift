@@ -32,9 +32,9 @@ extension FeedRanker {
         selected: inout [Int], prepared: inout [PreparedPost],
         assetsByID: [String: AssetRecord], context: RankingContext, withJourneys: Bool = true
     ) -> (gone: [Int], grown: [PostSpec]) {
-        // As `tellTogether`: a first feed does not wait for it. And what comes into a finished
-        // one is new, and has a place in front. In a month that was made in spring nobody
-        // would meet it.
+        // A first feed does not wait for it, because its opening stays as it is here. And what
+        // comes into a finished one is new, and has a place in front. In a month that was made
+        // in spring nobody would meet it.
         guard !context.isFirstChapter else { return ([], []) }
         // A month, a kind of picture and a ground go on until the last one is known. A journey
         // that has been looked at is over.

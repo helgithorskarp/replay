@@ -80,7 +80,7 @@ extension AppModel {
             || assetsByStableID[id]?.sourceHints.contains(.madeByReplay) == true
     }
 
-    /// Arranges the feed, and reads what its first `depth` posts want to show
+    /// Arranges the feed, and reads what its first `most` posts want to show
     /// before anybody can see them.
     ///
     /// Reading can take a photograph out (it was somebody's papers, or came
@@ -93,6 +93,7 @@ extension AppModel {
     /// - Parameter plan: the stories the library is being looked at by. Those that are only
     ///   begun are left out.
     /// - Parameter whole: posts that take in what is left of their days, read or not.
+    /// - Parameter fewer: asked of every arrangement, for one that needs less read than that.
     /// - Parameter settled: posts the reader already has. They are not read
     ///   again and not judged again, but for what has joined them.
     /// - Parameter placing: puts the posts in the order they will be shown in,
@@ -106,7 +107,8 @@ extension AppModel {
     ///   left out, and a finished feed owes what the next arrangement may bring.
     /// - Returns: nil when it was outdated, or the pass was called off half way.
     func rebuiltFeed(
-        readingThrough depth: Int,
+        readingThrough most: Int,
+        orOnly fewer: ([PostSpec]) -> Int = { _ in .max },
         asWholeFeed: Bool = false,
         libraryIsRead: Bool = true,
         around base: [PostSpec]? = nil,
@@ -159,7 +161,7 @@ extension AppModel {
         let couldFetch = mayFetchToRead
         var output = await arranged()
         var asked: Set<String> = []
-        var depth = depth
+        var depth = most
         // Nobody waits for the others any more. Those that are read are finished as always.
         var isShortened = false
         for round in 0..<4 {
@@ -170,6 +172,7 @@ extension AppModel {
                     theirs?.orderedAssetIDs.contains($0) != true && wasRefused($0)
                 } ?? theirs
             }
+            if !isShortened { depth = min(most, fewer(output.state.queue)) }
             let coming = output.state.queue.filter { !settled.contains($0.id) }
             let longer = output.state.queue.filter {
                 settled.contains($0.id) && had[$0.id]?.orderedAssetIDs != $0.orderedAssetIDs
@@ -245,6 +248,7 @@ extension AppModel {
                 .filter { picturesInDoubt.holdsBack($0, inLatest: true) }))
         }
         let whole = output.state.queue
+        if !isShortened { depth = min(most, fewer(whole)) }
         output.state.queue = withoutWhatCannotBeShown(whole, through: depth, had: had)
         writeDownWhatWasCut(from: whole, to: output.state.queue)
         keepWhatWasReached(since: promised, in: &output)

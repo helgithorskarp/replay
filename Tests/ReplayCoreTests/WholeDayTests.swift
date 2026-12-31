@@ -451,12 +451,25 @@ struct WholeDayTests {
         #expect(pictures(feed([one, two], leaving: [plain], choices: choices).after)[0] == ["a0", "a1", "a2"])
     }
 
-    /// A first feed is made of a few hundred pictures, and nobody waits for more.
-    @Test func aFirstFeedIsLeftAsItIs() {
+    /// Whoever opens the app for the first time meets a day out in one post, with what is
+    /// left of it. What stands behind the opening gets its day in the next pass.
+    @Test func aFirstFeedTellsItsDaysToo() {
         let one = Self.shots(3, "a", from: 0, axis: 0), two = Self.shots(3, "b", from: 60, axis: 8)
         let plain = Shot(id: "x", minute: 12, axis: 20, worth: 0.25)
-        let (before, after) = feed([one, two], leaving: [plain], first: true)
-        #expect(pictures(before) == pictures(after) && after.count == 2)
+        #expect(pictures(feed([one, two], leaving: [plain], first: true).after)
+            == pictures(feed([one, two], leaving: [plain]).after))
+
+        let days = (0...DeviceFeedDefaults.openingPosts).map {
+            Self.shots(3, "d\($0)", from: Double($0) * 1_440, axis: 0)
+        }
+        let left = days.indices.map {
+            Shot(id: "x\($0)", minute: Double($0) * 1_440 + 12, axis: 20 + $0, worth: 0.25)
+        }
+        func full(_ first: Bool) -> [Bool] {
+            feed(days, leaving: left, first: first).after.map { $0.orderedAssetIDs.count == 4 }
+        }
+        #expect(full(false) == days.map { _ in true })
+        #expect(full(true) == days.indices.map { $0 < DeviceFeedDefaults.openingPosts })
     }
 
     // MARK: - What is left of a day

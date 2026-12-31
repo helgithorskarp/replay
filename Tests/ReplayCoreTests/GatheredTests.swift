@@ -883,9 +883,7 @@ struct GatheredTests {
     /// Somebody turned pages while the feed was made again: what they saw alone comes back
     /// alone, and what had joined it is still there.
     @Test func whatTheReaderReachedComesBackAndTheRestStays() throws {
-        var input = life(babyDays: 0..<14)
-        input.isFirstChapter = true
-        let sketch = ReplayPipeline.run(input).state, first = sketch.queue
+        let sketch = ReplayPipeline.run(life(babyDays: 0..<14).firstFeedInPieces()).state, first = sketch.queue
         #expect(ofTheBaby(first).count > 10)
         func open(_ depth: Int) -> StreamingRevealState {
             StreamingRevealPolicy.open(

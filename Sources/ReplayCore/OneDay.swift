@@ -27,10 +27,9 @@ extension FeedRanker {
             candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
             assetsByID: assetsByID, context: context
         )
-        // The door of a first feed counts its posts, and waits until every word in the first
-        // ones is read. One picture more among them, and it opened a second later. What
-        // nobody has reached by then is told together in the pass that comes right after.
-        guard !context.isFirstChapter else { return gone }
+        // A first feed too: what it opens with is promised and stays as it is. Its door counts
+        // what a post was made of, so nobody waits longer for it (`OpeningDoor.choice`).
+        guard !context.isLeftInPieces else { return gone }
         let state = context.feedState, choices = state.readerChoices
         // Somebody gave a heart to a day told in one post, and this feed cuts it in two again.
         // The posts that show nothing but what it held are that post, with its id, its opener
@@ -278,7 +277,7 @@ extension FeedRanker {
         candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
         assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
     ) -> [Int] {
-        guard !context.isFirstChapter, !RuleSwitches.isDisabled("rank.oneMinuteOnePost")
+        guard !context.isLeftInPieces, !RuleSwitches.isDisabled("rank.oneMinuteOnePost")
         else { return [] }
         let state = context.feedState, choices = state.readerChoices
         func isFree(_ index: Int) -> Bool {
@@ -608,4 +607,11 @@ extension FeedRanker {
     static func parts(of spec: PostSpec) -> [PostSpec] {
         spec.madeOf.flatMap { $0.count > 1 ? $0 : nil } ?? [spec]
     }
+}
+
+extension RankingContext {
+    /// Whether the days of a first feed stay in the posts they were cut into, as they once did.
+    static let firstFeedsAreWhole = FeedRanker.EditorOverrides.double("FIRST_REPAIRS", 1) > 0
+
+    var isLeftInPieces: Bool { isFirstChapter && !Self.firstFeedsAreWhole }
 }

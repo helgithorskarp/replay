@@ -688,12 +688,10 @@ struct OneDayTests {
         #expect(pictures(try feed([bird, alone("two", 12.5, 0, off: 1)])) == together)
     }
 
-    /// A first feed opens when the words in its first posts are read, and is not kept
-    /// waiting for those in one picture more.
-    @Test func aFirstFeedDoesNotWaitForIt() throws {
+    /// What a first feed opens with is promised, and nobody puts it together later.
+    @Test func aFirstFeedTellsADayOnceToo() throws {
         let day = [alone("one", 12, 0), alone("two", 12.5, 0, off: 1)]
-        #expect(try feed(day, first: true).count == 2)
-        #expect(try feed(day).count == 1)
+        #expect(pictures(try feed(day, first: true)) == together)
     }
 
     // MARK: - A trip or a holiday
@@ -1013,9 +1011,7 @@ struct OneDayTests {
     /// The first feed, and what a rebuild makes of it that began when three posts of it
     /// were promised.
     private func joinedWhileReading() -> (first: [PostSpec], second: [PostSpec]) {
-        var input = noonAndEvening(10)
-        input.isFirstChapter = true
-        let sketch = ReplayPipeline.run(input).state
+        let sketch = ReplayPipeline.run(noonAndEvening(10).firstFeedInPieces()).state
         var again = noonAndEvening(10)
         again.feedState = FeedState().carryingPipelineResult(sketch)
         again.feedState.queue = Array(sketch.queue.prefix(3))
@@ -1096,9 +1092,7 @@ struct OneDayTests {
 
     /// The first feed tells the night with the afternoon, and the next one with its evening.
     private func nightsWhileReading() -> (first: [PostSpec], second: [PostSpec]) {
-        var input = nights()
-        input.isFirstChapter = true
-        let sketch = ReplayPipeline.run(input).state
+        let sketch = ReplayPipeline.run(nights().firstFeedInPieces()).state
         var again = nights()
         again.feedState = FeedState().carryingPipelineResult(sketch)
         again.feedState.queue = Array(sketch.queue.prefix(3))
@@ -1268,9 +1262,7 @@ struct OneDayTests {
     /// they are looking at. That one stays as they see it, and what would have joined it
     /// stands right behind it.
     @Test func aFeedMadeAnewUnderTheReaderLosesNobody() throws {
-        var input = noonAndEvening(10)
-        input.isFirstChapter = true
-        let first = ReplayPipeline.run(input).state
+        let first = ReplayPipeline.run(noonAndEvening(10).firstFeedInPieces()).state
         let anew = ReplayPipeline.run(noonAndEvening(10)).state
         #expect(first.queue.count == 20)
         #expect(anew.queue.count == 10)
@@ -1537,12 +1529,27 @@ struct OneDayTests {
     /// What sees to the opening looks at it whether or not two posts further down are one.
     @Test func aJoinArrangesNoOpening() {
         for days in 1...4 {
-            var input = noonAndEvening(days)
+            let input = noonAndEvening(days)
             let joined = ReplayPipeline.run(input).rankingResult
-            input.isFirstChapter = true
-            let apart = ReplayPipeline.run(input).rankingResult
+            let apart = ReplayPipeline.run(input.firstFeedInPieces()).rankingResult
             #expect(joined.posts.count < apart.posts.count)
             #expect(joined.arrangedOpening == apart.arrangedOpening)
         }
+    }
+}
+
+extension ReplayPipelineInput {
+    /// The first feed of this library, while no two of its pictures seemed to have anything in
+    /// common: every occasion has a post of its own.
+    func firstFeedInPieces() -> ReplayPipelineInput {
+        var input = self
+        input.isFirstChapter = true
+        for (at, asset) in assets.enumerated() {
+            guard let length = signals[asset.stableID]?.featureVector.count else { continue }
+            var vector = [Double](repeating: 0, count: length)
+            vector[at] = 1
+            input.signals[asset.stableID]?.featureVector = vector
+        }
+        return input
     }
 }

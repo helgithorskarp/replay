@@ -42,6 +42,30 @@ struct OpeningDoorTests {
         #expect(door.stands(posts: plenty, looked: 300, waited: 30, nothingIsLeft: false))
     }
 
+    private func feed(_ parts: [Int]) -> [PostSpec] {
+        parts.enumerated().map { at, count in
+            var post = HardDaysTests.post("p\(at)")
+            if count > 0 { post.madeOf = (0..<count).map { HardDaysTests.post("p\(at)-\($0)") } }
+            return post
+        }
+    }
+
+    @Test("Posts that were told together keep nobody waiting for others in their place")
+    func whatWasJoinedIsStillAChoice() {
+        #expect(OpeningDoor.choice(in: feed(Array(repeating: 0, count: 12))) == 12)
+        #expect(OpeningDoor.choice(in: feed([3, 1, 2] + Array(repeating: 0, count: 9))) == 15)
+        // Eight are promised, and seven are not eight.
+        #expect(OpeningDoor.choice(in: feed([3, 3, 3, 3, 0, 0, 0])) == 7)
+    }
+
+    @Test("A feed of longer posts opens when as much of it is read as of one with short ones")
+    func longerPostsAreFewerToRead() {
+        #expect(OpeningDoor.opening(of: feed(Array(repeating: 0, count: 12))) == 8)
+        #expect(OpeningDoor.opening(of: feed([0, 0, 3, 0, 0, 0, 0, 0, 0])) == 6)
+        #expect(OpeningDoor.opening(of: feed([4, 4, 4, 0, 0, 0, 0, 0])) == 5)
+        #expect(OpeningDoor.opening(of: feed([2, 0])) == 8)
+    }
+
     @Test("Who has waited longer is given less to choose from, never less than was promised")
     func thereIsALimit() {
         let promised = DeviceFeedDefaults.openingPosts
