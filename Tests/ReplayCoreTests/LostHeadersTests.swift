@@ -42,10 +42,11 @@ struct LostHeadersTests {
 
     // MARK: - Pictures somebody picked for the app
 
-    /// What is as tall as a screen is still a saved picture, whoever chose it.
+    /// What is as tall as a screen is still a saved picture, whoever chose it. A screenshot
+    /// among them says nothing about the others.
     @Test("Whoever taps a few pictures one by one has vouched for each", arguments: [
         (20, 0, true, ["card"]), (20, 0, false, ["card", "sent"]),
-        (20, 1, true, ["card", "sent"]), (44, 0, true, ["card", "sent"]),
+        (20, 1, true, ["card"]), (43, 9, true, ["card"]), (44, 0, true, ["card", "sent"]),
     ] as [(Int, Int, Bool, Set<String>)])
     func theyWereChosen(own: Int, screens: Int, areAll: Bool, accused left: Set<String>) {
         var input = ReplayPipelineInput(

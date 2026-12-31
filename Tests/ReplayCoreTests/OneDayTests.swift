@@ -941,7 +941,11 @@ struct OneDayTests {
                 look[62] = asset.hasCameraMetadata == false ? 1 : 0
                 look[63] = day < 8 && day % 2 == 0 ? 0.5 : 0
                 signals[asset.stableID] = VisionSignals(
-                    assetID: asset.stableID, aestheticScore: 0.5, featureVector: look
+                    assetID: asset.stableID, aestheticScore: 0.5,
+                    isUtility: asset.isScreenshot,
+                    sceneLabels: asset.isScreenshot
+                        ? ["document", "screenshot"].map { SceneLabel($0, confidence: 0.9) } : [],
+                    featureVector: look
                 )
             }
             var input = InventedRoll.input(assets: assets, signals: signals)
@@ -955,6 +959,12 @@ struct OneDayTests {
         }
         #expect(told(assets) == Set(assets.map(\.stableID)))
         #expect(told(assets, werePicked: false).count < 4)
+        // One of a screen among them is not told, and speaks against no other.
+        var screen = assets[5]
+        screen.stableID = "roll-12-0"
+        screen.creationDate += 90 * 86_400
+        (screen.pixelWidth, screen.pixelHeight, screen.isScreenshot) = (1179, 2556, true)
+        #expect(told(assets + [screen]) == Set(assets.map(\.stableID)))
         let takes = assets.prefix(4).map { asset in
             var take = asset
             take.stableID += "-again"

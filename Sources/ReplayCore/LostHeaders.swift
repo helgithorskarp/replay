@@ -99,10 +99,10 @@ struct LostHeaders: Sendable {
             ) > Self.hardlyAnySigned
     }
 
-    /// Whoever gives the app a screenshot or hundreds of pictures drew a finger over whole
-    /// rows, and vouched for none of them.
+    /// Whoever gives the app hundreds of photographs drew a finger over whole rows, and vouched
+    /// for none of them. A screenshot among a few says nothing about the others.
     static func wereTappedOneByOne(_ assets: [AssetRecord]) -> Bool {
-        assets.count <= mostChosen && !assets.contains(where: \.isScreenshot)
+        assets.count { !$0.isScreenshot } <= mostChosen
             && !RuleSwitches.isDisabled("provenance.chosenByHand")
     }
 

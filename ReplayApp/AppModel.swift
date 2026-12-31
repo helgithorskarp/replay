@@ -838,6 +838,7 @@ final class AppModel {
         case .denied, .restricted:
             phase = .permissionDenied
         case .authorized, .limited:
+            beginAgainWithAll(listed: photoLibrary.visibleAssetCount)
             await openLibrary()
         @unknown default:
             phase = .permissionDenied
@@ -1009,6 +1010,8 @@ final class AppModel {
             return
         }
         libraryLooksEmpty = false
+        // A first feed is made by a pass that began as one.
+        if beginAgainWithAll(listed: assets.count) { return retainPendingIndexReason(.initial) }
 
         // Deferred assets go back into the plan together, and only on a pass that may
         // use the network; a local-only pass could not read them. They leave

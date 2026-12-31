@@ -81,6 +81,51 @@ extension AppModel {
         }
     }
 
+    /// Somebody gave the app a few photographs and lets it see all of them now. The few were a
+    /// taste: a feed that only grew from them would go on telling a day by the one picture it
+    /// knew. So they get the first feed that a new reader gets (`makeFirstChapter`), with its
+    /// wait of half a minute, and the rest of the library follows behind them. What they loved,
+    /// put away and have read stays, and nothing is looked at twice.
+    ///
+    /// Whoever only picks some more keeps the feed they have.
+    ///
+    /// - Parameter count: how many photographs there are now.
+    /// - Returns: whether a first feed has to be made.
+    @discardableResult
+    func beginAgainWithAll(listed count: @autoclosure () -> Int) -> Bool {
+        guard persisted.checkpoint.libraryFingerprint == Self.chosenLibrary,
+              photoAuthorization == .authorized,
+              persisted.checkpoint.lastCompletedAt != nil
+                || persisted.feedState.streamingReveal?.isOpen == true else { return false }
+        // Once. A new photograph next month is no reason to do it then.
+        persisted.checkpoint.libraryFingerprint = ""
+        guard count() > persisted.assets.count else {
+            saveSoon()
+            return false
+        }
+        persisted.feedState.startsAgain(at: .now)
+        persisted.feedState.streamingReveal = nil
+        persisted.checkpoint.lastCompletedAt = nil
+        persisted.checkpoint.hasDeferredLibraryChange = false
+        persisted.checkpoint.unrankedAssetIDs = nil
+        persisted.checkpoint.arrangedInPartAssetIDs = nil
+        persisted.checkpoint.shortened = nil
+        persisted.checkpoint.metInPart = nil
+        revealedSpecsByID.removeAll()
+        hasStableFirstFeed = false
+        // Undo has no place in the new one.
+        refillTask?.cancel()
+        refillIsOwed = false
+        justHidden = nil
+        cancelShare()
+        playback.suspendVideoPlayback()
+        playback.transitionMusic(to: nil)
+        setQueue([])
+        openVisit()
+        phase = .indexing
+        return true
+    }
+
     /// Before the first frame: photographs deleted since the last visit, asked
     /// only of the ones the feed would show. Bounded, because the library can
     /// be slow to answer right after a restart and the feed is not.

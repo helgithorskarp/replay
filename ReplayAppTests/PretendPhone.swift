@@ -36,6 +36,8 @@ final class PretendPhone {
     // The library.
     var inLibrary: Set<String> = []
     var takenToday: Set<String> = []
+    /// `limited` when somebody has picked the photographs in it one by one.
+    var access = "all"
     /// No photograph has writing on it. Reading takes a simulator a second for each.
     var readsNothing = false
     /// Who looks at the photographs, where it is not the app's own.
@@ -94,7 +96,7 @@ final class PretendPhone {
 
     func writeLibrary() {
         var script: [String: Any] = [
-            "access": "all", "only": inLibrary.sorted(), "today": takenToday.sorted(),
+            "access": access, "only": inLibrary.sorted(), "today": takenToday.sorted(),
         ]
         script["fetch"] = iCloud
         guard let data = try? JSONSerialization.data(withJSONObject: script) else { return }
