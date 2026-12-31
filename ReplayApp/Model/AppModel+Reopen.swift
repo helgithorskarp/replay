@@ -6,6 +6,25 @@ import ReplayCore
 /// there is a page to draw them on: reading the index and laying out the feed take
 /// as long as fetching them, and neither needs the other.
 extension AppModel {
+    /// Which page of the post they are at, for a launch that goes on where they were: iOS ends
+    /// the app behind their back, and the ninth picture of an evening is a place too.
+    static let resumePageDefaultsKey = "replay.resumePage"
+
+    func keepThePage(of postID: String) {
+        UserDefaults.standard.set(
+            [postID, String(carouselPage(for: postID))], forKey: Self.resumePageDefaultsKey
+        )
+    }
+
+    /// Called once, at launch. A new visit opens every post on its first page again.
+    func goBackToThePage(of postID: String?) {
+        guard let postID, !postID.isEmpty,
+              let kept = UserDefaults.standard.stringArray(forKey: Self.resumePageDefaultsKey),
+              kept.count == 2, kept[0] == postID, let page = Int(kept[1]), page > 0
+        else { return }
+        recordCarouselPage(page, for: postID)
+    }
+
     /// The page the reader is on, for the next launch. The names of its photographs
     /// and their size, never a picture.
     struct LastPage: Codable {
@@ -58,8 +77,7 @@ extension AppModel {
     /// a new visit that is another page than the last one.
     func fetchOpeningPage() {
         guard devicePixels != nil else { return }
-        let posts = readablePosts
-        guard let id = launchOpening(in: posts.map(\.id)).postID ?? posts.first?.id
+        guard let id = launchOpening(in: readablePosts.map(\.id)).postID ?? openingPostID
         else { return }
         fetchForThePage(
             Array(photographsToFetch(postID: id, page: carouselPage(for: id))

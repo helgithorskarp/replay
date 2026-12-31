@@ -54,6 +54,7 @@ final class ComingBackTests: XCTestCase {
         addTeardownBlock { @MainActor in
             // These models are not the app's, and must not write its index.
             model.pendingSaveTask?.cancel()
+            UserDefaults.standard.removeObject(forKey: AppModel.lastPostAboveDefaultsKey)
         }
         return model
     }
@@ -155,10 +156,55 @@ final class ComingBackTests: XCTestCase {
         model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-72 * hour))
         XCTAssertEqual(
             ids(model),
-            ["post-4", "post-2", "post-3", "post-5", "post-0", "post-1"]
+            ["post-0", "post-1", "post-4", "post-2", "post-3", "post-5"]
         )
         XCTAssertEqual(model.visitNumber, 1)
         XCTAssertEqual(model.launchOpening(in: ids(model)), .top)
+        XCTAssertEqual(model.openingPostID, "post-4", "and what they read is above it")
+    }
+
+    /// Yesterday's posts stand above the one of today. The top of the feed is where the visit
+    /// opened, also when that post is hidden.
+    @MainActor
+    func testTheTopOfAVisitIsWhereItOpened() {
+        let model = finishedModel(posts: 8)
+        for index in 0..<3 { model.didShowPost(id: "post-\(index)") }
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-24 * hour))
+        XCTAssertEqual(ids(model), (0..<8).map { "post-\($0)" })
+        let place = { UserDefaults.standard.string(forKey: AppModel.resumePostIDDefaultsKey) }
+        XCTAssertEqual(place(), "post-3")
+        XCTAssertEqual(model.postsAboveTheOpening, 3)
+        model.requestBackToTop()
+        XCTAssertEqual(model.requestedVisiblePostID, "post-3")
+        model.hide(post: model.posts[3])
+        XCTAssertEqual(model.openingPostID, "post-4")
+        // Nobody has read anything since. The day after there is nothing new to put above.
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-24 * hour))
+        XCTAssertEqual(model.openingPostID, "post-4")
+    }
+
+    /// Nobody gives a feed that is still being made another order, and the first post they have
+    /// not read is of a funeral. The visit begins with the next one.
+    @MainActor
+    func testAVisitToAGrowingFeedOpensOnNoHardDayEither() {
+        let model = finishedModel()
+        for index in 0..<4 {
+            model.persisted.signals["asset-2-\(index)"]?.sceneLabels = [
+                SceneLabel("grave", confidence: 0.5)
+            ]
+        }
+        var reveal = StreamingRevealState()
+        (reveal.isOpen, reveal.seenDepth) = (true, 2)
+        model.persisted.feedState.streamingReveal = reveal
+        for index in 0..<2 { model.didShowPost(id: "post-\(index)") }
+        model.persisted.checkpoint.lastCompletedAt = nil
+        XCTAssertTrue(model.feedIsProvisional)
+        model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-24 * hour))
+        XCTAssertEqual(ids(model), (0..<6).map { "post-\($0)" }, "in the order it had")
+        XCTAssertEqual(model.openingPostID, "post-3")
+        XCTAssertEqual(
+            UserDefaults.standard.string(forKey: AppModel.resumePostIDDefaultsKey), "post-3"
+        )
     }
 
     /// The photographs of yesterday are of a funeral. They keep their place, and the
@@ -250,8 +296,11 @@ final class ComingBackTests: XCTestCase {
         let model = finishedModel()
         model.didShowPost(id: "post-3")
         model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-7 * hour))
-        XCTAssertEqual(ids(model).last, "post-3")
-        XCTAssertEqual(ids(model).first, "post-0")
+        // Of all six only that one stands above the page the visit opens on.
+        XCTAssertEqual(ids(model).first, "post-3")
+        XCTAssertEqual(ids(model)[1], "post-0")
+        XCTAssertEqual(model.openingPostID, "post-0")
+        XCTAssertEqual(ids(model).last, "post-5")
     }
 
     // MARK: A heart
@@ -326,10 +375,13 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(
             arrived(), ["post-1", "post-2", "back", "post-3", "post-4", "post-5"]
         )
-        // Whoever has not come to it by the next visit still finds it before what they read.
+        // Whoever has not come to it by the next visit still finds it below the opening,
+        // and what they read above it.
         model.persisted.feedState.queue = left + [back]
         model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-7 * hour))
-        XCTAssertEqual(ids(model).last, "post-1")
+        XCTAssertEqual(ids(model).first, "post-1")
+        XCTAssertEqual(model.openingPostID, "post-2")
+        XCTAssertEqual(ids(model).last, "back")
         // And then they have.
         model.didShowPost(id: "back")
         XCTAssertEqual(arrived(), left.map(\.id))

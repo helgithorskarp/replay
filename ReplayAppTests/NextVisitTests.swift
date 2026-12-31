@@ -568,7 +568,7 @@ final class NextVisitTests: XCTestCase {
         await catchUp(model)
         let day = told(model, 2)
         XCTAssertEqual(day.count, 2)
-        XCTAssertTrue(day.contains(all(of: 2)))
+        XCTAssertTrue(day.contains { Set($0).isSuperset(of: ["2-0", "2-1"]) }, "\(day)")
         XCTAssertGreaterThanOrEqual(day.joined().count, 20)
         for other in 4..<days { XCTAssertEqual(told(model, other), [["\(other)-0", "\(other)-1"]]) }
         assertNothingTwice(model)

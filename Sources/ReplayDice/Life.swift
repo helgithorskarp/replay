@@ -216,17 +216,23 @@ struct Life {
         }
     }
 
-    /// A visit on some day: the order it is read in.
+    /// A visit on some day: the order it is read in, and the post it opens on.
     mutating func arrange() {
         let before = state.queue
-        let after = VisitOrder.arrange(
+        let visit = VisitOrder.visit(
             queue: before, assets: known, tellingHistory: state.tellingHistory,
-            readThroughAt: state.readThroughAt, lastVisitAt: lastVisit, now: library.now, deviceTimeZone: library.deviceTimeZone
+            readThroughAt: state.readThroughAt, lastVisitAt: lastVisit,
+            longestPause: world.configuration.feedResumeWindow, now: library.now, deviceTimeZone: library.deviceTimeZone
         )
+        let after = visit.posts
         if after.map(\.id).sorted() != before.map(\.id).sorted() { fail("a visit loses a post", "") }
+        // What they read the last time, and nothing else, stands above the opening.
+        let opening = after.firstIndex { $0.id == visit.opensOn } ?? 0
+        if let post = after.prefix(opening).first(where: isNew) { fail("unread post above the opening", post.id) }
+        if opening * 2 > after.count { fail("most of the feed stands above the opening", "\(opening) of \(after.count)") }
         // Only this day in another year may stand in front although it was read.
         var sawRead = false
-        for post in after.dropFirst() {
+        for post in after.dropFirst(opening + 1) {
             if wasRead(post), !hasGrown(post) { sawRead = true } else if sawRead, isNew(post) {
                 fail("read post before an unread one", post.id)
                 break

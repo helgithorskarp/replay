@@ -327,7 +327,10 @@ final class ListenerTests: XCTestCase {
     /// being turned, it goes too, and it stays while only the rest of the feed changes.
     func testWhereAHeartWentIsNotSaidOverAnotherPost() async throws {
         let store = UserDefaults.standard
-        let keys = [FeedMessages.hasReadKeptKey, FeedMessages.timesKeptKey, "replay.resumePostID"]
+        let keys = [
+            FeedMessages.hasReadKeptKey, FeedMessages.timesKeptKey, "replay.resumePostID",
+            AppModel.lastPostAboveDefaultsKey,
+        ]
         let before = keys.map(store.object)
         defer { for (key, value) in zip(keys, before) { store.set(value, forKey: key) } }
         let first = post("a", ["1"]), last = post("d", ["4"])

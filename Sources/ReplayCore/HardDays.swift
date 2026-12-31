@@ -87,7 +87,7 @@ public struct HardDays: Sendable {
             ? [] : signals.keys.compactMap { assets[$0]?.creationDate }.sorted()
     }
 
-    func isHard(_ post: PostSpec) -> Bool { isHard(post.orderedAssetIDs) }
+    public func isHard(_ post: PostSpec) -> Bool { isHard(post.orderedAssetIDs) }
 
     /// The one question that the song, the visit, a new feed and the wait ask of a post.
     func isHard(_ pictures: [String]) -> Bool {

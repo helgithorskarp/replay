@@ -374,6 +374,7 @@ final class AppModel {
         launchLastActiveAt = stamp > 0
             ? Date(timeIntervalSince1970: stamp)
             : nil
+        goBackToThePage(of: launchResumePostID)
     }
 
     /// Written by `FeedView` through `@AppStorage`; read here, once, at launch.
@@ -1687,6 +1688,7 @@ final class AppModel {
         let leftID = onScreenPostID
         onScreenPostID = id
         readerIsAtTheEnd = false
+        if leftID != id { keepThePage(of: id) }
         // While the feed is still being built, a page that put itself on screen locks
         // nothing until the reader has moved. In a finished feed the page on screen is
         // being read, unless this is a background launch.
@@ -1735,6 +1737,7 @@ final class AppModel {
     func recordCarouselPage(_ index: Int, for postID: String) {
         cancelShare(unlessShowing: postID, page: index)
         guard index >= 0 else { return }
+        defer { if postID == onScreenPostID { keepThePage(of: postID) } }
         // Page 0 is the default, so it is only recorded for a post that already has a
         // remembered page.
         guard index != 0 || carouselPages[postID] != nil else { return }
@@ -1747,9 +1750,9 @@ final class AppModel {
         carouselPages.removeValue(forKey: evicted)
     }
 
-    /// "Back to the top", from the wordmark and the closing card.
+    /// "Back to the top", from the wordmark and the closing card: to where this visit opened.
     func requestBackToTop() {
-        requestVisiblePost(posts.first?.id)
+        requestVisiblePost(openingPostID)
     }
 
     func requestVisiblePost(_ id: String?) {

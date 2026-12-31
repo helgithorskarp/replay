@@ -60,6 +60,8 @@ struct FeedLesson: ViewModifier {
         let isClip = planned.indices.contains(page) && planned[page].clip {
             model.assetRecord(for: $0)?.mediaType == .video
         } != nil
+        // What they read the last time stands above the post they opened on, and teaches nothing.
+        let position = position - model.postsAboveTheOpening
         let lesson = Self.next(on: page, of: pages, at: position) { key in
             switch key {
             // Without movement there is nothing to show.

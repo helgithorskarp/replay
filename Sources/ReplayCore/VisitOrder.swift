@@ -7,7 +7,8 @@ import Foundation
 /// photographs taken since they were last here, then everything they have not
 /// read in the order it already had, then what they have read, longest ago
 /// first. A hard day keeps its place in this and never opens the visit
-/// (`HardDays`). A feed that is made anew for somebody who had read most of the old one
+/// (`HardDays`). What they read the last time stands above the post it opens on
+/// (`visit`). A feed that is made anew for somebody who had read most of the old one
 /// begins at its beginning instead (`FeedState.startsAgain`).
 ///
 /// Everything here is a pure function of its arguments. No post is lost and
@@ -107,7 +108,67 @@ public enum VisitOrder {
         now: Date,
         deviceTimeZone: TimeZone
     ) -> [PostSpec] {
-        guard !RuleSwitches.isDisabled("feed.visitOrder") else { return queue }
+        ordered(
+            queue: queue, assets: assets, signals: signals, tellingHistory: tellingHistory,
+            readThroughAt: readThroughAt, lastVisitAt: lastVisitAt, now: now,
+            deviceTimeZone: deviceTimeZone
+        ).posts
+    }
+
+    /// The same order, and what they read in their last visit stands right above the post that
+    /// the new one opens on, in the order they read it. Whoever looks for a post of yesterday
+    /// turns back to it, as they would have done yesterday, and need not go through the whole
+    /// feed. Never more than half of the feed stands above, and nothing does when nothing is
+    /// unread: then the feed begins again.
+    ///
+    /// - Parameter longestPause: two posts read further apart than this were read in two visits.
+    /// - Returns: the feed, and the post the visit opens on.
+    public static func visit(
+        queue: [PostSpec],
+        assets: [String: AssetRecord],
+        signals: [String: VisionSignals] = [:],
+        tellingHistory: [String: [TellingRecord]],
+        readThroughAt: Date? = nil,
+        lastVisitAt: Date?,
+        longestPause: TimeInterval,
+        now: Date,
+        deviceTimeZone: TimeZone
+    ) -> (posts: [PostSpec], opensOn: String?) {
+        let (posts, read, isReadThrough) = ordered(
+            queue: queue, assets: assets, signals: signals, tellingHistory: tellingHistory,
+            readThroughAt: readThroughAt, lastVisitAt: lastVisitAt, now: now,
+            deviceTimeZone: deviceTimeZone
+        )
+        let opening = posts.first?.id
+        guard !isReadThrough, !RuleSwitches.isDisabled("visit.lastVisitAbove") else {
+            return (posts, opening)
+        }
+        var above: [PostSpec] = []
+        var next: Date?
+        for (date, post) in read.reversed() where post.id != opening {
+            guard above.count < posts.count / 2, date > .distantPast,
+                  next.map({ $0.timeIntervalSince(date) <= longestPause }) ?? true
+            else { break }
+            above.append(post)
+            next = date
+        }
+        let ids = Set(above.map(\.id))
+        return (above.reversed() + posts.filter { !ids.contains($0.id) }, opening)
+    }
+
+    /// The order of a visit, what of it was read, the oldest reading first, and whether that is
+    /// all there is.
+    private static func ordered(
+        queue: [PostSpec],
+        assets: [String: AssetRecord],
+        signals: [String: VisionSignals],
+        tellingHistory: [String: [TellingRecord]],
+        readThroughAt: Date?,
+        lastVisitAt: Date?,
+        now: Date,
+        deviceTimeZone: TimeZone
+    ) -> (posts: [PostSpec], read: [(date: Date, post: PostSpec)], isReadThrough: Bool) {
+        guard !RuleSwitches.isDisabled("feed.visitOrder") else { return (queue, [], true) }
         // Nobody is offered a day twice, whichever feed they read it in.
         var readAt = readDates(queue: queue, tellingHistory: tellingHistory)
         let hardDays = HardDays(assets: assets, signals: signals)
@@ -166,7 +227,7 @@ public enum VisitOrder {
         if let opener = result.firstIndex(where: { !hardDays.isHard($0) }), opener > 0 {
             result.insert(result.remove(at: opener), at: 0)
         }
-        return result
+        return (result, read.map { ($0.date, $0.post) }, recent.isEmpty && unread.isEmpty)
     }
 
     /// Every photograph that was on the screen, in whichever post.

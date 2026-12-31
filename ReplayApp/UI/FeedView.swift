@@ -187,7 +187,7 @@ struct FeedView: View {
                         } ?? opening.postID
                             // See `AppModel.openVisit`.
                             ?? postIDs.first { model.visitNumber > 0 && $0 == resumePostID }
-                            ?? postIDs.first
+                            ?? model.openingPostID
                         visiblePostID = initialID
                         model.markFeedOpen(
                             postID: initialID,

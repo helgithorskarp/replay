@@ -94,6 +94,75 @@ struct VisitOrderTests {
         #expect(order.map(\.id) == ["c", "e", "f", "b", "d", "a"])
     }
 
+    // MARK: What they read the last time
+
+    private func visit(
+        _ posts: [PostSpec], daysAgo: [String: Double] = [:], read: [(PostSpec, Double?)]
+    ) -> (posts: [String], opensOn: String?) {
+        let visit = VisitOrder.visit(
+            queue: posts, assets: records(posts, daysAgo: daysAgo),
+            tellingHistory: history(read), lastVisitAt: now.addingTimeInterval(-day),
+            longestPause: day / 4, now: now, deviceTimeZone: zone
+        )
+        return (visit.posts.map(\.id), visit.opensOn)
+    }
+
+    /// Yesterday they went from the first post to the fourth. Today the fifth is on the screen,
+    /// and whoever turns back finds the fourth. What they read last week stands at the end.
+    @Test
+    func whatWasReadInTheLastVisitStandsRightAboveTheNext() {
+        let posts = "abcdefghij".map { post(String($0)) }
+        let order = visit(posts, read: [
+            (posts[8], 7), (posts[9], 7.01),
+            (posts[0], 1.03), (posts[1], 1.02), (posts[2], 1.01), (posts[3], 1),
+        ])
+        #expect(order.posts == ["a", "b", "c", "d", "e", "f", "g", "h", "j", "i"])
+        #expect(order.opensOn == "e")
+    }
+
+    /// Six hours lie between two visits, and what was read before them belongs to the first.
+    @Test
+    func aPauseEndsWhatWasReadTheLastTime() {
+        let posts = "abcdefgh".map { post(String($0)) }
+        let order = visit(posts, read: [
+            (posts[0], 1.6), (posts[1], 1.55), (posts[2], 1.2), (posts[3], 1),
+        ])
+        #expect(order.posts == ["c", "d", "e", "f", "g", "h", "a", "b"])
+        #expect(order.opensOn == "e")
+    }
+
+    /// They have read nearly all of it in one evening. There is a feed below all the same, and
+    /// the first thing they read is the first to come back.
+    @Test
+    func neverMoreThanHalfOfTheFeedStandsAbove() {
+        let posts = "abcdefgh".map { post(String($0)) }
+        let read = posts.prefix(7).enumerated().map { ($1, Optional(1.07 - Double($0) / 100)) }
+        let order = visit(posts, read: read)
+        #expect(order.posts == ["d", "e", "f", "g", "h", "a", "b", "c"])
+        #expect(order.opensOn == "h")
+        // Nothing is left to read, and the feed begins again.
+        let all = visit(Array(posts.prefix(7)), read: read)
+        #expect(all.posts == ["a", "b", "c", "d", "e", "f", "g"])
+        #expect(all.opensOn == "a")
+    }
+
+    /// What has something new in it is met again, and nothing gets lost or doubled.
+    @Test
+    func aPostThatGrewSinceTheyReadItStandsBelow() {
+        let posts = "abcdef".map { post(String($0)) }
+        let read: [(PostSpec, Double?)] = [(posts[0], 1.01), (posts[1], 1)]
+        var state = FeedState(queue: posts, tellingHistory: history(read))
+        state.queue[1].orderedAssetIDs.append("b-late")
+        let visit = VisitOrder.visit(
+            queue: state.queue,
+            assets: records(posts).merging(records([post("late", assets: ["b-late"])], daysAgo: ["late": 0.5])) { $1 },
+            tellingHistory: state.tellingHistory, lastVisitAt: now.addingTimeInterval(-day),
+            longestPause: day / 4, now: now, deviceTimeZone: zone
+        )
+        #expect(visit.posts.map(\.id) == ["a", "b", "c", "d", "e", "f"])
+        #expect(visit.opensOn == "b")
+    }
+
     /// An update makes the feed anew. Of somebody who has read nearly all of the old one it
     /// would open on the few posts that did not get in before.
     @Test(arguments: [2, 3, 4, 6])

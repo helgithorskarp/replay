@@ -135,8 +135,8 @@ public enum RuleSwitches {
         "people.standIn",
         // plan (2)
         "plan.finishStartedMoments", "plan.momentComplete",
-        // probe (1), visit (1): scans of old prints, see `SavingSession`.
-        "probe.savingSession", "visit.savedDay",
+        // probe (1), visit (2): scans of old prints, see `SavingSession`.
+        "probe.savingSession", "visit.lastVisitAbove", "visit.savedDay",
         // provenance (6)
         "provenance.cameraHeaderPrior", "provenance.chosenByHand",
         "provenance.livePhotoIsSigned", "provenance.lostHeaders",

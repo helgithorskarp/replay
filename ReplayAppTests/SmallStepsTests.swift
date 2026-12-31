@@ -16,12 +16,18 @@ final class SmallStepsTests: XCTestCase {
         FeedLesson.hasBroughtTheTopKey, FeedLesson.hasSeenAPlaceKey,
     ]
     private static let keys = lessons
-        + [AppModel.resumePostIDDefaultsKey, AppModel.lastActiveAtDefaultsKey]
+        + [
+            AppModel.resumePostIDDefaultsKey, AppModel.lastActiveAtDefaultsKey,
+            AppModel.resumePageDefaultsKey, AppModel.lastPostAboveDefaultsKey,
+        ]
 
     override func setUp() async throws {
         for key in Self.keys { before[key] = UserDefaults.standard.object(forKey: key) }
         for key in Self.lessons { FeedLesson.learnt(key) }
         UserDefaults.standard.set("", forKey: AppModel.resumePostIDDefaultsKey)
+        for key in [AppModel.resumePageDefaultsKey, AppModel.lastPostAboveDefaultsKey] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
         Drag.isOn = false
     }
 
@@ -231,6 +237,25 @@ final class SmallStepsTests: XCTestCase {
         XCTAssertEqual(model.carouselPage(for: "p1"), 2, "within a visit it keeps its page")
         model.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-7 * 3_600))
         XCTAssertEqual(model.carouselPage(for: "p1"), 0)
+    }
+
+    /// They are at the ninth picture of an evening, go to a message, and iOS ends the app.
+    func testANewStartOpensThePostOnThePageTheyWereAt() {
+        let place = AppModel.resumePostIDDefaultsKey
+        let model = model(story(4))
+        model.didShowPost(id: "p1")
+        UserDefaults.standard.set("p1", forKey: place)
+        model.recordCarouselPage(2, for: "p1")
+        XCTAssertEqual(self.model(story(4)).carouselPage(for: "p1"), 2)
+        // The page belongs to the post they are at, and to no other.
+        model.didShowPost(id: "p2", previousID: "p1")
+        UserDefaults.standard.set("p2", forKey: place)
+        let again = self.model(story(4))
+        XCTAssertEqual([again.carouselPage(for: "p1"), again.carouselPage(for: "p2")], [0, 0])
+        // And going back to the first page is kept like any other.
+        model.recordCarouselPage(1, for: "p2")
+        model.recordCarouselPage(0, for: "p2")
+        XCTAssertEqual(self.model(story(4)).carouselPage(for: "p2"), 0)
     }
 
     func testStartingOverForgetsThePagesOfTheFeedBefore() async {

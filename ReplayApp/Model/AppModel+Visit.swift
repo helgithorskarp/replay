@@ -156,14 +156,17 @@ extension AppModel {
     }
 
     /// Where a new visit begins in a feed that is still being made. Nobody may give
-    /// that one another order.
+    /// that one another order. No visit begins with a hard day, also here.
     private var firstUnreadPostID: String? {
         let posts = readablePosts
         let readAt = VisitOrder.readDates(
             queue: posts, tellingHistory: persisted.feedState.tellingHistory,
             since: persisted.feedState.readThroughAt
         )
-        return posts.first { readAt[$0.id] == nil }?.id
+        let unread = posts.filter { readAt[$0.id] == nil }
+        guard !unread.isEmpty else { return nil }
+        let hardDays = HardDays(assets: assetsByStableID, signals: persisted.signals)
+        return (unread.first { !hardDays.isHard($0) } ?? unread.first)?.id
     }
 
     /// A finger has begun to uncover this post. No rebuild takes it away from now on.
@@ -182,11 +185,20 @@ extension AppModel {
     /// Puts a finished feed in the order of a new visit.
     func beginVisit(lastVisitAt: Date?, now: Date = .now) {
         guard !persisted.feedState.queue.isEmpty else { return }
-        setQueue(inVisitOrder(
-            persisted.feedState.queue, lastVisitAt: lastVisitAt, now: now
-        ))
+        let visit = VisitOrder.visit(
+            queue: persisted.feedState.queue,
+            assets: assetsByStableID,
+            signals: persisted.signals,
+            tellingHistory: persisted.feedState.tellingHistory,
+            readThroughAt: persisted.feedState.readThroughAt,
+            lastVisitAt: lastVisitAt,
+            longestPause: Self.pipelineConfiguration.feedResumeWindow,
+            now: now,
+            deviceTimeZone: .current
+        )
+        setQueue(visit.posts)
         persisted.checkpoint.metInPart?.visitBeganAt = now
-        openVisit()
+        openVisit(on: visit.opensOn)
     }
 
     func inVisitOrder(
@@ -204,8 +216,9 @@ extension AppModel {
         )
     }
 
-    /// Starts the feed at its first page, as it stands.
-    func openVisit() {
+    /// Starts the feed as it stands: at this post, at the first unread one of a feed that is
+    /// still being made, or at its beginning.
+    func openVisit(on id: String? = nil) {
         visitNumber += 1
         lovedShelf = nil
         // Nobody has turned the page, but they are no longer at it.
@@ -214,13 +227,35 @@ extension AppModel {
         letGoOfDeletedPost(leftID)
         readerIsAtTheEnd = false
         forgetCarouselPages()
+        publishPersistedState()
+        let ids = readablePosts.map(\.id)
+        let place = (feedIsProvisional ? firstUnreadPostID : id).flatMap(ids.firstIndex) ?? 0
         // The place kept from last time belongs to the order it was kept in.
         UserDefaults.standard.set(
-            feedIsProvisional ? firstUnreadPostID : posts.first?.id,
-            forKey: Self.resumePostIDDefaultsKey
+            ids.dropFirst(place).first, forKey: Self.resumePostIDDefaultsKey
         )
-        publishPersistedState()
+        UserDefaults.standard.set(
+            ids.prefix(place).last, forKey: Self.lastPostAboveDefaultsKey
+        )
         saveSoon()
+    }
+
+    /// The last of the posts that stand above the one this visit opened on. That one may be
+    /// hidden, or told anew under another name, and whatever stands below this is the top then.
+    static let lastPostAboveDefaultsKey = "replay.lastPostAbove"
+
+    /// How many posts stand above the one this visit opened on.
+    var postsAboveTheOpening: Int {
+        let posts = readablePosts
+        guard let id = UserDefaults.standard.string(forKey: Self.lastPostAboveDefaultsKey),
+              let index = posts.firstIndex(where: { $0.id == id }), index + 1 < posts.count
+        else { return 0 }
+        return index + 1
+    }
+
+    /// The post this visit opened on, or the one that stands there now.
+    var openingPostID: String? {
+        readablePosts.dropFirst(postsAboveTheOpening).first?.id
     }
 
     /// The one way the feed gets a new order.
