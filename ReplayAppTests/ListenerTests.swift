@@ -310,6 +310,38 @@ final class ListenerTests: XCTestCase {
         XCTAssertNil(messages.current)
     }
 
+    /// "Kept in Loved" is about one post. When another takes its place without a page
+    /// being turned, it goes too, and it stays while only the rest of the feed changes.
+    func testWhereAHeartWentIsNotSaidOverAnotherPost() async throws {
+        let store = UserDefaults.standard
+        let keys = [FeedMessages.hasReadKeptKey, FeedMessages.timesKeptKey, "replay.resumePostID"]
+        let before = keys.map(store.object)
+        defer { for (key, value) in zip(keys, before) { store.set(value, forKey: key) } }
+        let first = post("a", ["1"]), last = post("d", ["4"])
+        let changes: [(String, Bool, (AppModel) -> Void)] = [
+            ("another post went", true, { $0.neverShowMedia(in: last) }),
+            ("its photographs are never shown again", false, { $0.neverShowMedia(in: first) }),
+            ("a new visit", false, { $0.beginVisitIfDue(lastVisitAt: .now.addingTimeInterval(-108_000)) }),
+        ]
+        for (name, stays, change) in changes {
+            keys.forEach(store.removeObject)
+            let model = model([first, post("b", ["2"]), post("c", ["3"]), last])
+            let window = try open(FeedView(), of: model)
+            let isThere = try await until { element("Love", in: window) != nil }
+            XCTAssertTrue(isThere, "\(labels(in: window))")
+            let look = try XCTUnwrap(look(of: try XCTUnwrap(feed(in: window))))
+            model.toggleLike(first)
+            let isSaid = try await until { element("Show", in: window) != nil }
+            XCTAssertTrue(isSaid, "\(labels(in: window))")
+            change(model)
+            try await Task.sleep(for: .seconds(2))
+            XCTAssertEqual(look.messages.current, stays ? .kept : nil, name)
+            XCTAssertEqual(element("Show", in: window) != nil, stays, name)
+            XCTAssertEqual(element("Love", in: window) == nil, stays, "\(name): the post in front")
+            window.isHidden = true
+        }
+    }
+
     // MARK: Share
 
     func testAShareThatTakesLongIsSaidAndSoIsItsEnd() async throws {
