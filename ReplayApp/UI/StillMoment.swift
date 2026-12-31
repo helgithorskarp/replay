@@ -42,12 +42,12 @@ extension LiveStage {
 }
 
 extension AppModel {
-    /// A picture as its page in the feed draws it at rest: a panorama may stand high there.
+    /// A picture as the page that is seen draws it at rest: a panorama may stand high there.
     func asItStands(_ picture: PagePicture) -> PagePicture {
         guard picture.tall != nil else { return picture }
         let stage = photoLibrary.liveStage
         // Before there is a page the same is asked that the page will ask.
-        let isTall = stage.standsTall[picture.assetID] ?? (
+        let isTall = stage.standsTall(picture.assetID) ?? (
             stage.stillsMove && assetRecord(for: picture.assetID)?.mediaType != .livePhoto
                 && !UIApplication.shared.preferredContentSizeCategory.isAccessibilityCategory
         )

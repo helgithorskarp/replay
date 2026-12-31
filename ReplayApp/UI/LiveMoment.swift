@@ -47,8 +47,9 @@ final class LiveStage {
     private(set) weak var front: LiveMomentView?
     /// The photographs that have come to rest once and stay there.
     var settled: Set<String> = []
-    /// Whether a panorama stands high on its page in the feed, or as the strip.
-    var standsTall: [String: Bool] = [:]
+    /// Whether a panorama stands high or as the strip, told by each page that has it, in the
+    /// order they came. One that has left counts until there is another.
+    private var stands: [(page: UUID, assetID: String, isTall: Bool, hasLeft: Bool)] = []
     var fetch: Fetch = { _, _ in nil }
     /// More of a photograph's own pixels, if the file is on this phone.
     var closer: @MainActor (AppModel, String, CGSize) async -> UIImage? = {
@@ -83,6 +84,28 @@ final class LiveStage {
     /// What draws this photograph. Of two the last one, which lies over the other.
     func view(of assetID: String) -> LiveMomentView? {
         pages.last { $0.view?.assetID == assetID }?.view
+    }
+
+    /// How it stands on the page that is seen. Loved lies over the feed, whose own page stays
+    /// as it is, and is the one that is seen again afterwards.
+    func standsTall(_ assetID: String) -> Bool? {
+        stands.last { $0.assetID == assetID }?.isTall
+    }
+
+    func note(_ assetID: String, on page: UUID, isTall: Bool) {
+        let index = stands.firstIndex { $0.page == page }
+        if let index { return stands[index] = (page, assetID, isTall, false) }
+        stands.removeAll { $0.assetID == assetID && $0.hasLeft }
+        stands.append((page, assetID, isTall, false))
+    }
+
+    func pageLeft(_ page: UUID) {
+        guard let index = stands.firstIndex(where: { $0.page == page }) else { return }
+        stands[index].hasLeft = true
+        let assetID = stands[index].assetID
+        if stands.contains(where: { $0.assetID == assetID && $0.page != page }) {
+            stands.remove(at: index)
+        }
     }
 
     /// Outside the update that asks for it.

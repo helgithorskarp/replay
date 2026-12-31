@@ -62,6 +62,8 @@ struct PagePictureView: View {
     @State private var motion: StillMotion?
     /// It is a panorama that stands high here, and not the strip.
     @State private var isTall = false
+    /// What this page is called where it tells so.
+    @State private var name = UUID()
     /// Its page is the one in front of the reader. Told by what settles or glides alone.
     @State private var isInFront = false
     @State private var loadedAssetID: String?
@@ -123,7 +125,10 @@ struct PagePictureView: View {
         .frame(width: page.width, height: page.height, alignment: .topLeading)
         // With Reduce Motion the pager crossfades instead; see `FeedLookGestures`.
         .animation(reduceMotion ? nil : ReplayStyle.open, value: isWhole)
-        .onAppear { request() }
+        .onAppear {
+            request()
+            noteHowItStands()
+        }
         .onChange(of: wanted) { request() }
         .onChange(of: DeferredFetchGate.shared.returns.count) {
             // One that is out of sight asks when it comes back.
@@ -138,6 +143,7 @@ struct PagePictureView: View {
         }
         .onDisappear {
             closer = nil
+            model.photoLibrary.liveStage.pageLeft(name)
             // Keep the pixels, so that swiping back to a page finds them. The
             // request is cancelled and the generation rolled so that a late
             // callback cannot land. `DisplayImageCache` bounds everything
@@ -184,13 +190,19 @@ struct PagePictureView: View {
         guard !isShown || !isInFront else { return motion = nil }
         let mayMove = opens && look != nil && !isLive && stage.stillsMove
         isTall = mayMove && picture.tall != nil && !typeSize.isAccessibilitySize
-        if picture.tall != nil, look != nil { stage.standsTall[picture.assetID] = isTall }
+        noteHowItStands()
         guard mayMove, isTall || !isShown && !stage.settled.contains(picture.assetID),
               let record = model.assetRecord(for: picture.assetID) else { return motion = nil }
         motion = isTall ? .gliding(picture) : .settling(
             TemplateFrame(record: record, signals: model.persisted.signals[picture.assetID]),
             in: picture.crop
         )
+    }
+
+    /// For what is sent of the page, and for the circle that closes on it.
+    private func noteHowItStands() {
+        guard picture.tall != nil, look != nil else { return }
+        model.photoLibrary.liveStage.note(picture.assetID, on: name, isTall: isTall)
     }
 
     private var wanted: Wanted {

@@ -651,6 +651,37 @@ final class StillMomentTests: XCTestCase {
         }
     }
 
+    /// The phone begins or ends to save power while Loved is open, and the two pages of one
+    /// panorama stand differently. What is sent and the circle go by the one that is seen.
+    func testThePageOfTheFeedIsSentAsItStandsAfterLoved() async throws {
+        for (feed, loved) in [("1", "0"), ("0", "1")] {
+            PhoneState.tell(["REPLAY_LOW_POWER": feed])
+            try await open([Self.somebody, Photograph(id: "last")])
+            let size = window.bounds.size, post = try XCTUnwrap(model.posts.first)
+            let page = try XCTUnwrap(model.plannedPages(for: post).first)
+            func assertAsSeen(isTall: Bool, _ words: String, line: UInt = #line) async throws {
+                let words = "\(words), saving power there \(feed)"
+                let stands = try await until(4) { self.isBare(at: 0.3 * size.height) != isTall }
+                XCTAssertTrue(stands, words, line: line)
+                let items = model.shareItems(for: post, page: 0, scope: .post, pageSize: size)
+                guard case let .post(sent)? = items.first, let picture = sent.page.pictures.first
+                else { return XCTFail("a post is sent as its pages", line: line) }
+                XCTAssertEqual(picture.height > picture.width, isTall, words, line: line)
+                // Nil where the middle of the circle lies outside of the strip.
+                let height = model.closeUp(of: page, on: PageSize(size))?.picture.height ?? 0
+                XCTAssertEqual(height > 0.5 * size.height, isTall, words, line: line)
+            }
+            try await assertAsSeen(isTall: feed == "0", "in the feed")
+            PhoneState.tell(["REPLAY_LOW_POWER": loved])
+            model.lovedShelf = [post]
+            try await Task.sleep(for: .seconds(1))
+            try await assertAsSeen(isTall: loved == "0", "in Loved")
+            model.lovedShelf = nil
+            try await Task.sleep(for: .seconds(1))
+            try await assertAsSeen(isTall: feed == "0", "back in the feed")
+        }
+    }
+
     private static let face = NormalizedRect(x: 0.585, y: 0.62, width: 0.03, height: 0.16)
     private static let somebody: Photograph = {
         var somebody = coast
