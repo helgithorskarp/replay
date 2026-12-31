@@ -15,6 +15,8 @@ import Foundation
 ///     every other town in the post, and it is not home;
 ///     and either only when it is true of every picture it is read under
 ///     (`isTrue`);
+///   * for a finished post that has neither, **the way, the city or the land** it
+///     was taken in (`withItsJourney`);
 ///   * **nothing**, and the caption is then the date. A wrong place is worse
 ///     than none.
 ///
@@ -704,10 +706,100 @@ public final class PlaceNamer: @unchecked Sendable {
     /// So far apart are the ends of a journey, and not two quarters of a city.
     private static let farApart = 40.0
 
-    /// A finished post of a few days that got no name, because half of it was in one town and
-    /// half in another: from the one to the other, or the city if one is a part of it. As
-    /// above, nothing was worked out with it.
+    /// What a finished post that would say only its date can still say: from where to where, or
+    /// the city, or the land it was taken in. As above, nothing was worked out with it.
     func withItsJourney(_ post: PostSpec, of members: [AssetRecord]) -> PostSpec {
+        let post = onItsWay(withoutItsLand(post, of: members), of: members)
+        guard var inputs = post.captionInputs, inputs.savedIn == nil,
+              TimePlaceCaption.heading(inputs: inputs) == nil else { return post }
+        if let city = cityOfTheQuarters(of: members) {
+            inputs.placeName = city
+        } else if let land = land(of: members) {
+            // As wide a name as a ground's, and no town.
+            inputs.venueName = land
+        } else {
+            return post
+        }
+        var told = post.saying(inputs)
+        // This is asked where posts are put in order, and there neither has a say.
+        told.captionNamesNothing = post.captionNamesNothing
+        return told
+    }
+
+    /// A post that has grown since it was given the name of a land is asked again. A ground
+    /// of the same name has a picture taken on it.
+    private func withoutItsLand(_ post: PostSpec, of members: [AssetRecord]) -> PostSpec {
+        guard var inputs = post.captionInputs, inputs.placeName == nil,
+              let said = inputs.venueName, resolver.lands?.all.contains(where: { $0.name == said }) == true,
+              !members.contains(where: { venues(at: $0, in: .max).contains { $0.name == said } })
+        else { return post }
+        inputs.venueName = nil
+        return post.saying(inputs)
+    }
+
+    /// The city, where no town has most of the pictures because they were taken in two of its
+    /// quarters, or in one and in the middle.
+    private func cityOfTheQuarters(of members: [AssetRecord]) -> String? {
+        let located = members.filter { Self.position(of: $0) != nil }
+        var (spots, votes) = ([String: Coordinate](), 0)
+        for frame in located {
+            guard let town = settledTown(of: frame) else { continue }
+            votes += 1
+            spots[town] = spots[town] ?? Self.position(of: frame)
+        }
+        guard spots.count > 1, votes * 2 >= members.count, !isAroundHome(located),
+              // Else a town has them, and is not said for a reason.
+              town(of: members, located: located, voters: members.count) == nil
+        else { return nil }
+        return spots.keys.sorted().first { city in
+            city != home.flatMap(townName(at:))
+                && spots.allSatisfy {
+                    $0.key == city || resolver.town(city, swallows: $0.key, around: $0.value)
+                }
+                && isTrue(of: members) { reaches(city, from: $0, isCover: $1) }
+        }
+    }
+
+    /// The smallest land that every picture was taken in.
+    ///
+    /// Nobody wants the name of the island they live on over every picnic, nor that of a park
+    /// 15 km from their house. Where no home is known, somebody may live in any land more than
+    /// 25 km across, so its name is only for a stay: 30 days in the year around the post.
+    private func land(of members: [AssetRecord]) -> String? {
+        let located = members.filter { Self.position(of: $0) != nil }
+        guard located.count * 2 >= members.count, let first = located.first.flatMap(Self.position),
+              !isAroundHome(located),
+              let land = resolver.lands?.all.first(where: { land in
+                  land.holds(first) && isTrue(of: members) { spot, _ in land.holds(spot) }
+              }),
+              !placeIdentity.places.contains(where: { $0.isRegular && land.holds($0.centre) })
+        else { return nil }
+        if let home { return land.reaches(home, within: 15) ? nil : land.name }
+        guard ["island", "region", "coast"].contains(land.kind), 2 * land.kilometres > 25
+        else { return land.name }
+        let isAStay = Set(members.compactMap(day(of:))).allSatisfy { day in
+            fixesOfDay.count { other, fixes in
+                abs(other - day) <= 182 && fixes.contains { land.holds($0.coordinate) }
+            } <= 30
+        }
+        return isAStay ? land.name : nil
+    }
+
+    /// Where somebody lives, also when they have few pictures.
+    private var home: Coordinate? {
+        (placeIdentity.livedInHome ?? placeIdentity.homeOfASmallLibrary)?.centre
+    }
+
+    private func isAroundHome(_ located: [AssetRecord]) -> Bool {
+        guard let home else { return false }
+        return 2 * located.compactMap(Self.position).count {
+            ReplayGeography.distanceKilometers(from: $0, to: home) <= PlaceIdentity.membershipRadiusKilometres
+        } >= located.count
+    }
+
+    /// A post of a few days that got no name, because half of it was in one town and half in
+    /// another: from the one to the other, or the city if one is a part of it.
+    private func onItsWay(_ post: PostSpec, of members: [AssetRecord]) -> PostSpec {
         guard !RuleSwitches.isDisabled("caption.journey"), var inputs = post.captionInputs,
               inputs.placeName == nil, inputs.venueName == nil, inputs.savedIn == nil
         else { return post }

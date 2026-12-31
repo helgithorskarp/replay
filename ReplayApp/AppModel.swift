@@ -2390,7 +2390,10 @@ final class AppModel {
         guard let url = Bundle.main.url(
             forResource: "ReplayGazetteer", withExtension: "bin"
         ) else { return nil }
-        return try? PlaceNameResolver(contentsOf: url)
+        // Without the lands it still names towns.
+        let lands = Bundle.main.url(forResource: "Lands", withExtension: "txt")
+            .flatMap { try? Lands(contentsOf: $0) }
+        return try? PlaceNameResolver(contentsOf: url, lands: lands)
     }()
 
     /// True once every plannable calibration-sample member has been

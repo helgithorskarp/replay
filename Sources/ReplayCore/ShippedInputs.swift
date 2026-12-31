@@ -110,7 +110,7 @@ public enum ShippedInputs {
             )
         }
         let url = expanded(path)
-        guard let resolver = try? PlaceNameResolver(contentsOf: url) else {
+        guard let resolver = try? PlaceNameResolver(contentsOf: url, lands: lands(environment: environment)) else {
             return Loaded(
                 value: nil,
                 banner: """

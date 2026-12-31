@@ -200,8 +200,11 @@ public final class PlaceNameResolver: @unchecked Sendable {
     private let nameBytes: [UInt8]
     private let townCells: [Int64: [Int32]]
     private let venueCells: [Int64: [Int32]]
+    /// What the file does not know: islands, parks, lakes. Read beside it.
+    public let lands: Lands?
 
-    public init(contentsOf url: URL) throws {
+    public init(contentsOf url: URL, lands beside: Lands? = nil) throws {
+        lands = beside
         let data = try Data(contentsOf: url)
         var offset = 0
         func read<T: FixedWidthInteger>(_ type: T.Type) throws -> T {

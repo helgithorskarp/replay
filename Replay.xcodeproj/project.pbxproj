@@ -11,6 +11,7 @@
 		A00000000000000000000002 /* ReplayApp/AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* ReplayApp/AppModel.swift */; };
 		A00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin */; };
 		A00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin */; };
+		A00000000000000000000043 /* ReplayApp/Resources/Lands.txt in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000043 /* ReplayApp/Resources/Lands.txt */; };
 		A00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets */; };
 		A00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json */; };
 		A00000000000000000000041 /* ReplayApp/Resources/InterestHead.weights.json in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000041 /* ReplayApp/Resources/InterestHead.weights.json */; };
@@ -42,6 +43,7 @@
 		B00000000000000000000002 /* ReplayApp/AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayApp/AppModel.swift; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin */ = {isa = PBXFileReference; lastKnownFileType = file; path = ReplayApp/Resources/GlobeDots.bin; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin */ = {isa = PBXFileReference; lastKnownFileType = file; path = ReplayApp/Resources/ReplayGazetteer.bin; sourceTree = SOURCE_ROOT; };
+		B00000000000000000000043 /* ReplayApp/Resources/Lands.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = ReplayApp/Resources/Lands.txt; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = ReplayApp/Resources/Assets.xcassets; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ReplayApp/Resources/JunkProbe.weights.json; sourceTree = SOURCE_ROOT; };
 		B00000000000000000000041 /* ReplayApp/Resources/InterestHead.weights.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ReplayApp/Resources/InterestHead.weights.json; sourceTree = SOURCE_ROOT; };
@@ -177,6 +179,7 @@
 				B00000000000000000000040 /* ReplayApp/Resources/AppIcon.icon */,
 				B00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin */,
 				B00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin */,
+				B00000000000000000000043 /* ReplayApp/Resources/Lands.txt */,
 				B00000000000000000000013 /* ReplayApp/Resources/Assets.xcassets */,
 				B00000000000000000000019 /* ReplayApp/Resources/JunkProbe.weights.json */,
 				B00000000000000000000041 /* ReplayApp/Resources/InterestHead.weights.json */,
@@ -331,6 +334,7 @@
 				A00000000000000000000014 /* ReplayApp/Resources/PrivacyInfo.xcprivacy in Resources */,
 				A00000000000000000000035 /* ReplayApp/Resources/GlobeDots.bin in Resources */,
 				A00000000000000000000036 /* ReplayApp/Resources/ReplayGazetteer.bin in Resources */,
+				A00000000000000000000043 /* ReplayApp/Resources/Lands.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -137,6 +137,11 @@ final class TrustTests: XCTestCase {
         XCTAssertTrue(borders.text.contains("© OpenStreetMap contributors"))
     }
 
+    /// Without either file no post would say where it was, and nothing else would tell.
+    func testThePlacesAndTheLandsAreInTheApp() throws {
+        XCTAssertNotNil(try XCTUnwrap(AppModel.placeNames).lands)
+    }
+
     // MARK: Addresses
 
     func testARowNeedsAnAddress() {

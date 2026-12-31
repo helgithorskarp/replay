@@ -1,0 +1,309 @@
+import Foundation
+import Testing
+@testable import ReplayCore
+
+/// What stands over a post that would say only its date. All of these towns and lands are in
+/// the open sea.
+@Suite("Islands, parks and lakes")
+struct LandsTests {
+    private typealias Fixture = GazetteerFixture
+
+    private static func spot(_ latitude: Double, _ longitude: Double) -> Coordinate {
+        Coordinate(latitude: latitude, longitude: longitude)
+    }
+
+    /// Far from everything here.
+    private static let home = spot(-30, -20)
+
+    private static let towns: [Fixture.Row] = [
+        // Three on one island, too far from each other to name each other's pictures.
+        Fixture.town("West Landing", -36, -12.2, population: 2_000),
+        Fixture.town("East Landing", -36, -11.8, population: 2_000),
+        Fixture.town("South Landing", -36.2, -12, population: 2_000),
+        // At the end of a lake.
+        Fixture.town("Lake Head", -38, -12, population: 2_000),
+        // A city, and two quarters of it that have a name of their own.
+        Fixture.town("Great Haven", -34, -16, population: 9_000_000),
+        Fixture.town("Old Quay", -34.11, -16, population: 330_000),
+        Fixture.town("New Quay", -33.89, -16, population: 330_000),
+        Fixture.town("Home Town", -30, -20, population: 60_000),
+    ]
+
+    private static let list = """
+        # A line that explains the others.
+        Three Landings|island|XX|-35.9 -12.3,-35.9 -11.7,-36.3 -11.9,-36.3 -12.1||
+        Long Water|lake|XX|-38.2 -12.02,-38.2 -11.98,-38.03 -11.98,-38.03 -12.02||-38 -12 2.5
+        Bent Park|park|XX|-40 -12,-40 -11.4,-40.1 -11.4,-40.1 -11.9,-40.5 -11.9,-40.5 -12|2|
+        Wide Region|region|XX|-41 -13,-41 -10,-39 -10,-39 -13||
+        Lone Rock|mountain|XX|-42 -12 3||
+        Bare Rock|mountain|XX|-42 -12 3||
+        Date Island|island|XX|35.2 179.8,35.2 -179.8,34.8 -179.8,34.8 179.8||
+        North Island|island|XX|78.5 -2 30||
+        Small Island|island|XX|-44 -12 10||
+
+        """
+
+    /// A picture on that day, or on none that is known where.
+    private struct Shot {
+        var at: Coordinate?
+        var day: Double
+    }
+
+    private static func shots(_ spots: [Coordinate?], from day: Double = 1) -> [Shot] {
+        spots.enumerated().map { Shot(at: $1, day: day + Double($0) / 24) }
+    }
+
+    private static func living(at spot: Coordinate) -> [Shot] {
+        (0..<32).map { Shot(at: spot, day: -40 - Double($0)) }
+    }
+
+    private func asset(_ id: String, _ shot: Shot) -> AssetRecord {
+        AssetRecord(
+            stableID: id,
+            creationDate: Date(timeIntervalSince1970: 1_717_243_200 + shot.day * 86_400),
+            coordinate: shot.at, timeZoneIdentifier: "UTC"
+        )
+    }
+
+    /// The post of these in a library that also holds `elsewhere`.
+    private func post(
+        _ shots: [Shot], elsewhere: [Shot] = living(at: home), list: String = Self.list,
+        towns: [Fixture.Row] = Self.towns, change: (inout CaptionInputs) -> Void = { _ in }
+    ) throws -> PostSpec {
+        let members = shots.enumerated().map { asset("m\($0)", $1) }
+        let roll = members + elsewhere.enumerated().map { asset("e\($0)", $1) }
+        let namer = PlaceNamer(
+            resolver: try Fixture.resolver(towns, lands: Lands(list)), assets: roll, signals: [:],
+            placeIdentity: PlaceIdentity.build(assets: roll, deviceTimeZone: .gmt),
+            deviceTimeZone: .gmt
+        )
+        let dates = members.map(\.creationDate)
+        var inputs = CaptionInputs(
+            startDate: dates.min()!, endDate: dates.max()!, season: .summer,
+            timeZoneIdentifier: "UTC", assetCount: members.count
+        )
+        let named = namer.name(for: members)
+        (inputs.placeName, inputs.venueName) = (named.town, named.venue)
+        change(&inputs)
+        let spec = PostSpec(
+            id: "p", archetype: .photoDump, orderedAssetIDs: members.map(\.stableID),
+            cropRects: [:], headline: "", subhead: "", trackID: "t", seed: 1,
+            provenance: PostProvenance(lens: .trip, clusterID: "c", candidateID: "c"),
+            cohesionScore: 1
+        ).saying(inputs)
+        return namer.withItsJourney(spec, of: members)
+    }
+
+    private func said(
+        _ spots: [Coordinate?], elsewhere: [Shot] = living(at: home), list: String = Self.list
+    ) throws -> String? {
+        try post(Self.shots(spots), elsewhere: elsewhere, list: list)
+            .caption(for: Locale(identifier: "en_US")).place
+    }
+
+    // MARK: - Which land
+
+    /// Inside its corners, and a little beyond them. The other half of the box around them is
+    /// another place.
+    @Test func aParkIsAsLargeAsItsOutline() throws {
+        let park = "Bent Park|park|XX|-40 -12,-40 -11.4,-40.1 -11.4,-40.1 -11.9,-40.5 -11.9,-40.5 -12|2|"
+        let (west, north) = (Self.spot(-40.4, -11.95), Self.spot(-40.05, -11.5))
+        #expect(try said([west, north], list: park) == "Bent Park")
+        #expect(try said([west, Self.spot(-40.4, -11.88)], list: park) == "Bent Park")
+        #expect(try said([west, Self.spot(-40.4, -11.6)], list: park) == nil)
+        let told = try post(Self.shots([west, north]), list: park)
+        #expect(told.headline == "Bent Park" && told.subhead == "June 2, 2024")
+    }
+
+    @Test func anIslandIsTrueOfAllItsTowns() throws {
+        let towns = [Self.spot(-36, -12.2), Self.spot(-36, -11.8), Self.spot(-36.2, -12)]
+        for town in towns { #expect(try said([town])?.hasSuffix("Landing") == true) }
+        let days = towns.enumerated().map { Shot(at: $1, day: Double($0)) }
+        #expect(try post(days).headline == "Three Landings")
+        #expect(try post(days, list: "").headline == "June 1 to 3, 2024")
+    }
+
+    @Test func aTownAtTheEndOfALakeIsTheLakes() throws {
+        let day = [Self.spot(-38.15, -12), Self.spot(-38, -12)]
+        #expect(try said(day) == "Long Water")
+        let alone = "Long Water|lake|XX|-38.2 -12.02,-38.2 -11.98,-38.03 -11.98,-38.03 -12.02||"
+        #expect(try said(day, list: alone) == nil)
+    }
+
+    /// The smallest that holds every picture, and of two of one size the first by name.
+    @Test func ofTwoLandsTheSmallerIsSaid() throws {
+        let (park, beside) = (Self.spot(-40.4, -11.95), Self.spot(-40.4, -11.5))
+        #expect(try said([park, park]) == "Bent Park")
+        #expect(try said([park, beside]) == "Wide Region")
+        #expect(try said([Self.spot(-42, -12)]) == "Bare Rock")
+    }
+
+    @Test func aLandMayLieAcrossTheDateLine() throws {
+        #expect(try said([Self.spot(35, 179.9), Self.spot(35, -179.9)]) == "Date Island")
+        #expect(try said([Self.spot(35, -179.9), Self.spot(35, 179.9)]) == "Date Island")
+        #expect(try said([Self.spot(35, 179.7)]) == nil)
+        #expect(try said([Self.spot(35, -179.7)]) == nil)
+    }
+
+    /// A degree of longitude is 22 kilometres there.
+    @Test func farNorthACircleIsStillRound() throws {
+        #expect(try said([Self.spot(78.5, -0.8), Self.spot(78.5, -3.2)]) == "North Island")
+        #expect(try said([Self.spot(78.5, -0.6)]) == nil)
+        #expect(try said([Self.spot(78.8, -2)]) == nil)
+    }
+
+    // MARK: - True of every picture
+
+    @Test func halfOfThemHaveToKnowWhereTheyWere() throws {
+        let park = Self.spot(-40.4, -11.95)
+        #expect(try said([park, park, nil, nil]) == "Bent Park")
+        #expect(try said([park, nil, park, nil, nil]) == nil)
+        // The cover goes by the picture taken next to it.
+        #expect(try said([nil, park]) == "Bent Park")
+        // What was taken beside one of them was taken somewhere else.
+        let away = [Shot(at: Self.spot(-45, -5), day: 1 + 2.1 / 24)]
+        #expect(try said([park, park, nil], elsewhere: Self.living(at: Self.home) + away) == nil)
+        #expect(try said([nil, nil]) == nil)
+    }
+
+    // MARK: - Where somebody lives
+
+    @Test func whereSomebodyLivesNoLandIsSaid() throws {
+        let island = [Self.spot(-44, -11.95), Self.spot(-44, -11.95)]
+        #expect(try said(island) == "Small Island")
+        // On it, 12 km off it, and far enough.
+        for (home, name) in [(-44.06, nil), (-44.2, nil), (-44.3, "Small Island")] {
+            #expect(try said(island, elsewhere: Self.living(at: Self.spot(home, -12))) == name)
+        }
+        // Half of the pictures are from home.
+        #expect(try said([Self.home, Self.spot(-30.2, -20)], list: "Home Bay|coast|XX|-30.3 -20 1|50|") == nil)
+    }
+
+    /// Somebody with few pictures lives somewhere too.
+    @Test func norWhereSomebodyWithFewPicturesLives() throws {
+        func now(and then: Coordinate) -> [Shot] {
+            (1...7).map { Shot(at: then, day: Double($0) * -31) }
+        }
+        let island = [Self.spot(-44, -11.95), Self.spot(-44, -11.95)]
+        #expect(try said(island, elsewhere: now(and: Self.spot(-44.06, -12))) == nil)
+        #expect(try said(island, elsewhere: now(and: Self.home)) == "Small Island")
+    }
+
+    @Test func aParkTheyGoToAllTheTimeIsNotSaid() throws {
+        let walk = [Self.spot(-40.05, -11.5), Self.spot(-40.05, -11.5)]
+        func visits(_ count: Int) -> [Shot] {
+            (0..<count).map { Shot(at: Self.spot(-40.45, -11.95), day: -100 - 10 * Double($0)) }
+        }
+        #expect(try said(walk, elsewhere: Self.living(at: Self.home) + visits(8)) == nil)
+        #expect(try said(walk, elsewhere: Self.living(at: Self.home) + visits(3)) == "Bent Park")
+    }
+
+    /// Without a home a wide land is only said of a stay, and any other as ever.
+    @Test func aStayIsNotALife() throws {
+        func days(_ count: Int, _ spot: Coordinate) -> [Shot] {
+            // Always somewhere else, so that none of it looks like a home.
+            (0..<count).map { Shot(at: Self.spot(spot.latitude + 0.02 * Double($0 % 15), spot.longitude), day: -1 - Double($0)) }
+        }
+        let north = Self.spot(78.35, -2), park = Self.spot(-40.45, -11.95)
+        #expect(try said([north], elsewhere: days(29, north)) == "North Island")
+        #expect(try said([north], elsewhere: days(30, north)) == nil)
+        #expect(try said([park], elsewhere: days(30, park)) == "Bent Park")
+    }
+
+    // MARK: - The city first
+
+    /// Two quarters of a city, or one and its middle, were both in the city.
+    @Test func whoWasInTwoQuartersWasInTheCity() throws {
+        let (middle, old, new) = (Self.spot(-34, -16), Self.spot(-34.11, -16), Self.spot(-33.89, -16))
+        #expect(try said([middle, old, old, middle]) == "Great Haven")
+        #expect(try said([old, middle, middle, old]) == "Great Haven")
+        #expect(try post(Self.shots([middle, old, old, middle])).captionInputs?.placeName == "Great Haven")
+        // Nobody has been in the city itself, and nobody says so.
+        #expect(try said([old, new, new, old]) == nil)
+        // Nor of the city somebody lives in.
+        #expect(try said([middle, old, old, middle], elsewhere: Self.living(at: Self.spot(-34.04, -16))) == nil)
+        // One of them was somewhere else.
+        #expect(try said([middle, old, Self.spot(-36, -12.2), old, middle]) == nil)
+    }
+
+    // MARK: - A land speaks last
+
+    @Test func aPostThatHasANameKeepsIt() throws {
+        let island = [Self.spot(-36, -12.2), Self.spot(-36, -12.2)]
+        #expect(try said(island) == "West Landing")
+        let days = Self.shots([Self.spot(-36, -12.2), Self.spot(-36, -11.8)])
+        #expect(try post(days).headline == "Three Landings")
+        #expect(try post(days) { $0.placeName = "Our Place" }.headline == "Our Place")
+        #expect(try post(days) { ($0.placeName, $0.placeWasRead) = ("Harbour Fair", true) }.headline == "Harbour Fair")
+        // From where to where.
+        let way = Self.shots([Self.spot(-36, -12.2), Self.spot(-38, -12)])
+        #expect(try post(way, list: "Whole Sea|region|XX|-37 -12 400||").headline == "West Landing to Lake Head")
+    }
+
+    /// The page of the earth takes it for a wide name, and the order of a feed for none.
+    @Test func itIsAWideName() throws {
+        let told = try post(Self.shots([Self.spot(-40.4, -11.95)]))
+        #expect(told.captionInputs?.venueName == "Bent Park")
+        #expect(told.captionInputs?.placeName == nil)
+        #expect(told.captionNamesNothing == true)
+    }
+
+    /// A picture from elsewhere joined it. A ground of the same name was there before.
+    @Test func aPostThatHasGrownIsAskedAgain() throws {
+        let days = Self.shots([Self.spot(-40.4, -11.95), Self.spot(-40.4, -11.5)])
+        #expect(try post(days) { $0.venueName = "Bent Park" }.headline == "Wide Region")
+        #expect(try post(days, list: "Bent Park|park|XX|-40.4 -11.95 2||") { $0.venueName = "Bent Park" }
+            .headline == "June 2, 2024")
+        let ground = Self.towns + [Fixture.venue("Bent Park", .park, -40.4, -11.95)]
+        #expect(try post(days, towns: ground) { $0.venueName = "Bent Park" }.headline == "Bent Park")
+    }
+
+    // MARK: - The list
+
+    @Test(arguments: [
+        "No Shape|park|XX|||", "Two Corners|park|XX|-40 -12,-40 -11||", "Too Short|park|XX|-40 -12 3",
+        "No Number|park|XX|-40 west 3||",
+    ])
+    func aLineThatSaysNothingIsRefused(_ line: String) {
+        #expect(throws: (any Error).self) { try Lands(line) }
+    }
+
+    @Test func theShippedListCanBeRead() throws {
+        let lands = try Lands(contentsOf: URL(filePath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "ReplayApp/Resources/Lands.txt"))
+        #expect(lands.all.count == 2_709)
+        #expect(lands.all.allSatisfy { (0.1...2_000).contains($0.kilometres) })
+        #expect(Set(lands.all.map(\.kind)) == [
+            "coast", "falls", "island", "lake", "mountain", "park", "region", "site", "valley", "village",
+        ])
+    }
+
+    /// The whole way: thirty-two days at home and four on the island, with the list and
+    /// without. Only words differ.
+    @Test func theFeedSaysItAndNothingMoves() throws {
+        let (roll, signals) = InventedRoll.days(36, framesPerDay: 4)
+        let assets = roll.enumerated().map { offset, frame in
+            var frame = frame
+            let day = offset / 4
+            frame.creationDate = Date(
+                timeIntervalSince1970: 1_717_243_200 + Double(offset % 4) * 600
+                    + 86_400 * Double(day < 32 ? day * 9 : 400 + day)
+            )
+            frame.coordinate = day < 32 ? Self.home : Self.spot(-44, -11.95)
+            return frame
+        }
+        func feed(_ list: String) throws -> [PostSpec] {
+            var input = InventedRoll.input(assets: assets, signals: signals)
+            input.placeNames = try Fixture.resolver(Self.towns, lands: Lands(list))
+            return ReplayPipeline.run(input).state.queue
+        }
+        let island = Set(assets[128...].map(\.stableID))
+        let (with, without) = (try feed(Self.list), try feed(""))
+        #expect(with.map(\.orderedAssetIDs) == without.map(\.orderedAssetIDs))
+        #expect(with.map(\.id) == without.map(\.id))
+        let there = with.filter { island.isSuperset(of: $0.orderedAssetIDs) }
+        #expect(!there.isEmpty && there.allSatisfy { $0.headline == "Small Island" }, "\(there.map(\.headline))")
+        #expect(zip(with, without).allSatisfy { $0.headline == $1.headline || island.isSuperset(of: $0.orderedAssetIDs) })
+    }
+}

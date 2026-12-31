@@ -380,7 +380,7 @@ let placeNames: PlaceNameResolver? = {
         return nil
     }
     let url = URL(fileURLWithPath: NSString(string: path).expandingTildeInPath)
-    guard let resolver = try? PlaceNameResolver(contentsOf: url) else {
+    guard let resolver = try? PlaceNameResolver(contentsOf: url, lands: ShippedInputs.lands()) else {
         print("""
             gazetteer: FAILED to load \(url.path)
             gazetteer: *** RUNNING WITHOUT PLACE NAMES — THIS IS NOT THE \

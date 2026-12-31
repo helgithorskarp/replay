@@ -57,7 +57,9 @@ enum GazetteerFixture {
                    population: metres | years, kind: kind.rawValue)
     }
 
-    static func resolver(_ rows: [Row], borders: [Border] = []) throws -> PlaceNameResolver {
+    static func resolver(
+        _ rows: [Row], borders: [Border] = [], lands: Lands? = nil
+    ) throws -> PlaceNameResolver {
         var data = Data("RGAZ".utf8)
         func append<T: FixedWidthInteger>(_ value: T) {
             withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) }
@@ -98,7 +100,7 @@ enum GazetteerFixture {
             .appendingPathComponent("gazetteer-\(UUID().uuidString).bin")
         try data.write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
-        return try PlaceNameResolver(contentsOf: url)
+        return try PlaceNameResolver(contentsOf: url, lands: lands)
     }
 
     // MARK: - rows more than one suite stands on
