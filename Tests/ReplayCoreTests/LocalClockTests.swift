@@ -61,6 +61,23 @@ struct LocalClockTests {
         }
     }
 
+    /// In most of the world Foundation is asked for the first hours of the day this begins with
+    /// and the clock for the rest. A camera that lost its date starts again on just that day.
+    @Test
+    func aDayIsOneDayWhoeverIsAsked() throws {
+        let begins = Date(timeIntervalSinceReferenceDate: -662_688_000)
+        for name in ["America/New_York", "Europe/Berlin", "Asia/Tokyo"] {
+            let zone = try #require(TimeZone(identifier: name))
+            let days = [-1_800.0, 1_800].map {
+                ReplayMath.localComponents(
+                    begins + $0, timeZone: zone, components: [.year, .month, .day]
+                )
+            }
+            #expect(LocalClock(begins - 1_800, in: zone) == nil)
+            #expect(days[0] == days[1] && days[0].hashValue == days[1].hashValue, "\(name)")
+        }
+    }
+
     @Test
     func aKeyIsWrittenAsItWas() {
         for (year, month, day) in [(2019, 7, 4), (987, 12, 31), (0, 1, 1), (12_019, 7, 4), (-3, 1, 2)] {

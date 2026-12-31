@@ -73,6 +73,14 @@ struct HalfTheWorkTests {
         #expect(some.distance(to: none) == nil)
         let broken = Look.whole(FeaturePrint(Array(repeating: .nan, count: 768)))
         #expect(!some.isNear(broken, below: 1))
+        // One damaged number is enough, wherever it lies.
+        for place in [0, 5, 63, 64, 100, 767] {
+            var numbers = print(1).values.map { -Float($0) }
+            numbers[place] = .nan
+            let damaged = Look.whole(FeaturePrint(numbers))
+            #expect(!some.isNear(damaged, below: 1) && !some.isWithin(0.36, of: damaged), "\(place)")
+            #expect(some.distance(to: damaged) == nil && some.squaredDistance(to: damaged, below: 4) == nil)
+        }
     }
 
     /// Prints of two sizes are compared as the numbers in them are: the longer is shortened.

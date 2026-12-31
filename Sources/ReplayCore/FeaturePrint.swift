@@ -127,7 +127,7 @@ extension FeaturePrint {
     }
 
     /// The first `count` numbers of both, added up one after the other: in what order is part
-    /// of the answer. Nil when it is not below `bar`.
+    /// of the answer. Nil when it is not below `bar`, or when a number in either is none.
     func squaredDistance(to other: FeaturePrint, count: Int, below bar: Double) -> Double? {
         if isClearly(below: bar, of: other, count: count) == false { return nil }
         return read(with: other) { one, two in
@@ -152,7 +152,7 @@ extension FeaturePrint {
                 sum += delta * delta
                 at += 1
             }
-            return sum >= bar ? nil : sum
+            return sum < bar ? sum : nil
         }
     }
 }

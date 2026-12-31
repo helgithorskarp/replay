@@ -52,7 +52,10 @@ struct LocalClock {
         for part in wanted {
             switch part {
             case .year: parts.year = year
-            case .month: parts.month = month
+            case .month:
+                parts.month = month
+                // Foundation says so too. In a set the day would be another one without it.
+                parts.isLeapMonth = false
             case .day: parts.day = day
             case .hour: parts.hour = hour
             case .minute: parts.minute = minute
