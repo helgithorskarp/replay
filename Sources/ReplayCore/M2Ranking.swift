@@ -107,6 +107,8 @@ public struct RankingContext: Sendable {
     /// This is a first feed, and most of the library has not been looked at yet. See
     /// `ReplayPipelineInput.isFirstChapter`.
     public var isFirstChapter: Bool
+    /// `ReplayPipelineInput.opensInPieces`.
+    var opensInPieces: Bool
     /// `ReplayPipelineInput.isStoryByStory`.
     public var isStoryByStory: Bool
     /// The queue in `feedState` is a finished feed, and what is ranked here may only
@@ -189,6 +191,7 @@ public struct RankingContext: Sendable {
         seed: UInt64 = 0,
         evidenceFraction: Double = 1,
         isFirstChapter: Bool = false,
+        opensInPieces: Bool = false,
         isStoryByStory: Bool = false,
         feedIsFinished: Bool = false,
         newAssetIDs: Set<String> = [],
@@ -246,6 +249,7 @@ public struct RankingContext: Sendable {
         self.seed = seed
         self.evidenceFraction = evidenceFraction
         self.isFirstChapter = isFirstChapter
+        self.opensInPieces = opensInPieces
         self.isStoryByStory = isStoryByStory
         self.feedIsFinished = feedIsFinished
         self.newAssetIDs = newAssetIDs

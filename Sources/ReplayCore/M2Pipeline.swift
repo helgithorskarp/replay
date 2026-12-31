@@ -30,6 +30,9 @@ public struct ReplayPipelineInput: Sendable {
     /// True for a first feed, arranged while the library is still being looked at. It
     /// counts as complete, or nothing would be shown, and more is known a minute later.
     public var isFirstChapter: Bool
+    /// True for the first feed of a phone that looks slowly (`OpeningDoor.tellsItsDays`): its
+    /// posts stay as they were cut until the rest is known.
+    public var opensInPieces = false
     /// True while the library behind a reader is looked at story by story (`StoryPlan`). The
     /// signals are those of stories known to their end, which are told as in a finished feed.
     /// What spans months waits until all of it is known.
@@ -1324,6 +1327,7 @@ public enum ReplayPipeline {
                     : Double(input.signals.count)
                         / Double(max(1, input.assets.count)),
                 isFirstChapter: input.isFirstChapter,
+                opensInPieces: input.opensInPieces,
                 isStoryByStory: input.isStoryByStory,
                 feedIsFinished: feedIsFinished,
                 newAssetIDs: input.newAssetIDs,

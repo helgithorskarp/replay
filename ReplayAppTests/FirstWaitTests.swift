@@ -490,6 +490,23 @@ final class FirstWaitTests: XCTestCase {
         }
     }
 
+    /// One that looks slowly opens on what its days were cut into. The rest would have to be
+    /// read first, and there that takes seconds.
+    func testASlowPhoneOpensOnThePiecesOfItsDays() async throws {
+        for isSlow in [false, true] {
+            let model = try newPhone(days: 20)
+            model.openingRules.tellsItsDays = !isSlow
+            let queue = await model.runPipeline(asWholeFeed: true).state.queue
+            let whole = queue.filter { $0.orderedAssetIDs.count == 2 }.count
+            XCTAssertEqual(whole, isSlow ? 0 : DeviceFeedDefaults.openingPosts)
+            XCTAssertEqual(queue.count, 40 - whole)
+            model.persisted.feedState.queue = queue
+            model.openFeed()
+            let coming = model.persisted.feedState.streamingReveal?.comingPostIDs
+            XCTAssertEqual(coming?.isEmpty, isSlow, "a post told whole that nobody read is kept")
+        }
+    }
+
     // MARK: Another year, another feed
 
     private static func read(_ id: String, at date: Date, look index: Int, isRead: Bool) -> VisionSignals {

@@ -52,31 +52,50 @@ struct OpeningDoorTests {
         }
     }
 
+    @Test("A slow phone opens on as many posts as ever, whatever they are made of")
+    func aSlowPhoneTellsNoDayWhole() {
+        #expect([nil, 56, 13].allSatisfy { OpeningDoor.forAPhone(looking: $0).tellsItsDays })
+        let slow = OpeningDoor.forAPhone(looking: 12.9), days = feed([4, 4, 4, 0, 0, 0, 0, 0])
+        #expect(!slow.tellsItsDays)
+        // Reading takes a part of the pace, and what was begun is not begun again.
+        #expect(slow.after(door).tellsItsDays && !door.after(slow).tellsItsDays && !slow.after(nil).tellsItsDays)
+        #expect(door.opening(of: days) == 5 && slow.opening(of: days) == 8)
+        #expect(door.choice(in: days) == 17 && slow.choice(in: days) == 8)
+        func coming(_ opensInPieces: Bool) -> [String] {
+            StreamingRevealPolicy.open(
+                StreamingRevealState(), assembledQueueIDs: (0..<12).map { "\($0)" }, publishedDepth: 3,
+                opensInPieces: opensInPieces
+            ).comingPostIDs
+        }
+        #expect(coming(false) == ["3", "4", "5", "6", "7"])
+        #expect(coming(true).isEmpty)
+    }
+
     @Test("Posts that were told together keep nobody waiting for others in their place")
     func whatWasJoinedIsStillAChoice() {
-        #expect(OpeningDoor.choice(in: feed(Array(repeating: 0, count: 12))) == 12)
-        #expect(OpeningDoor.choice(in: feed([3, 1, 2] + Array(repeating: 0, count: 9))) == 15)
+        #expect(door.choice(in: feed(Array(repeating: 0, count: 12))) == 12)
+        #expect(door.choice(in: feed([3, 1, 2] + Array(repeating: 0, count: 9))) == 15)
         // Eight are promised, and seven are not eight.
-        #expect(OpeningDoor.choice(in: feed([3, 3, 3, 3, 0, 0, 0])) == 7)
+        #expect(door.choice(in: feed([3, 3, 3, 3, 0, 0, 0])) == 7)
     }
 
     @Test("A feed of longer posts opens when as much of it is read as of one with short ones")
     func longerPostsAreFewerToRead() {
-        #expect(OpeningDoor.opening(of: feed(Array(repeating: 0, count: 12))) == 8)
-        #expect(OpeningDoor.opening(of: feed([0, 0, 3, 0, 0, 0, 0, 0, 0])) == 6)
-        #expect(OpeningDoor.opening(of: feed([4, 4, 4, 0, 0, 0, 0, 0])) == 5)
-        #expect(OpeningDoor.opening(of: feed([2, 0])) == 8)
+        #expect(door.opening(of: feed(Array(repeating: 0, count: 12))) == 8)
+        #expect(door.opening(of: feed([0, 0, 3, 0, 0, 0, 0, 0, 0])) == 6)
+        #expect(door.opening(of: feed([4, 4, 4, 0, 0, 0, 0, 0])) == 5)
+        #expect(door.opening(of: feed([2, 0])) == 8)
     }
 
     @Test("Nobody waits for the pictures that a day took in")
     func whatADayTookInIsReadToo() {
         let days = [1] + Array(repeating: 0, count: 9)
-        #expect(OpeningDoor.opening(of: feed(days)) == 8)
-        #expect(OpeningDoor.opening(of: feed(days, more: [0: 1])) == 7)
-        #expect(OpeningDoor.opening(of: feed(days, more: [0: 2])) == 6)
-        #expect(OpeningDoor.opening(of: feed(days, more: [0: 9])) == 5)
+        #expect(door.opening(of: feed(days)) == 8)
+        #expect(door.opening(of: feed(days, more: [0: 1])) == 7)
+        #expect(door.opening(of: feed(days, more: [0: 2])) == 6)
+        #expect(door.opening(of: feed(days, more: [0: 9])) == 5)
         // It counts as one to choose from all the same.
-        #expect(OpeningDoor.choice(in: feed(days, more: [0: 9])) == 10)
+        #expect(door.choice(in: feed(days, more: [0: 9])) == 10)
     }
 
     @Test("Who has waited longer is given less to choose from, never less than was promised")

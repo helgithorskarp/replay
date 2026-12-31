@@ -33,7 +33,7 @@ struct FirstMinute {
     var signals: [String: VisionSignals]
     var configuration: TuningConfiguration
     /// How much of the library an arrangement knows.
-    enum Stage { case firstChapter, storyByStory, wholeLibrary }
+    enum Stage { case firstChapter, firstChapterInPieces, storyByStory, wholeLibrary }
     /// Arranges a feed from what is known, around the posts it keeps. The reader has been to
     /// the first `reached` of those, and nobody had read the `coming` ones when it opened.
     var arrange: (
@@ -226,8 +226,11 @@ struct FirstMinute {
             )
             insideAsked.formUnion(line)
         }
+        /// What the last arrangement asked of a phone as quick as this.
+        var rules = OpeningDoor.standard
         func arrange(around promised: [PostSpec]) {
             outcome.arrangements += 1
+            if !isOpen { rules = door.after(outcome.arrangements > 1 ? rules : nil) }
             days.arrangeAgain()
             held = nil
             var took = arrangingSeconds(looked: known.count) * (isOpen ? 1.5 : 1)
@@ -251,7 +254,8 @@ struct FirstMinute {
             let output = self.arrange(
                 known.filter { ready.contains($0.key) }, promised,
                 queue.prefix(reader + 1).count { post in promised.contains { $0.id == post.id } },
-                reveal.comingPostIDs, !isOpen ? .firstChapter : isAll ? .wholeLibrary : .storyByStory
+                reveal.comingPostIDs, isOpen ? isAll ? .wholeLibrary : .storyByStory
+                    : rules.tellsItsDays ? .firstChapter : .firstChapterInPieces
             )
             trips = output.lensClusters.filter { $0.lens == .trip }.map(\.assetIDs)
             if isOpen { knownBefore = Set(known.keys) }
@@ -266,7 +270,7 @@ struct FirstMinute {
             )
             making?.isLast = isOpen && isAll
             if isOpen { outcome.rebuilds.append((now, now + took)) }
-            arrangedPosts = OpeningDoor.choice(in: making?.posts ?? [])
+            arrangedPosts = rules.choice(in: making?.posts ?? [])
             arrangedAt = known.count
         }
         /// The other takes of what the first posts show.
@@ -298,7 +302,7 @@ struct FirstMinute {
             queueBegan = made.startedAt
             reveal = StreamingRevealPolicy.open(
                 reveal, assembledQueueIDs: queue.map(\.id),
-                publishedDepth: cleared(queue)
+                publishedDepth: cleared(queue), opensInPieces: !rules.tellsItsDays
             )
             outcome.openedAt = now
             outcome.looked = made.looked
@@ -378,9 +382,9 @@ struct FirstMinute {
 
             if var made = making, made.ready <= now {
                 if !isOpen {
-                    let opening = made.posts.prefix(OpeningDoor.opening(of: made.posts))
+                    let opening = made.posts.prefix(rules.opening(of: made.posts))
                     if !made.isRead {
-                        made.depth = OpeningDoor.opening(of: made.posts)
+                        made.depth = rules.opening(of: made.posts)
                         making?.depth = made.depth
                         making?.isRead = true
                         making?.isNamed = cleared(made.posts) >= opening.count
@@ -401,7 +405,7 @@ struct FirstMinute {
                     // One that does not know the last photographs is not read to its end for them.
                     let knowsAll = nothingIsLeft && made.looked == known.count
                     let stands = door.stands(
-                        posts: OpeningDoor.choice(in: made.posts), looked: made.looked, waited: now,
+                        posts: rules.choice(in: made.posts), looked: made.looked, waited: now,
                         nothingIsLeft: knowsAll
                     )
                     if !isFinishing, stands,
@@ -439,7 +443,7 @@ struct FirstMinute {
                         if isHappier {
                             let again = self.arrange(
                                 known.filter { made.known.contains($0.key) }, [], 0,
-                                [], .firstChapter
+                                [], rules.tellsItsDays ? .firstChapter : .firstChapterInPieces
                             )
                             let posts = WaitStories.holdingBack(
                                 again.state.queue, told: told
@@ -457,7 +461,7 @@ struct FirstMinute {
                         held = making
                         making = nil
                         if door.stands(
-                            posts: OpeningDoor.choice(in: made.posts), looked: made.looked, waited: now,
+                            posts: rules.choice(in: made.posts), looked: made.looked, waited: now,
                             nothingIsLeft: knowsAll
                         ), isFinishing, let ready = held {
                             open(on: ready)
@@ -500,7 +504,7 @@ struct FirstMinute {
             }
 
             if !isOpen, making == nil, let ready = held, door.stands(
-                posts: OpeningDoor.choice(in: ready.posts), looked: ready.looked, waited: now,
+                posts: rules.choice(in: ready.posts), looked: ready.looked, waited: now,
                 nothingIsLeft: false
             ), days.mayOpen(missing: ready.missing) {
                 outcome.finishing = now

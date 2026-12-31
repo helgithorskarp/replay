@@ -47,6 +47,10 @@ public struct OpeningDoor: Sendable {
     /// times as long bought nothing more: the choice is what decides.
     public var patience: TimeInterval = 5
 
+    /// Whether what the feed opens with tells its days whole. It holds more pictures then, and
+    /// each of them has to be read before anybody sees it.
+    public var tellsItsDays = true
+
     public init() {}
 
     public static let standard = OpeningDoor()
@@ -64,6 +68,20 @@ public struct OpeningDoor: Sendable {
         if let pace, pace < slowPace, !RuleSwitches.isDisabled("opening.slowPhone") {
             door.lessChoiceAfter = [40, 50, 60, 70]
         }
+        if let pace, pace < quickPace { door.tellsItsDays = false }
+        return door
+    }
+
+    /// Below this a feed that told its days whole opened up to three seconds later, and whoever
+    /// gave a page three seconds came to its end before there was more. It is a quarter of what a
+    /// new phone does, and there the days are told whole when the rest is known.
+    static let quickPace = 13.0
+
+    /// This door for a later arrangement of the same feed. How it tells its days is settled by the
+    /// first one: the pictures of that are being read, and with others the wait would begin again.
+    public func after(_ first: OpeningDoor?) -> OpeningDoor {
+        var door = self
+        door.tellsItsDays = first?.tellsItsDays ?? tellsItsDays
         return door
     }
 
@@ -80,24 +98,24 @@ public struct OpeningDoor: Sendable {
 
     /// How many posts there are to choose from in a feed. Two that were told together were two
     /// to choose from, and nobody waits for a third because they are one now.
-    public static func choice(in feed: [PostSpec]) -> Int {
-        guard !RuleSwitches.isDisabled("opening.tellsItsDays"), feed.count >= DeviceFeedDefaults.openingPosts
-        else { return feed.count }
-        return feed.reduce(0) { $0 + parts(of: $1) }
+    public func choice(in feed: [PostSpec]) -> Int {
+        guard tellsItsDays, !RuleSwitches.isDisabled("opening.tellsItsDays"),
+              feed.count >= DeviceFeedDefaults.openingPosts else { return feed.count }
+        return feed.reduce(0) { $0 + Self.parts(of: $1) }
     }
 
     /// How many posts of a feed are read before it opens. Reading takes its time for every
     /// picture. So these show no more of them than as many posts as are promised did before
     /// their days were told whole, and the next are read while somebody looks at these.
-    public static func opening(of feed: [PostSpec]) -> Int {
+    public func opening(of feed: [PostSpec]) -> Int {
         let promised = DeviceFeedDefaults.openingPosts
-        guard !RuleSwitches.isDisabled("opening.tellsItsDays"), feed.count >= promised
+        guard tellsItsDays, !RuleSwitches.isDisabled("opening.tellsItsDays"), feed.count >= promised
         else { return promised }
         func pictures(_ posts: some Sequence<PostSpec>) -> Int {
             posts.reduce(0) { $0 + $1.orderedAssetIDs.count }
         }
         let before = pictures(feed.flatMap { $0.madeOf ?? [$0] }.prefix(promised))
-        return (fewestToRead..<promised).first { pictures(feed.prefix($0 + 1)) > before } ?? promised
+        return (Self.fewestToRead..<promised).first { pictures(feed.prefix($0 + 1)) > before } ?? promised
     }
 
     /// Nobody gets to the end of so many before the next ones are read.

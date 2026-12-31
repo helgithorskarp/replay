@@ -242,7 +242,7 @@ extension AppModel {
         func isEnoughToBeginWith(_ queue: [PostSpec]) -> Bool {
             // Asked every time: the clock leaves out what nobody asked it about.
             let waited = door.waited
-            let opening = queue.prefix(OpeningDoor.opening(of: queue))
+            let opening = queue.prefix(openingRules.opening(of: queue))
             let read = clearedDepth(of: queue, isNew: true)
             guard waitIsFinishing, let since = door.isReadingSince,
                   depthInHand(of: opening) >= min(OpeningDoor.postsToBeginWith, opening.count)
@@ -257,7 +257,7 @@ extension AppModel {
         func isRead(_ output: ReplayPipelineOutput) -> Bool {
             let queue = output.state.queue
             return clearedDepth(of: queue, isNew: true)
-                >= min(OpeningDoor.opening(of: queue), queue.count)
+                >= min(openingRules.opening(of: queue), queue.count)
                 || isEnoughToBeginWith(queue)
         }
         // From here on only words are missing, so every lane reads. If too much of
@@ -314,12 +314,15 @@ extension AppModel {
             waitIsFinishing = false
 
             applyCameraMetadataUpdates(&stagedCameraHeaders)
+            // Nobody knows yet how quick a phone is that has everything looked at from before.
+            let isSettled = door.arranged > 0 || door.pace == nil
+            openingRules = door.rules.after(isSettled ? openingRules : nil)
             guard let output = await rebuiltFeed(
                 readingThrough: DeviceFeedDefaults.openingPosts,
-                orOnly: OpeningDoor.opening(of:), asWholeFeed: true, passGen: passGen,
+                orOnly: openingRules.opening(of:), asWholeFeed: true, passGen: passGen,
                 placing: { queue in
                     door.arranged = looked
-                    door.posts = OpeningDoor.choice(in: queue)
+                    door.posts = self.openingRules.choice(in: queue)
                     let placed = OpeningOnThePhone.placing(
                         WaitStories.holdingBack(queue, told: self.photographsOnTheGlobe),
                         isHere: self.isOnThePhone,
@@ -328,7 +331,7 @@ extension AppModel {
                         )
                     )
                     self.openingPhotographs = placed
-                        .prefix(OpeningDoor.opening(of: placed))
+                        .prefix(self.openingRules.opening(of: placed))
                         .flatMap(\.orderedAssetIDs)
                     arrangement = placed
                     finishIfItStands(nothingIsLeft: nothingIsLeft)
@@ -359,9 +362,10 @@ extension AppModel {
             let queue = output.state.queue
             finishIfItStands(nothingIsLeft: nothingIsLeft)
             // Reading may have taken some of it out.
-            door.posts = OpeningDoor.choice(in: queue)
+            door.posts = openingRules.choice(in: queue)
             await FirstOpenTrace.shared.mark("chapter.arranged", [
                 "looked": Double(looked), "posts": Double(queue.count),
+                "pace": door.pace ?? 0, "pieces": openingRules.tellsItsDays ? 0 : 1,
                 "cleared": Double(clearedDepth(of: queue, isNew: true)),
                 "copies": Double(openingPhotographs.count(where: isCopy)),
                 "waited": door.waited,
@@ -383,12 +387,9 @@ extension AppModel {
         atDaysOf posts: [PostSpec], besides known: Set<String>,
         in scan: ChapterScan
     ) async -> Set<String> {
-        let readable = readableAssets()
+        let readable = readableAssets(), opening = openingRules.opening(of: posts)
         let rest = await Task.detached(priority: .userInitiated) {
-            OpeningDays.rest(
-                of: posts, assets: readable(), known: known,
-                opening: OpeningDoor.opening(of: posts)
-            )
+            OpeningDays.rest(of: posts, assets: readable(), known: known, opening: opening)
         }.value
         scan.putFirst(rest.first.filter {
             !persisted.checkpoint.scoredAssetIDs.contains($0)
@@ -401,7 +402,7 @@ extension AppModel {
         let opened = StreamingRevealPolicy.open(
             persisted.feedState.streamingReveal ?? StreamingRevealState(),
             assembledQueueIDs: persisted.feedState.queue.map(\.id),
-            publishedDepth: clearedDepth
+            publishedDepth: clearedDepth, opensInPieces: !openingRules.tellsItsDays
         )
         persisted.feedState.streamingReveal = opened
         rememberLockedPosts(opened)

@@ -614,7 +614,9 @@ extension FeedRanker {
 
 extension RankingContext {
     /// Whether the days of a first feed stay in the posts they were cut into, as they once did.
-    var isLeftInPieces: Bool { isFirstChapter && RuleSwitches.isDisabled("opening.tellsItsDays") }
+    var isLeftInPieces: Bool {
+        isFirstChapter && (opensInPieces || RuleSwitches.isDisabled("opening.tellsItsDays"))
+    }
 
     /// Whether a post may take in others now. Somebody waits for a first feed, and whoever turns
     /// its pages quickly gets to its end before there is another. So behind what it opens with

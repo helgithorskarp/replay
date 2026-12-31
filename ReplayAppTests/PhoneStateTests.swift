@@ -96,6 +96,20 @@ final class PhoneStateTests: XCTestCase {
         try await phone.end()
     }
 
+    /// How quick it is it knows from its own looks, before it arranges anything.
+    func testAPhoneThatLooksSlowlyIsKnownInTime() async throws {
+        for pace in [8.0, 40] {
+            let phone = try await phone(with: 60)
+            PhoneState.tell(["REPLAY_PACE": "\(pace)", "REPLAY_HEAT": "nominal"])
+            await phone.open()
+            let isResting = await phone.rest(within: 60)
+            XCTAssertTrue(isResting)
+            XCTAssertEqual(looked(phone), 60)
+            XCTAssertEqual(phone.model.openingRules.tellsItsDays, pace > 13)
+            try await phone.end()
+        }
+    }
+
     /// It has enough to open a feed with, and nobody knows how long it stays hot.
     func testAPhoneTooHotToGoOnOpensWithWhatItHas() async throws {
         let phone = try await phone(with: 700)

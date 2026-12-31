@@ -95,6 +95,8 @@ final class AppModel {
     @ObservationIgnored var waitSaidFinishing = false
     /// Seconds somebody has waited for their first feed, also when the pass was broken off.
     @ObservationIgnored var waitedForTheFirst = 0.0
+    /// What the latest arrangement of a first feed asked of a phone as quick as this one.
+    @ObservationIgnored var openingRules = OpeningDoor.standard
     /// Those that `Photos since` leaves out, of the photographs that were looked at and of
     /// those that had their turn. Counted once for every first chapter.
     @ObservationIgnored var leftOut = (looked: 0, tried: 0)
@@ -2318,6 +2320,7 @@ final class AppModel {
         if asWholeFeed {
             given.visionScoringComplete = true
             given.isFirstChapter = true
+            given.opensInPieces = !openingRules.tellsItsDays
         }
         if !libraryIsRead { given.visionScoringComplete = false }
         if isStoryByStory {

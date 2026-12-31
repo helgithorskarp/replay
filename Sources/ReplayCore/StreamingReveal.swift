@@ -87,16 +87,20 @@ public enum StreamingRevealPolicy {
     /// Opens the feed on its first chapter, and promises the reader the posts
     /// it opens with: whatever the rest of the scan turns up, these keep their
     /// place and their photographs. Those that nobody has read yet are only kept.
+    ///
+    /// - Parameter opensInPieces: these tell a part of their days, and the ones that nobody has
+    ///   read make room for the whole.
     public static func open(
         _ state: StreamingRevealState,
         assembledQueueIDs: [String],
         publishedDepth: Int,
-        promisedPosts: Int = DeviceFeedDefaults.openingPosts
+        promisedPosts: Int = DeviceFeedDefaults.openingPosts,
+        opensInPieces: Bool = false
     ) -> StreamingRevealState {
         var next = state
         next.isOpen = true
         lock(&next, through: min(publishedDepth, promisedPosts), of: assembledQueueIDs)
-        if !RuleSwitches.isDisabled("opening.tellsItsDays") {
+        if !opensInPieces, !RuleSwitches.isDisabled("opening.tellsItsDays") {
             next.comingPostIDs = assembledQueueIDs.prefix(promisedPosts)
                 .filter { !next.revealedPostIDs.contains($0) }
         }

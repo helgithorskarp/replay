@@ -105,13 +105,16 @@ struct Life {
         // The app draws its sample only once somebody has a feed to read.
         early.calibration = nil
         early.isFirstChapter = true
+        // A slow phone, in every third life. No throw of the dice, or all that follows is another.
+        early.opensInPieces = order.count % 3 == 0
         var opened = run(early).state
         // The reader turned the pages that were read by then. Behind them the feed keeps what
         // it opened with, though nobody had read it.
         let read = maker.dice.pick([1, 5, 20]), ids = opened.queue.map(\.id)
         let reveal = StreamingRevealPolicy.recordSeen(
             state: StreamingRevealPolicy.open(
-                StreamingRevealState(), assembledQueueIDs: ids, publishedDepth: read
+                StreamingRevealState(), assembledQueueIDs: ids, publishedDepth: read,
+                opensInPieces: early.opensInPieces
             ), depth: read, assembledQueueIDs: ids, publishedDepth: read,
             configuration: world.configuration, libraryIsComplete: false
         )

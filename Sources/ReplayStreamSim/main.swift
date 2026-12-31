@@ -229,7 +229,8 @@ do {
                 embeddings: fullEmbeddings.filter { signals[$0.key] != nil },
                 retained: promised, reached: reached, coming: coming
             )
-            given.isFirstChapter = stage == .firstChapter
+            given.isFirstChapter = [.firstChapter, .firstChapterInPieces].contains(stage)
+            given.opensInPieces = stage == .firstChapterInPieces
             given.isStoryByStory = stage == .storyByStory
             return ReplayPipeline.run(given)
         },

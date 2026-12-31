@@ -702,6 +702,9 @@ struct OneDayTests {
         let first = ReplayPipeline.run(input).state.queue.map(\.orderedAssetIDs.count)
         let promised = DeviceFeedDefaults.openingPosts
         #expect(first == Array(repeating: 2, count: promised) + Array(repeating: 1, count: 8))
+        // A slow phone has to read each of these before anybody sees them.
+        input.opensInPieces = true
+        #expect(ReplayPipeline.run(input).state.queue.map(\.orderedAssetIDs.count) == Array(repeating: 1, count: 24))
     }
 
     /// Nor does a picture of one minute go to a post back there.
