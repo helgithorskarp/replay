@@ -540,10 +540,9 @@ public enum SameShot {
         _ a: VisionSignals?, _ b: VisionSignals?
     ) -> Double? {
         // Narrow vectors put every frame of a day on top of each other.
-        guard let one = a?.featureVector, one.count >= 16,
-              let two = b?.featureVector, two.count >= 16
+        guard let one = a?.look, one.count >= 16, let two = b?.look, two.count >= 16
         else { return nil }
-        return ReplayMath.vectorDistance(one, two)
+        return one.distance(to: two)
     }
 
     // MARK: Which one stays

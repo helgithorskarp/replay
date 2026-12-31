@@ -2671,21 +2671,21 @@ public enum PostCandidateGenerator {
         _ assets: [AssetRecord],
         context: PostGenerationContext
     ) -> [[AssetRecord]]? {
-        let vectored: [(AssetRecord, [Double])] = assets.compactMap { asset in
-            guard let vector = context.signals[asset.stableID]?.featureVector,
-                  vector.count >= 16 else { return nil }
-            return (asset, vector)
+        let looked: [(AssetRecord, Look)] = assets.compactMap { asset in
+            guard let look = context.signals[asset.stableID]?.look,
+                  look.count >= 16 else { return nil }
+            return (asset, look)
         }
-        guard vectored.count >= 3 else { return nil }
-        var groups: [(representative: [Double], members: [AssetRecord])] = []
-        for (asset, vector) in vectored {
+        guard looked.count >= 3 else { return nil }
+        let bar = context.configuration.sceneGroupDistance
+        var groups: [(representative: Look, members: [AssetRecord])] = []
+        for (asset, look) in looked {
             if let index = groups.firstIndex(where: {
-                (ReplayMath.vectorDistance(vector, $0.representative) ?? .infinity)
-                    <= context.configuration.sceneGroupDistance
+                look.isNear($0.representative, below: bar, orOnIt: true)
             }) {
                 groups[index].members.append(asset)
             } else {
-                groups.append((vector, [asset]))
+                groups.append((look, [asset]))
             }
         }
         return groups.map(\.members)
@@ -2958,18 +2958,11 @@ public enum PostCandidateGenerator {
         alwaysKeep: Set<String> = [],
         context: PostGenerationContext
     ) -> [AssetRecord] {
-        func vector(_ asset: AssetRecord) -> [Double]? {
-            guard let vector = context.signals[asset.stableID]?.featureVector,
-                  vector.count >= 16 else { return nil }
-            return vector
-        }
         // This collapse keeps the library-wide duplicate bar. Widening it here, frame by
         // frame, catches too much of any dense sequence and starves ranking of stories;
         // "one moment wearing ten frames" is a property of the whole post and is handled
         // by `capSingleMomentPosts`.
-        func threshold(_ lhs: AssetRecord, _ rhs: AssetRecord) -> Double {
-            context.configuration.dedupeDistance
-        }
+        let threshold = context.configuration.dedupeDistance
         // Best first, so each duplicate group is represented by its best frame.
         let ranked = selected.sorted { lhs, rhs in
             let lhsKeep = alwaysKeep.contains(lhs.stableID) ? 1 : 0
@@ -2981,21 +2974,17 @@ public enum PostCandidateGenerator {
                 ? lhs.stableID < rhs.stableID
                 : lhsScore > rhsScore
         }
-        var kept: [AssetRecord] = []
+        var keptIDs = Set<String>()
+        var looks: [Look] = []
         for asset in ranked {
-            guard let candidate = vector(asset) else {
-                // A frame the vector space cannot judge is never dropped as a duplicate.
-                kept.append(asset)
-                continue
+            // A frame the vector space cannot judge is never dropped as a duplicate.
+            if let look = context.signals[asset.stableID]?.look, look.count >= 16 {
+                guard !looks.contains(where: { look.isNear($0, below: threshold) })
+                else { continue }
+                looks.append(look)
             }
-            let duplicate = kept.contains { other in
-                guard let existing = vector(other) else { return false }
-                return (ReplayMath.vectorDistance(candidate, existing)
-                    ?? .infinity) < threshold(asset, other)
-            }
-            if !duplicate { kept.append(asset) }
+            keptIDs.insert(asset.stableID)
         }
-        let keptIDs = Set(kept.map(\.stableID))
         return selected.filter { keptIDs.contains($0.stableID) }
     }
 
@@ -4090,8 +4079,7 @@ public enum PostCandidateGenerator {
         // picture than two taken an hour apart. Inside the rapid-sequence window the bar
         // widens to the lookalike radius; beyond it only the duplicate scale removes, so
         // distinct moments minutes apart survive.
-        func sweepBar(_ threshold: Double, _ lhs: AssetRecord, _ rhs: AssetRecord) -> Double {
-            let gap = abs(lhs.creationDate.timeIntervalSince(rhs.creationDate))
+        func sweepBar(_ threshold: Double, _ gap: TimeInterval) -> Double {
             guard gap <= context.configuration.burstMaximumGap else { return threshold }
             return max(threshold, context.configuration.dedupeDistance * 1.5)
         }
@@ -4106,101 +4094,106 @@ public enum PostCandidateGenerator {
                 }
             }
         }
-        if let dupeThreshold {
-            for anchor in pinned {
-                guard let anchorVector = context.signals[anchor.stableID]?
-                    .featureVector, !anchorVector.isEmpty else { continue }
-                pool.removeAll { candidate in
-                    guard let vector = context.signals[candidate.stableID]?
-                        .featureVector, !vector.isEmpty else { return false }
-                    let distance = ReplayMath.vectorDistance(vector, anchorVector)
-                    let bar = sweepBar(dupeThreshold, candidate, anchor)
-                    return distance.map { $0 < bar } ?? false
+        // What a frame is worth here whatever else is chosen, and how it stands to what has
+        // been so far. Each frame that is chosen adds to the second, and nothing is counted
+        // over again.
+        struct Offer {
+            let asset: AssetRecord
+            let quality, cohesion, people, jitter, variantDiversity, experienceVideo: Double
+            let position: Double
+            let look: Look?
+            let scene: Int?
+            var nearest = Double.infinity
+            var distances = 0.0
+            var compared = 0.0
+            var isAgain = false
+        }
+        func offer(_ asset: AssetRecord) -> Offer {
+            let signal = context.signals[asset.stableID]
+            let cropability = CropPlanner.cropability(
+                asset: asset,
+                signal: signal,
+                frame: frameKind(for: archetype)
+            )
+            let jitterSeed = ReplayMath.stableSeed(String(seed), asset.stableID)
+            var jitterGenerator = ReplaySeededGenerator(seed: jitterSeed)
+            let variantLane = Int(ReplayMath.stableSeed(asset.stableID) % 3)
+            // A long video of a crowd or a performance is the most rewatchable thing from a
+            // night out and exactly what the aesthetic model under-grades (dark, blurred,
+            // loud). Duration carries the intent, so the term rises steeply with it, but the
+            // knee is low enough that a fifteen-second clip counts too. A clip that is alive
+            // rather than pretty gets the same bonus (see `isAliveClip`); gating this on the
+            // aesthetic score would undo its purpose. The longest recording is separately
+            // pinned as the post's anchor.
+            let experienceVideo: Double
+            if winsExperienceSeat(asset, context: context) {
+                let knee = max(1, context.configuration.experienceVideoDurationKnee)
+                experienceVideo = context.configuration.experienceVideoBonusBase
+                    + context.configuration.experienceVideoBonusSpan
+                    * min(1, asset.duration / knee)
+            } else {
+                experienceVideo = 0
+            }
+            return Offer(
+                asset: asset,
+                quality: context.frameWorth(asset.stableID) * (0.85 + 0.15 * cropability),
+                cohesion: cohesionByID[asset.stableID] ?? 1,
+                people: min(1, Double(signal?.faceCount ?? 0) / 3),
+                jitter: jitterGenerator.nextUnit() * weights.seedJitter,
+                variantDiversity: variantLane == variant % 3
+                    ? weights.variantLaneDiversity : 0,
+                experienceVideo: experienceVideo,
+                position: asset.creationDate.timeIntervalSince(start) / span,
+                look: signal?.look,
+                scene: sceneByAssetID[asset.stableID]
+            )
+        }
+        var offers = pool.map(offer)
+        /// Nothing that looks like what was chosen is offered any more.
+        func chosen(_ asset: AssetRecord) {
+            let look = context.signals[asset.stableID]?.look
+            for at in offers.indices {
+                let gap = abs(asset.creationDate.timeIntervalSince(offers[at].asset.creationDate))
+                offers[at].nearest = min(offers[at].nearest, gap / span)
+                guard let look, let distance = offers[at].look?.distance(to: look)
+                else { continue }
+                offers[at].distances += distance
+                offers[at].compared += 1
+                if let dupeThreshold {
+                    offers[at].isAgain = distance < sweepBar(dupeThreshold, gap)
                 }
             }
+            offers.removeAll(where: \.isAgain)
         }
-        while selected.count < count, !pool.isEmpty {
-            let scored = pool.map { asset -> (AssetRecord, Double) in
-                let signal = context.signals[asset.stableID]
-                let cropability = CropPlanner.cropability(
-                    asset: asset,
-                    signal: signal,
-                    frame: frameKind(for: archetype)
-                )
-                let quality = context.frameWorth(asset.stableID)
-                    * (0.85 + 0.15 * cropability)
-                let cohesion = cohesionByID[asset.stableID] ?? 1
-                let coverage: Double
-                if selected.isEmpty {
-                    let position = asset.creationDate.timeIntervalSince(start) / span
-                    coverage = 0.55 + 0.45 * abs(position - 0.5) * 2
-                } else {
-                    let nearest = selected.map {
-                        abs($0.creationDate.timeIntervalSince(asset.creationDate)) / span
-                    }.min() ?? 0
-                    coverage = min(1, nearest * Double(count))
-                }
-                let people = min(1, Double(signal?.faceCount ?? 0) / 3)
-                let diversity: Double
-                if selected.isEmpty {
-                    diversity = 0.5
-                } else {
-                    let distances = selected.compactMap {
-                        ReplayMath.vectorDistance(
-                            signal?.featureVector ?? [],
-                            context.signals[$0.stableID]?.featureVector ?? []
-                        )
-                    }
-                    diversity = distances.isEmpty
-                        ? 0.5
-                        : min(1, distances.reduce(0, +) / Double(distances.count) * 2)
-                }
-                let jitterSeed = ReplayMath.stableSeed(String(seed), asset.stableID)
-                var jitterGenerator = ReplaySeededGenerator(seed: jitterSeed)
-                let jitter = jitterGenerator.nextUnit() * weights.seedJitter
-                let variantLane = Int(ReplayMath.stableSeed(asset.stableID) % 3)
-                let variantDiversity = variantLane == variant % 3
-                    ? weights.variantLaneDiversity : 0
-                // A long video of a crowd or a performance is the most rewatchable thing from a
-                // night out and exactly what the aesthetic model under-grades (dark, blurred,
-                // loud). Duration carries the intent, so the term rises steeply with it, but the
-                // knee is low enough that a fifteen-second clip counts too. A clip that is alive
-                // rather than pretty gets the same bonus (see `isAliveClip`); gating this on the
-                // aesthetic score would undo its purpose. The longest recording is separately
-                // pinned as the post's anchor.
-                let experienceVideo: Double
-                if winsExperienceSeat(asset, context: context) {
-                    let knee = max(1, context.configuration.experienceVideoDurationKnee)
-                    experienceVideo = context.configuration.experienceVideoBonusBase
-                        + context.configuration.experienceVideoBonusSpan
-                        * min(1, asset.duration / knee)
-                } else {
-                    experienceVideo = 0
-                }
-                let sceneNovelty: Double
-                if let scene = sceneByAssetID[asset.stableID],
-                   !representedScenes.contains(scene) {
-                    sceneNovelty = 0.5
-                } else {
-                    sceneNovelty = 0
-                }
-                let score = quality * weights.quality
-                    + cohesion * weights.cohesion
+        for asset in selected { chosen(asset) }
+        while selected.count < count, !offers.isEmpty {
+            func score(_ offer: Offer) -> Double {
+                let coverage = selected.isEmpty
+                    ? 0.55 + 0.45 * abs(offer.position - 0.5) * 2
+                    : min(1, offer.nearest * Double(count))
+                let diversity = offer.compared == 0
+                    ? 0.5 : min(1, offer.distances / offer.compared * 2)
+                let sceneNovelty = offer.scene.map { representedScenes.contains($0) } ?? true
+                    ? 0 : 0.5
+                return offer.quality * weights.quality
+                    + offer.cohesion * weights.cohesion
                     + coverage * weights.coverage
-                    + people * weights.people
+                    + offer.people * weights.people
                     + diversity * weights.diversity
                     + sceneNovelty
-                    + jitter
-                    + variantDiversity
-                    + experienceVideo
-                return (asset, score)
+                    + offer.jitter
+                    + offer.variantDiversity
+                    + offer.experienceVideo
             }
-            var best = scored.sorted {
-                $0.1 == $1.1 ? $0.0.stableID < $1.0.stableID : $0.1 > $1.1
-            }.first!.0
-            pool.removeAll { $0.stableID == best.stableID }
+            let scores = offers.map(score)
+            var best = offers[offers.indices.min {
+                scores[$0] == scores[$1]
+                    ? offers[$0].asset.stableID < offers[$1].asset.stableID
+                    : scores[$0] > scores[$1]
+            }!].asset
+            offers.removeAll { $0.asset.stableID == best.stableID }
             if oneSeat {
-                let takes = (everyTake.isEmpty ? pool : everyTake).filter {
+                let takes = (everyTake.isEmpty ? offers.map(\.asset) : everyTake).filter {
                     $0.stableID != best.stableID && !pinnedIDs.contains($0.stableID)
                         && SameShot.isSame(best, $0, in: context.sameShot)
                 }
@@ -4219,30 +4212,16 @@ public enum PostCandidateGenerator {
                             > context.frameWorth(best.stableID)) { best = take }
                 }
                 let gone = Set(takes.map(\.stableID))
-                pool.removeAll {
-                    gone.contains($0.stableID)
-                        || SameShot.isSame(best, $0, in: context.sameShot)
+                offers.removeAll {
+                    gone.contains($0.asset.stableID)
+                        || SameShot.isSame(best, $0.asset, in: context.sameShot)
                 }
             }
             selected.append(best)
             if let scene = sceneByAssetID[best.stableID] {
                 representedScenes.insert(scene)
             }
-            if let dupeThreshold,
-               let bestVector = context.signals[best.stableID]?.featureVector,
-               !bestVector.isEmpty {
-                let dupes = pool.filter { candidate in
-                    guard let vector = context.signals[candidate.stableID]?
-                        .featureVector, !vector.isEmpty else { return false }
-                    let distance = ReplayMath.vectorDistance(vector, bestVector)
-                    let bar = sweepBar(dupeThreshold, candidate, best)
-                    return distance.map { $0 < bar } ?? false
-                }
-                if !dupes.isEmpty {
-                    let dupeIDs = Set(dupes.map(\.stableID))
-                    pool.removeAll { dupeIDs.contains($0.stableID) }
-                }
-            }
+            chosen(best)
         }
         // Collapsing duplicates may return fewer than asked; the caller shrinks the post
         // rather than padding it with lookalikes.
