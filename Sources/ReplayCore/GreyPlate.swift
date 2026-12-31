@@ -142,7 +142,9 @@ enum GreyCode {
         var bits = BitWriter()
         var habit = Habit()
         for at in levels.indices {
-            let (guess, busy) = guess(levels, at: at, width: width)
+            let (guess, busy) = levels.withUnsafeBufferPointer {
+                Self.guess($0, at: at, width: width)
+            }
             let error = levels[at] - guess
             let folded = error >= 0 ? 2 * error : -2 * error - 1
             let short = habit.shortBits(busy)
@@ -155,45 +157,45 @@ enum GreyCode {
     }
 
     static func decode(_ data: Data) -> GreyPixels? {
-        let bytes = [UInt8](data)
-        guard bytes.count > 3, bytes[0] == version, bytes[1] >= 8, bytes[2] >= 8
-        else { return nil }
-        let width = Int(bytes[1]), height = Int(bytes[2])
-        var bits = BitReader(bytes: bytes, at: 24)
-        var habit = Habit()
-        var levels = [Int](repeating: 0, count: width * height)
-        for at in levels.indices {
-            let (guess, busy) = guess(levels, at: at, width: width)
-            let short = habit.shortBits(busy)
-            var folded = 0
-            while true {
-                guard let bit = bits.next(), folded <= 2 * top else { return nil }
-                if bit == 0 { break }
-                folded += 1
+        data.withUnsafeBytes { bytes -> GreyPixels? in
+            guard bytes.count > 3, bytes[0] == version, bytes[1] >= 8, bytes[2] >= 8
+            else { return nil }
+            let width = Int(bytes[1]), height = Int(bytes[2])
+            var bits = BitReader(bytes: bytes, at: 3)
+            var habit = Habit()
+            var levels = [Int](repeating: 0, count: width * height)
+            let isWhole = levels.withUnsafeMutableBufferPointer { levels in
+                for at in levels.indices {
+                    let (guess, busy) = guess(UnsafeBufferPointer(levels), at: at, width: width)
+                    let short = habit.shortBits(busy)
+                    guard let many = bits.ones(atMost: 2 * top), let few = bits.number(short)
+                    else { return false }
+                    let folded = many << short | few
+                    let level = guess + (folded & 1 == 0 ? folded / 2 : -(folded + 1) / 2)
+                    guard (0...top).contains(level) else { return false }
+                    levels[at] = level
+                    habit.learn(folded, busy)
+                }
+                return true
             }
-            for _ in 0..<short {
-                guard let bit = bits.next() else { return nil }
-                folded = folded << 1 | bit
-            }
-            let level = guess + (folded & 1 == 0 ? folded / 2 : -(folded + 1) / 2)
-            guard (0...top).contains(level) else { return nil }
-            levels[at] = level
-            habit.learn(folded, busy)
+            guard isWhole else { return nil }
+            return GreyPixels(
+                width: width, height: height, values: levels.map { Float($0 * step) }
+            )
         }
-        return GreyPixels(
-            width: width, height: height, values: levels.map { Float($0 * step) }
-        )
     }
 
     /// The pixel to the left, the one above, or the slope through both and the
     /// corner, whichever lies in the middle; and how busy it is around here.
+    @inline(__always)
     private static func guess(
-        _ levels: [Int], at: Int, width: Int
+        _ levels: UnsafeBufferPointer<Int>, at: Int, width: Int
     ) -> (level: Int, busy: Int) {
-        let column = at % width
-        let above = at >= width ? levels[at - width] : nil
-        let left = column > 0 ? levels[at - 1] : nil
-        guard let above, let left else { return (left ?? above ?? top / 2, 1) }
+        let isFirst = at % width == 0
+        guard at >= width, !isFirst else {
+            return (!isFirst ? levels[at - 1] : at >= width ? levels[at - width] : top / 2, 1)
+        }
+        let above = levels[at - width], left = levels[at - 1]
         let corner = levels[at - width - 1]
         let slope = left + above - corner
         let guess = max(min(left, above), min(max(left, above), slope))
@@ -203,21 +205,32 @@ enum GreyCode {
 
     /// How large errors have been, kept apart for calm and busy surroundings.
     private struct Habit {
-        private var sums = [4, 8, 16]
-        private var counts = [4, 4, 4]
+        /// How much, and of how many, for calm, for in between and for busy.
+        private typealias Kept = (sum: Int, count: Int)
+        private var calm: Kept = (4, 4), between: Kept = (8, 4), busy: Kept = (16, 4)
 
+        @inline(__always)
         func shortBits(_ busy: Int) -> Int {
+            let kept = busy == 0 ? calm : busy == 1 ? between : self.busy
             var bits = 0
-            while counts[busy] << bits < sums[busy] { bits += 1 }
+            while kept.count << bits < kept.sum { bits += 1 }
             return bits
         }
 
+        @inline(__always)
         mutating func learn(_ folded: Int, _ busy: Int) {
-            sums[busy] += folded
-            counts[busy] += 1
-            if counts[busy] >= 64 {
-                sums[busy] /= 2
-                counts[busy] /= 2
+            func learn(_ kept: inout Kept) {
+                kept.sum += folded
+                kept.count += 1
+                if kept.count >= 64 {
+                    kept.sum /= 2
+                    kept.count /= 2
+                }
+            }
+            switch busy {
+            case 0: learn(&calm)
+            case 1: learn(&between)
+            default: learn(&self.busy)
             }
         }
     }
@@ -243,13 +256,53 @@ enum GreyCode {
     }
 
     private struct BitReader {
-        let bytes: [UInt8]
+        let bytes: UnsafeRawBufferPointer
         var at: Int
+        /// The next `count` bits, from the top down.
+        private var held: UInt64 = 0
+        private var count = 0
 
-        mutating func next() -> Int? {
-            guard at < bytes.count * 8 else { return nil }
-            defer { at += 1 }
-            return Int(bytes[at / 8] >> UInt8(7 - at % 8)) & 1
+        init(bytes: UnsafeRawBufferPointer, at: Int) {
+            self.bytes = bytes
+            self.at = at
+        }
+
+        private mutating func fill() {
+            while count <= 56, at < bytes.count {
+                held |= UInt64(bytes[at]) << UInt64(56 - count)
+                count += 8
+                at += 1
+            }
+        }
+
+        private mutating func drop(_ bits: Int) {
+            held <<= UInt64(bits)
+            count -= bits
+        }
+
+        /// How many ones stand in front of the next zero, which is read too.
+        mutating func ones(atMost most: Int) -> Int? {
+            var found = 0
+            while true {
+                if count < 32 { fill() }
+                guard count > 0 else { return nil }
+                let run = min(count, (~held).leadingZeroBitCount)
+                found += run
+                guard found <= most else { return nil }
+                guard run == count else {
+                    drop(run + 1)
+                    return found
+                }
+                drop(run)
+            }
+        }
+
+        mutating func number(_ bits: Int) -> Int? {
+            if count < bits { fill() }
+            guard count >= bits else { return nil }
+            guard bits > 0 else { return 0 }
+            defer { drop(bits) }
+            return Int(held >> UInt64(64 - bits))
         }
     }
 }
