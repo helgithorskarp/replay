@@ -44,9 +44,17 @@ extension AppModel {
     /// The reader has no more posts ahead than are plenty, and there are more: the next ones
     /// are wanted at once.
     var isShortOfPosts: Bool {
-        let seen = persisted.feedState.streamingReveal?.seenDepth ?? 0
         let ready = clearedDepth
-        return (ready < persisted.feedState.queue.count || isStillMade) && ready - seen <= Self.readyIsPlenty
+        return (ready < persisted.feedState.queue.count || isStillMade) && ready - seenDepth <= Self.readyIsPlenty
+    }
+
+    /// How many posts the reader has been to. A finished feed does not count them. There it is
+    /// as far as the page they are on.
+    private var seenDepth: Int {
+        if let reveal = persisted.feedState.streamingReveal { return reveal.seenDepth }
+        if readerIsAtTheEnd { return posts.count }
+        let queue = persisted.feedState.queue, here = readerPlace(in: queue)
+        return queue.firstIndex { $0.id == here }.map { $0 + 1 } ?? 0
     }
 
     /// The app was left in the middle of work it was given to do in front of

@@ -583,6 +583,26 @@ final class PassTests: XCTestCase {
         called.cancel()
         let hasEnded = await ends(within: 2) { await called.value }
         XCTAssertTrue(hasEnded)
+
+        // A feed that was made anew is a finished one, and nobody counts how far somebody is. It
+        // goes by the page they are on, and by the one behind the last post.
+        let anew = model()
+        let going = Task { await anew.readTheRestOfTheFeed(passGen: anew.passGeneration) }
+        defer { going.cancel() }
+        let few = try await standsStill(anew)
+        XCTAssertTrue((9...12).contains(few), "\(few) posts ahead of somebody who begins")
+        anew.didShowPost(id: try XCTUnwrap(anew.posts.last?.id))
+        let more = try await standsStill(anew)
+        XCTAssertGreaterThanOrEqual(more, few + 6, "\(few), then \(more)")
+        for _ in 0..<4 where anew.posts.count < ids.count {
+            let known = anew.posts.count
+            anew.didReachFeedTail()
+            let hasCome = await ends(within: 10) {
+                while anew.posts.count == known { try? await Task.sleep(for: .milliseconds(20)) }
+            }
+            XCTAssertTrue(hasCome, "nobody waits behind the last of \(known) for the phone to cool down")
+        }
+        XCTAssertEqual(anew.posts.count, ids.count)
     }
 
     // MARK: The clocks
