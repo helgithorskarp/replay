@@ -23,6 +23,7 @@ struct WholeDayTests {
         var isOut = true
         /// Three of these fill a page. One that stands upright has it to itself.
         var isUpright = false
+        var isClip = false
         /// What the pauses between the pictures make one occasion.
         var occasion = "day"
         /// So many degrees north of where the day out went.
@@ -99,7 +100,8 @@ struct WholeDayTests {
             assets.append(AssetRecord(
                 stableID: shot.id, creationDate: Self.start.addingTimeInterval(shot.minute * 60),
                 coordinate: Coordinate(latitude: (shot.isOut ? 12 : 10) + shot.north, longitude: 20),
-                timeZoneIdentifier: "UTC", hasCameraMetadata: true
+                timeZoneIdentifier: "UTC", mediaType: shot.isClip ? .video : .photo,
+                duration: shot.isClip ? 8 : 0, hasCameraMetadata: true
             ))
             assets[assets.count - 1].pixelWidth = shot.isUpright ? 3_024 : 4_032
             assets[assets.count - 1].pixelHeight = shot.isUpright ? 4_032 : 3_024
@@ -303,6 +305,10 @@ struct WholeDayTests {
         Extra(what: "plain and far from all of it", shot: Shot(id: "x", minute: 50, axis: 20, worth: 0.25), comes: false),
         Extra(what: "plain, later, and like it", shot: Shot(id: "x", minute: 50, axis: 0, off: 0.9, worth: 0.25), comes: true),
         Extra(what: "where else the day went", shot: Shot(id: "x", minute: 50, axis: 20, worth: 0.35), comes: true),
+        Extra(what: "a clip of where else the day went", shot: Shot(id: "x", minute: 50, axis: 20, worth: 0.25, junk: 0.1, isClip: true), comes: true),
+        Extra(what: "a clip of nothing to see", shot: Shot(id: "x", minute: 50, axis: 20, worth: 0.15, junk: 0.1, isClip: true), comes: false),
+        Extra(what: "a dull clip of another scene", shot: Shot(id: "x", minute: 50, axis: 0, off: 0.92, worth: 0.12, junk: 0.1, isClip: true), comes: true),
+        Extra(what: "a dull clip of the same thing", shot: Shot(id: "x", minute: 50, axis: 0, off: 0.88, worth: 0.12, junk: 0.1, isClip: true), comes: false),
         Extra(what: "plain beside a fuller post", shot: Shot(id: "x", minute: 11, axis: 20, worth: 0.3), count: 5, comes: false),
         Extra(what: "fair beside a fuller post", shot: Shot(id: "x", minute: 11, axis: 20, worth: 0.36), count: 5, comes: true),
         Extra(what: "the same view a breath later", shot: Shot(id: "x", minute: 0.1, axis: 0, off: 0.7, worth: 0.35), comes: false),

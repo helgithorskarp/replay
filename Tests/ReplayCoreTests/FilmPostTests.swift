@@ -175,11 +175,48 @@ struct FilmPostTests {
             return feed(pairs(45), leaving: [shot] + slips).joined().contains("film")
         }
         #expect(isTold { _ in })
-        #expect(!isTold { $0.worth = 0.35 }, "nothing to stop for")
+        #expect(!isTold { $0.worth = 0.2 }, "nothing to stop for")
         #expect(!isTold { $0.junk = 0.3 }, "a filmed television")
         #expect(isTold { $0.junk = 0.3; $0.favourite = true }, "with a heart in Photos it is theirs all the same")
         #expect(!isTold { $0.header = nil; $0.place = false }, "somebody else's")
         #expect(!isTold { $0.seconds = 1 }, "a thumb on the button")
+    }
+
+    /// What scores photographs saw one frame of it.
+    @Test func lessIsAskedOfAFilmThanOfAPhotograph() {
+        func isTold(clip: Bool, worth: Double = 0.35, labels: [String: Double] = ["outdoor": 0.8]) -> Bool {
+            var shot = film()
+            (shot.clip, shot.worth, shot.labels) = (clip, worth, labels)
+            return feed(pairs(45), leaving: [shot]).contains(["film"])
+        }
+        #expect(isTold(clip: true) && !isTold(clip: false))
+        #expect(!isTold(clip: true, worth: 0.24))
+        #expect(!isTold(clip: true, labels: ["people": 0.8]), "and nothing goes on in it")
+    }
+
+    /// One photograph of a walk and one clip of it are two pictures of that day, whatever each
+    /// of them is worth alone.
+    @Test func aPlainDayHasItsClipsToo() {
+        let photo = Shot(id: "hill", day: 400, axis: 44, worth: 0.5, faces: 0, labels: ["rocks": 0.8])
+        func day(_ change: (inout Shot) -> Void) -> [[String]] {
+            var clip = Shot(
+                id: "clip", day: 400, minute: 30, axis: 48, worth: 0.3, junk: 0.1, faces: 0, clip: true,
+                labels: ["rocks": 0.6]
+            )
+            change(&clip)
+            return feed(pairs(45), leaving: [photo, clip]).filter { !Set($0).isDisjoint(with: ["hill", "clip"]) }
+        }
+        #expect(day { _ in } == [["hill", "clip"]])
+        #expect(day { $0.worth = 0.2 }.isEmpty)
+        #expect(day { ($0.place, $0.header) = (false, nil) }.isEmpty, "somebody sent it")
+        #expect(day { $0.junk = 0.3 }.isEmpty, "a filmed television")
+        #expect(feed(pairs(45), leaving: [photo]).count == 45)
+        // Two such clips and no photograph are still no day.
+        var other = photo
+        (other.clip, other.worth, other.junk) = (true, 0.3, 0.1)
+        #expect(feed(pairs(45), leaving: [other, Shot(
+            id: "clip", day: 400, minute: 30, axis: 48, worth: 0.3, junk: 0.1, faces: 0, clip: true
+        )]).count == 45)
     }
 
     /// With places switched off and the headers in iCloud nothing says where a clip is

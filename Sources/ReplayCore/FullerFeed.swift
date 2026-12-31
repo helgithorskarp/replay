@@ -330,10 +330,12 @@ extension FeedRanker {
         /// press photograph and a picture from a page say neither, and they are the ones that
         /// the bar for plain pictures keeps out.
         func isPlainAndOwn(_ id: String) -> Bool {
-            guard let asset = desk.assetsByID[id], !desk.isClip(id), !isWelcome(id),
-                  !desk.isDoubted(id), !hasArrived(id), merit(id) >= least
-            else { return false }
-            return asset.coordinate != nil || asset.provenance.headerAttested
+            guard let asset = desk.assetsByID[id], !isWelcome(id), !desk.isDoubted(id) else { return false }
+            guard !desk.isClip(id) else {
+                return isTheirFilm(id) && !RuleSwitches.isDisabled("full.plainDaysHaveClips")
+            }
+            return !hasArrived(id) && merit(id) >= least
+                && (asset.coordinate != nil || asset.provenance.headerAttested)
         }
 
         /// Somebody took it again and again, and it came out well. That says more about a
@@ -655,11 +657,24 @@ extension FeedRanker {
         /// be their own: what others sent or an app saved tells nobody's day. And it has
         /// the page to itself, so as much is asked of it as of a photograph.
         func carriesAFilmPost(_ id: String) -> Bool {
-            desk.isClip(id) && werePicked || desk.isClip(id) && !hasArrived(id) && !isFromElsewhere(id)
-                && desk.appeal(id) >= plain && merit(id) >= least && junk(id) <= 0.25
-                && desk.signals[id]?.aestheticScore ?? 0 >= 0.3
-                && hasSomethingGoingOn(id) && wasFilmedHere(id)
+            desk.isClip(id) && (werePicked || isTheirFilm(id) && hasSomethingGoingOn(id))
         }
+
+        /// A clip of their own with something to see in it. What scores photographs saw one frame
+        /// of it, dark, blurred or a moment too early, and what it says of that is worth more
+        /// than the same said of a photograph.
+        private func isTheirFilm(_ id: String) -> Bool {
+            let asPhotograph = RuleSwitches.isDisabled("full.clipsHaveTheirBar")
+            return !hasArrived(id) && !isFromElsewhere(id) && wasFilmedHere(id)
+                && desk.appeal(id) >= (asPhotograph ? plain : min(plain, Self.plainOfAClip))
+                && merit(id) >= (asPhotograph ? least : min(least, Self.leastOfAClip))
+                && junk(id) <= 0.25 && desk.signals[id]?.aestheticScore ?? 0 >= 0.3
+        }
+
+        /// What `plain` and `least` are for a photograph. Most of the clips between these and
+        /// those are worth a stop.
+        private static let plainOfAClip = EditorOverrides.double("CLIPPLAIN", 0.25)
+        private static let leastOfAClip = EditorOverrides.double("CLIPLEAST", 0.2)
 
         /// Out of doors, a party, a game, a small child or an animal, or it has a heart.
         /// Somebody in a room is none of that, and such a clip has to be as good as three in
@@ -1165,8 +1180,8 @@ extension FeedRanker {
             let id = asset.stableID
             guard !shown.contains(id), !gone.contains(id),
                   let event = context.eventOfAsset[id] else { continue }
-            let isWelcome = left.isWelcome(id)
-            guard isWelcome || told[event] == nil && !desk.isClip(id),
+            let isWelcome = left.isWelcome(id), isPlainFilm = desk.isClip(id) && left.isPlainAndOwn(id)
+            guard isWelcome || told[event] == nil && (!desk.isClip(id) || isPlainFilm),
                   left.isFit(asset, beside: visible[event] ?? []),
                   !left.isLikeOne(of: hidden, id), !left.isARepeat(id)
             else { continue }
@@ -1174,8 +1189,8 @@ extension FeedRanker {
             switch (isWelcome, left.isCompanion(id)) {
             case (true, true): pets[event, default: []].append(id)
             case (true, false): pools[event, default: []].append(id)
-            case (false, true): break
-            case (false, false): plain[event, default: []].append(id)
+            case (false, false) where !isPlainFilm: plain[event, default: []].append(id)
+            case (false, _): break
             }
             // The animal of the house has seats of its own, and none for a plain picture.
             if !isWelcome, !left.isThePet(id), left.isPlainAndOwn(id) {
@@ -1186,6 +1201,8 @@ extension FeedRanker {
                 present[event, default: []].append(id)
             }
         }
+        // What was only filmed is asked other questions, further down.
+        humble = humble.filter { event, pool in !(pool + (pools[event] ?? [])).allSatisfy(desk.isClip) }
 
         /// All of the animals of this library that may be shown and are not.
         let animals = pets.values.flatMap(\.self)

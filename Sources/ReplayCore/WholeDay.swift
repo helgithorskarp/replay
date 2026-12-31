@@ -301,6 +301,10 @@ extension FeedRanker {
         return gone
     }
 
+    /// What a clip is worth above what its one frame says, when it looks no nearer than this to
+    /// anything in the post.
+    private static let ofTheOtherFrames = EditorOverrides.double("WHOLE_CLIP", 0.1)
+    private static let anotherView = 0.9
     /// So many hours apart two posts are still of one happening when the camera never rested.
     private static let goesOnFor = EditorOverrides.double("WHOLE_ON", 3)
     /// Of one day, pictures nearer than this show the same scene.
@@ -385,7 +389,11 @@ extension FeedRanker {
                 let bar = (isBeside ? plainest : elsewhereInTheDay)
                     + (post.count <= 4 || its.index == nil && context.feedIsFinished ? 0
                         : post.count <= 7 ? 0.15 : 0.30)
-                let value = book.value(id), day = book.day(id) ?? 0
+                // One frame says little of a clip. Where it shows something else than all of
+                // these it is given that much.
+                let isAnotherScene = book.desk.isClip(id) && looks.allSatisfy { $0.look >= anotherView }
+                    && !RuleSwitches.isDisabled("full.clipsHaveTheirBar")
+                let value = book.value(id) + (isAnotherScene ? ofTheOtherFrames : 0), day = book.day(id) ?? 0
                 guard value >= bar,
                       !(post + (day - 1...day + 1).flatMap { shownOf[$0] ?? [] }).contains(where: {
                           book.isTheViewAgain(id, $0) || left.isOneFilm(id, $0)
