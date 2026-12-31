@@ -2243,7 +2243,7 @@ final class AppModel {
         defer { rebuildsRunning -= 1 }
         await loadPrints()
         await prepareForPipeline()
-        var given = makePipelineInput()
+        var given = await makePipelineInputAside()
         if asWholeFeed {
             given.visionScoringComplete = true
             given.isFirstChapter = true
@@ -2346,7 +2346,63 @@ final class AppModel {
         TunedProfile.probe(at: Bundle.main.url(forResource: name, withExtension: "json"))
     }
 
-    func makePipelineInput() -> ReplayPipelineInput {
+    /// `makePipelineInput`, without what takes longer the more photographs there are. In a
+    /// large library nearly all in iCloud that was a tenth of a second under a thumb.
+    ///
+    /// While a scan goes on the arrangement gets tables of its own, or the next photograph
+    /// would copy them all on this thread.
+    func makePipelineInputAside() async -> ReplayPipelineInput {
+        let handed = HandedOver(makePipelineInput(leavingOut: []))
+        let waiting = HandedOver(notToBeShown), copies = passRunningReason != nil
+        return await Task.detached(priority: .userInitiated) {
+            var input = handed.take()
+            input.unavailableAssetIDs = waiting.take().ids
+            if copies {
+                input.assets.becomeOwn()
+                input.signals.becomeOwn()
+                input.fullEmbeddings.becomeOwn()
+                input.plates.becomeOwn()
+            }
+            return input
+        }.value
+    }
+
+    /// What says of which photographs no post is made: `unavailableAssetIDs` and
+    /// `outOfReachAssetIDs`, to be asked on any thread.
+    private var notToBeShown: NotToBeShown {
+        NotToBeShown(
+            reasons: persisted.ioFailureReasons, signals: persisted.signals,
+            copies: mayFetchToRead ? [] : persisted.checkpoint.copies ?? [],
+            gone: goneWhileReading
+        )
+    }
+
+    private struct NotToBeShown: Sendable {
+        let reasons: [String: String]
+        let signals: [String: VisionSignals]
+        /// Known by their small copy, where nothing larger can be fetched.
+        let copies: Set<String>
+        let gone: Set<String>
+
+        var ids: Set<String> {
+            var ids = gone
+            for (id, reason) in reasons {
+                guard let signal = signals[id] else {
+                    ids.insert(id)
+                    continue
+                }
+                if reason == AppModel.deferredFetchReason || reason == AppModel.failedFetchReason,
+                   ReadBeforeShow.isOwed(signal) { ids.insert(id) }
+            }
+            for id in copies {
+                if let signal = signals[id], ReadBeforeShow.isOwed(signal) { ids.insert(id) }
+            }
+            return ids
+        }
+    }
+
+    /// - Parameter leftOut: photographs no post is made of. Nil asks for them here and now.
+    func makePipelineInput(leavingOut leftOut: Set<String>? = nil) -> ReplayPipelineInput {
         // Once posts are revealed they are the retained queue, and every assembly
         // ranks around them. Only what lies beyond the lock stays provisional.
         let streamingFirstPass = isIndexing && feedIsProvisional
@@ -2405,7 +2461,7 @@ final class AppModel {
                 || (streamingFirstPass
                     && persisted.feedState.streamingReveal?.isOpen == true),
             retainedQueueIsFinished: !feedIsProvisional,
-            unavailableAssetIDs: unavailableAssetIDs.union(outOfReachAssetIDs),
+            unavailableAssetIDs: leftOut ?? notToBeShown.ids,
             placeNames: Self.placeNames,
             page: devicePage
         )

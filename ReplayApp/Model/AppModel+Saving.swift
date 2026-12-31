@@ -1,4 +1,5 @@
 import Foundation
+import os
 import ReplayCore
 
 /// What is written to disk, and when.
@@ -74,7 +75,9 @@ extension AppModel {
         indexNeedsSaving = false
         indexIsBeingSaved = true
         let start = ContinuousClock.now
-        let saved = await noting(theIndex: true) { try await persistence.save(persisted) }
+        let saved = await noting(theIndex: true) {
+            try await persistence.save(HandedOver(persisted), asItsOwn: passRunningReason != nil)
+        }
         lastSaveSeconds = start.duration(to: .now) / .seconds(1)
         indexIsBeingSaved = false
         if !saved { indexNeedsSaving = true }
@@ -154,5 +157,69 @@ extension AppModel {
         photoLibrary.invalidateAssetCache()
         DisplayImageCache.shared.purge()
         Task { await exchangePrints(of: 1) }
+    }
+}
+
+extension AppPersistence {
+    /// Writing a large index takes seconds, and a scan goes on meanwhile. If the writer
+    /// held the tables of the scan, its next photograph would copy them all under the
+    /// reader's thumb. So they are copied first, here, where nobody waits and where one
+    /// save cannot overtake another.
+    func save(_ handed: HandedOver<PersistedReplayState>, asItsOwn: Bool) throws {
+        var state = handed.take()
+        if asItsOwn { state.ownItsTables() }
+        try save(state)
+    }
+}
+
+/// Something for one other task, of which this one keeps nothing.
+final class HandedOver<Value: Sendable>: Sendable {
+    private let value: OSAllocatedUnfairLock<Value?>
+
+    init(_ value: Value) { self.value = OSAllocatedUnfairLock(initialState: value) }
+
+    /// Once.
+    func take() -> Value {
+        value.withLock { value in
+            defer { value = nil }
+            return value!
+        }
+    }
+}
+
+extension PersistedReplayState {
+    /// The tables a scan writes into.
+    mutating func ownItsTables() {
+        assets.becomeOwn()
+        signals.becomeOwn()
+        cropHints.becomeOwn()
+        ioFailureReasons.becomeOwn()
+        checkpoint.scoredAssetIDs.becomeOwn()
+        checkpoint.copies?.becomeOwn()
+    }
+}
+
+/// A table that is handed on shares its room with the one it came from until either
+/// is written to, and then all of it is copied there and then. These copy it at once,
+/// where nobody waits.
+extension Dictionary {
+    mutating func becomeOwn() {
+        guard let (key, value) = first else { return }
+        self[key] = value
+    }
+}
+
+extension Array {
+    mutating func becomeOwn() {
+        guard let first else { return }
+        self[0] = first
+    }
+}
+
+extension Set {
+    mutating func becomeOwn() {
+        guard let first else { return }
+        remove(first)
+        insert(first)
     }
 }

@@ -3,7 +3,8 @@ import ReplayCore
 import XCTest
 @testable import Replay
 
-/// What a scan of a very large library holds in memory.
+/// What a scan of a very large library holds in memory, and what it costs the thread that
+/// also moves the pages.
 @MainActor
 final class LongScanTests: XCTestCase {
     private var folder = URL.temporaryDirectory
@@ -74,6 +75,18 @@ final class LongScanTests: XCTestCase {
     private func until(_ isSo: () -> Bool) async {
         let end = ContinuousClock.now + .seconds(10)
         while !isSo(), .now < end { await Task.yield() }
+    }
+
+    /// The processor time of the thread this is called on, in seconds.
+    private func spent() -> Double {
+        var time = timespec()
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time)
+        return Double(time.tv_sec) + Double(time.tv_nsec) / 1e9
+    }
+
+    /// Where a table lives. Another place after a write means that all of it was copied.
+    private func home<Table>(of table: Table) -> UInt {
+        withUnsafeBytes(of: table) { $0.load(as: UInt.self) }
     }
 
     // MARK: Memory
@@ -166,6 +179,136 @@ final class LongScanTests: XCTestCase {
         await exchange.value
         XCTAssertTrue(model.fullEmbeddings.isEmpty && model.plates.isEmpty)
         XCTAssertFalse(model.printsInMemory.areLeaving)
+    }
+
+    // MARK: The thread that moves the pages
+
+    private static func record(_ number: Int, id: String? = nil) -> AssetRecord {
+        AssetRecord(
+            stableID: id ?? "photo-\(number)",
+            creationDate: Date(timeIntervalSince1970: 1_600_000_000 + Double(number) * 900),
+            mediaType: .photo, pixelWidth: 4_032, pixelHeight: 3_024
+        )
+    }
+
+    private static func state(of count: Int) -> PersistedReplayState {
+        var state = PersistedReplayState()
+        state.assets = (0..<count).map { record($0) }
+        for asset in state.assets {
+            state.signals[asset.id] = VisionSignals(
+                assetID: asset.id, aestheticScore: 0.5, featureVector: [1]
+            )
+            state.checkpoint.scoredAssetIDs.insert(asset.id)
+        }
+        return state
+    }
+
+    func testAPhotographLookedAtDuringASaveCopiesNoTable() async throws {
+        let model = scanning()
+        model.persisted = Self.state(of: 30_000)
+        model.rebuildAssetIndex()
+        let save = Task { await model.savePersisted() }
+        let begun = folder.appending(path: "index-v1.next.json").path
+        for _ in 0..<5_000 where !FileManager.default.fileExists(atPath: begun) {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        XCTAssertTrue(model.indexIsBeingSaved)
+        let before = home(of: model.persisted.signals)
+        let scored = home(of: model.persisted.checkpoint.scoredAssetIDs)
+        let records = home(of: model.persisted.assets)
+        await model.keep(Self.looked(at: "photo-9"), cameraMetadataUpdates: [:])
+        var headers = ["photo-9": true]
+        model.applyCameraMetadataUpdates(&headers)
+        XCTAssertEqual(home(of: model.persisted.signals), before)
+        XCTAssertEqual(home(of: model.persisted.checkpoint.scoredAssetIDs), scored)
+        XCTAssertEqual(home(of: model.persisted.assets), records)
+        let isSaved = await save.value
+        XCTAssertTrue(isSaved)
+        let saved = try await AppPersistence(root: folder).load()
+        XCTAssertEqual(saved.signals.count, 30_000)
+    }
+
+    func testAPhotographLookedAtDuringAnArrangementCopiesNoTable() async throws {
+        let model = scanning()
+        model.persisted = Self.state(of: 6_000)
+        model.rebuildAssetIndex()
+        for asset in model.persisted.assets {
+            model.fullEmbeddings[asset.id] = [1]
+            model.plates[asset.id] = Self.plate(of: 1)
+        }
+        for known in [nil, Set(model.persisted.signals.keys)] {
+            model.lastPassHeartbeat = nil
+            let arrangement = Task { await model.runPipeline(madeOf: known) }
+            // Its first stage is done.
+            await until { model.lastPassHeartbeat != nil }
+            let began = model.lastPassHeartbeat
+            await until { model.lastPassHeartbeat != began }
+            XCTAssertEqual(model.rebuildsRunning, 1)
+            let before = [
+                home(of: model.persisted.signals), home(of: model.persisted.assets),
+                home(of: model.fullEmbeddings), home(of: model.plates),
+            ]
+            await model.keep(
+                Self.looked(at: "photo-9", print: [2], plate: Self.plate(of: 2)),
+                cameraMetadataUpdates: [:]
+            )
+            var headers = ["photo-9": true]
+            model.applyCameraMetadataUpdates(&headers)
+            XCTAssertEqual(model.rebuildsRunning, 1)
+            XCTAssertEqual(before, [
+                home(of: model.persisted.signals), home(of: model.persisted.assets),
+                home(of: model.fullEmbeddings), home(of: model.plates),
+            ])
+            _ = await arrangement.value
+        }
+    }
+
+    /// Thirty thousand photographs are in iCloud and nobody has Wi-Fi.
+    func testAnArrangementAsksForTheMissingBesideTheReader() async {
+        DeferredFetchGate.shared.pretended = .init(
+            hasUnmeteredNetwork: false, hasExternalPower: false, hasEnoughBattery: true
+        )
+        let model = scanning()
+        model.persisted = Self.state(of: 30_000)
+        model.persisted.assets = Array(model.persisted.assets.prefix(40))
+        model.rebuildAssetIndex()
+        for id in model.persisted.signals.keys {
+            model.persisted.ioFailureReasons[id] = AppModel.deferredFetchReason
+        }
+        model.persisted.checkpoint.copies = Set(model.persisted.signals.keys)
+        _ = await model.runPipeline()
+        let before = spent()
+        _ = await model.runPipeline()
+        XCTAssertLessThan(spent() - before, 0.015)
+    }
+
+    /// It is asked in one go beside the main thread, and by others one at a time.
+    func testBothWaysOfAskingForTheMissingAgree() async {
+        let model = scanning()
+        model.persisted = Self.state(of: 40)
+        var copies: Set<String> = []
+        for (number, id) in model.persisted.signals.keys.sorted().enumerated() {
+            if number % 3 == 0 { model.persisted.signals[id]?.textReadLongestSide = 1_024 }
+            if number % 5 == 0 { model.persisted.signals[id]?.isGlance = true }
+            if number % 7 == 0 { model.persisted.signals[id] = nil }
+            model.persisted.ioFailureReasons[id] = [
+                nil, AppModel.deferredFetchReason, AppModel.failedFetchReason,
+                AppModel.failedLookReason,
+            ][number % 4]
+            if number % 2 == 0 { copies.insert(id) }
+        }
+        model.persisted.checkpoint.copies = copies
+        model.goneWhileReading = ["photo-1", "photo-39"]
+        for hasWiFi in [true, false] {
+            DeferredFetchGate.shared.pretended = .init(
+                hasUnmeteredNetwork: hasWiFi, hasExternalPower: false, hasEnoughBattery: true
+            )
+            let expected = model.unavailableAssetIDs.union(model.outOfReachAssetIDs)
+            XCTAssertGreaterThan(expected.count, 10)
+            XCTAssertEqual(model.makePipelineInput().unavailableAssetIDs, expected)
+            let aside = await model.makePipelineInputAside()
+            XCTAssertEqual(aside.unavailableAssetIDs, expected)
+        }
     }
 }
 #endif
