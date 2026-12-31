@@ -221,8 +221,9 @@ public final class PlaceNamer: @unchecked Sendable {
     /// frame that stood elsewhere refutes it. A frame without a position goes
     /// by the photograph taken nearest to it in time, whichever post that one
     /// is in, and refutes the name when that was elsewhere. The cover has to
-    /// be placed one way or the other. With `everyOne` each of them has, if by
-    /// nothing nearer then by the days on both sides of it.
+    /// be placed one way or the other. With `everyOne` each of them has, the cover
+    /// asked like any other: if by nothing that near then by the days on both
+    /// sides of it.
     private func isTrue(
         of members: [AssetRecord], coverAsks limit: TimeInterval = speaksForCover,
         everyOne: Bool = false,
@@ -235,8 +236,8 @@ public final class PlaceNamer: @unchecked Sendable {
             }
             guard let witness = nearestFix(
                 to: frame.creationDate,
-                within: isCover ? limit : Self.speaksFor
-            ) else { return !isCover && (!everyOne || wasThere(frame) { holds($0, false) }) }
+                within: isCover && !everyOne ? limit : Self.speaksFor
+            ) else { return everyOne ? wasThere(frame) { holds($0, isCover) } : !isCover }
             return holds(witness, isCover)
         }
     }

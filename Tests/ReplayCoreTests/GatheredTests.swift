@@ -499,6 +499,33 @@ struct GatheredTests {
         #expect(post.headline == "May 2024")
     }
 
+    /// The same when that picture is the first of the post.
+    @Test(arguments: [3.0, 5, 7])
+    func norIfItIsThePictureThePostOpensWith(_ hours: Double) throws {
+        var input = life(babyDays: 3..<14)
+        let (home, island) = (Coordinate(latitude: -30, longitude: -20), Coordinate(latitude: -44, longitude: -12))
+        for at in input.assets.indices where ["baby-12", "baby-13"].contains(input.assets[at].stableID) {
+            input.assets[at].coordinate = island
+        }
+        input.signals["baby-11"]?.aestheticScore = 0.705
+        let date = try #require(input.assets.first { $0.stableID == "baby-11" }).creationDate
+        for (after, spot) in [(-hours - 1, home), (hours, island)] {
+            input.assets.append(AssetRecord(
+                stableID: "more\(after)", creationDate: date.addingTimeInterval(after * 3_600),
+                coordinate: spot, timeZoneIdentifier: "UTC"
+            ))
+        }
+        input.placeNames = try GazetteerFixture.resolver(
+            [GazetteerFixture.town("Far Town", -30, -20, population: 60_000)],
+            lands: Lands("Small Island|island|XX|-44 -12 10||")
+        )
+        let post = try #require(ofTheBaby(ReplayPipeline.run(input).state.queue).first {
+            $0.orderedAssetIDs.contains("baby-11")
+        })
+        #expect(post.orderedAssetIDs == ["baby-11", "baby-12", "baby-13"])
+        #expect(post.headline == "May 23 to 27, 2024")
+    }
+
     /// What was gathered stays gathered when photographs come in, keeps its place and its
     /// heart, and no picture is shown twice or lost.
     @Test func whatWasGatheredOutlivesTheNextArrangement() throws {

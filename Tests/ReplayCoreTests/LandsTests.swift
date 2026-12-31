@@ -218,6 +218,43 @@ struct LandsTests {
         #expect(try said([island, island, island, nil], of: lone, apart: 2, beside: [Shot(at: island, day: 6.8)]) == nil)
     }
 
+    /// The first picture is asked no less than the others: hours before they came it was taken at
+    /// home, and between two days there on the island, whichever place it has in the post.
+    @Test func ofAMonthTheFirstPictureHasToKnowToo() throws {
+        let (island, home) = (Self.spot(-44, -11.95), Self.home)
+        let (middle, old) = (Self.spot(-34, -16), Self.spot(-34.11, -16))
+        func said(
+            _ there: [Coordinate], on days: [Double], beside: [Shot], isCover: Bool, inAMonth: Bool = false
+        ) throws -> String? {
+            var shots = zip(there, days).map { Shot(at: $0, day: $1) }
+            shots.insert(Shot(at: nil, day: 3), at: isCover ? 0 : 1)
+            return try post(
+                shots, elsewhere: Self.living(at: home) + beside,
+                gatheredOf: inAMonth ? nil : shots.map { _ in 1 }, cluster: inAMonth ? "month:2024-06" : "c"
+            ).caption(for: Locale(identifier: "en_US")).place
+        }
+        for isCover in [true, false] {
+            for (spots, name) in [(Array(repeating: island, count: 4), "Small Island"), ([middle, old, old, middle], "Great Haven")] {
+                for hours in [2.0, 5] {
+                    // They came that day, and they left that day.
+                    let came = [Shot(at: home, day: 3 - (hours + 1) / 24), Shot(at: spots[0], day: 3 + hours / 24)]
+                    let left = [Shot(at: spots[0], day: 3 - hours / 24), Shot(at: home, day: 3 + (hours + 1) / 24)]
+                    #expect(try said(spots, on: [4, 5, 6, 7], beside: came, isCover: isCover) == nil)
+                    #expect(try said(spots, on: [-1, 0, 1, 2], beside: left, isCover: isCover) == nil)
+                    #expect(try said(spots, on: [4, 5, 6, 7], beside: came, isCover: isCover, inAMonth: true) == nil)
+                }
+                // In the middle of the stay, with nothing taken near it.
+                let stay = [Shot(at: spots[0], day: 2.6), Shot(at: spots[0], day: 3.4)]
+                #expect(try said(spots, on: [1, 5, 6, 7], beside: stay, isCover: isCover) == name)
+                // Next to one that knows.
+                #expect(try said(spots, on: [4, 5, 6, 7], beside: [Shot(at: spots[0], day: 3.05)], isCover: isCover) == name)
+            }
+        }
+        // Where the pictures belong to one day the first one may look further, as for a town.
+        let day = [Shot(at: nil, day: 3), Shot(at: island, day: 3 + 5.0 / 24), Shot(at: island, day: 3.25)]
+        #expect(try post(day).headline == "Small Island")
+    }
+
     /// Nor does a series of one thing, a page of what a season left over, or a then and now
     /// say where the others were taken. A journey does.
     @Test func ofASeriesEveryPictureHasToKnow() throws {
