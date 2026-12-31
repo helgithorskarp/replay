@@ -99,22 +99,23 @@ struct OpeningView: View {
 
     private func foot(isNarrow: Bool) -> some View {
         ZStack {
-            Readout(opening: opening, status: status, isNarrow: isNarrow)
+            ZStack {
+                Readout(opening: opening, status: status, isNarrow: isNarrow)
+                    .opacity(opening.isReadoutShown ? 1 : 0)
+                WaitLineMarks(part: opening.line, pages: opening.pages)
+                    .underTheFootLine()
+                    .opacity(opening.isLineShown ? 1 : 0)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(spoken)
+            .accessibilityValue(opening.line.formatted(.percent.precision(.fractionLength(0))))
+            .accessibilityAddTraits(.updatesFrequently)
+            storage
                 .opacity(opening.isReadoutShown ? 1 : 0)
-            WaitLineMarks(part: opening.line, pages: opening.pages)
-                .underTheFootLine()
-                .opacity(opening.isLineShown ? 1 : 0)
-            StorageNotice()
-                .padding(.horizontal, ReplayStyle.margin)
-                .padding(.top, ReplayStyle.headerFloor + 14)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .opacity(opening.isReadoutShown ? 1 : 0)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                // It goes while a photograph is open. A cursor on its button does not.
+                .accessibilityRepresentation { storage }
+                .accessibilitySortPriority(1)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(spoken)
-        .accessibilityValue(opening.line.formatted(.percent.precision(.fractionLength(0))))
-        .accessibilityAddTraits(.updatesFrequently)
         .accessibilityHidden(opening.isLanding)
         // Said twice in all: here, and when the first post stands.
         .onChange(of: opening.line >= 0.5) { _, isHalf in
@@ -122,6 +123,14 @@ struct OpeningView: View {
                 AccessibilityNotification.Announcement("Halfway there").post()
             }
         }
+    }
+
+    private var storage: some View {
+        StorageNotice()
+            .padding(.horizontal, ReplayStyle.margin)
+            .padding(.top, ReplayStyle.headerFloor + 14)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
     }
 
     private var status: String {

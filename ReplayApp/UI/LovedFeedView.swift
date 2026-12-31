@@ -30,17 +30,22 @@ struct LovedFeedView: View {
     var body: some View {
         ZStack {
             if posts.isEmpty {
-                MessageScreen(model.lovedPostsAreOutOfReach ? .init(
-                    title: "Your loved posts are waiting",
-                    detail: "They come back when Manstu may see their photos again."
-                ) : .init(
-                    title: "No loved posts",
-                    detail: "Double tap a post to keep it here.",
-                    // A double tap is how VoiceOver presses anything at all.
-                    spokenDetail: "Love a post to keep it here."
-                ))
-                .onAppear { model.playback.transitionMusic(to: nil) }
-                WallHeader(close: close).pinnedAsHeader()
+                ZStack {
+                    MessageScreen(model.lovedPostsAreOutOfReach ? .init(
+                        title: "Your loved posts are waiting",
+                        detail: "They come back when Manstu may see their photos again."
+                    ) : .init(
+                        title: "No loved posts",
+                        detail: "Double tap a post to keep it here.",
+                        // A double tap is how VoiceOver presses anything at all.
+                        spokenDetail: "Love a post to keep it here."
+                    ))
+                    .onAppear { model.playback.transitionMusic(to: nil) }
+                    WallHeader(close: close).pinnedAsHeader()
+                }
+                // Words that scroll hand it on only to a container.
+                .accessibilityElement(children: .contain)
+                .accessibilityAction(.escape, close)
             } else if isWall {
                 LovedWall(
                     posts: posts, look: look, safeAreaInsets: safeAreaInsets, close: close
@@ -235,6 +240,7 @@ private struct LovedPosts: View {
                 posts: posts,
                 recall: recall,
                 look: look,
+                isAway: look.visit != nil,
                 visiblePostID: $visiblePostID,
                 safeAreaInsets: safeAreaInsets,
                 model: model

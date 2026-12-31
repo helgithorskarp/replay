@@ -43,11 +43,21 @@ extension AppModel {
         persisted.feedState.queue.removeAll { $0.id == post.id }
         pruneRevealAfterRemoval()
         justHidden = JustHidden(slot: slot, until: .now + undoLifetime)
-        AccessibilityNotification.Announcement("Post hidden. Undo is on the screen.")
-            .post()
+        sayWhenItHasLeft("Post hidden. Undo is on the screen.") { [weak self] in
+            self?.justHidden?.postID == post.id
+        }
         publishPersistedState()
         saveSoon()
         refillWhenSettled()
+    }
+
+    /// The cursor is on the page that leaves, and goes to the next one, which is read at
+    /// once. Whatever was said before that would be cut off.
+    private func sayWhenItHasLeft(_ words: String, if isStillSo: @escaping () -> Bool = { true }) {
+        Task {
+            try? await Task.sleep(for: Listener.leaving)
+            if isStillSo() { Listener.say(words, first: true) }
+        }
     }
 
     func undoHide() {
@@ -126,6 +136,7 @@ extension AppModel {
 
     /// Every story with one of these photographs in it goes, not only this one.
     func neverShowMedia(in post: PostSpec) {
+        sayWhenItHasLeft(neverShowWording(for: post).answer)
         // A local copy: reading `persisted` from inside a change to it is an
         // overlapping access, and those stop the app.
         let hidden = persisted.feedState.hiddenAssetIDs.union(post.orderedAssetIDs)
@@ -281,12 +292,15 @@ struct NeverShowWording: Equatable {
     let menuTitle: String
     let question: String
     let explanation: String
+    /// Said to whoever does not see that they are gone.
+    let answer: String
 
     init(photos: Int, videos: Int) {
         let count = photos + videos
         let noun = mediaNoun(photos: photos, videos: videos)
         let these = count == 1 ? "this" : "these"
         menuTitle = "Never show \(these) \(noun)"
+        answer = "Manstu won’t show \(count == 1 ? "this" : "these \(count)") \(noun) again."
         question = count == 1
             ? "Never show this \(noun)?"
             : "Never show these \(count) \(noun)?"

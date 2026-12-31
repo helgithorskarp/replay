@@ -24,7 +24,7 @@ struct PostSpeech: ViewModifier {
             .accessibilityIdentifier(pages > 1 ? "post-carousel" : "post-photo")
             .accessibilityLabel(sentence)
             .accessibilityValue(Self.value(
-                page: page, pages: pages,
+                day: dayOfThePage(planned, page), page: page, pages: pages,
                 isMissing: !planned.isEmpty && !MissingPictures.shared.ids
                     .isDisjoint(with: planned[page].assetIDs)
             ))
@@ -62,8 +62,8 @@ struct PostSpeech: ViewModifier {
             }
     }
 
-    static func value(page: Int, pages: Int, isMissing: Bool) -> String {
-        [pages > 1 ? "Page \(page + 1) of \(pages)" : nil, isMissing ? "Not downloaded" : nil]
+    static func value(day: String? = nil, page: Int, pages: Int, isMissing: Bool) -> String {
+        [day, pages > 1 ? "Page \(page + 1) of \(pages)" : nil, isMissing ? "Not downloaded" : nil]
             .compactMap(\.self).joined(separator: ", ")
     }
 
@@ -71,10 +71,82 @@ struct PostSpeech: ViewModifier {
         scope == .post ? "Share post" : scope == .all ? "Share all" : pages > 1 ? "Share this page" : "Share"
     }
 
+    /// Which of the two is then and which is now. See `PageCaption`.
+    private func dayOfThePage(_ pages: [PlannedPage], _ page: Int) -> String? {
+        guard post.archetype == .thenAndNow, pages.count > 1,
+              let record = pages[page].assetIDs.first.flatMap(model.assetRecord) else { return nil }
+        return SpokenDate.day(record.creationDate, timeZone: post.spokenTimeZone(of: record))
+    }
+
     private var sentence: String {
         let media = model.mediaCounts(in: post)
         return post.caption().sentence(
             position: position, photos: media.photos, videos: media.videos
         )
+    }
+}
+
+/// Whoever hears the pages and does not see them: what is said to them without being
+/// asked, and where their cursor goes when a page changes under it.
+@MainActor
+enum Listener {
+    #if DEBUG
+    /// For the tests, where nobody listens: whether somebody does, and what they hear.
+    static var isPretended = false
+    static var heard: ((String) -> Void)?
+    static var wentTo: ((NSObject) -> Void)?
+    #endif
+
+    static var isHere: Bool {
+        #if DEBUG
+        if isPretended { return true }
+        #endif
+        return UIAccessibility.isVoiceOverRunning
+    }
+
+    /// Steps from one element to the next, by ear or with a switch, and needs time to come
+    /// to a button.
+    static var isSlow: Bool { isHere || UIAccessibility.isSwitchControlRunning }
+
+    /// - Parameter first: also while the element is being read that the cursor has just
+    ///   been put on, which would cut anything else off.
+    static func say(_ sentence: String, first: Bool = false) {
+        #if DEBUG
+        heard?(sentence)
+        #endif
+        var words = AttributedString(sentence)
+        if first { words.accessibilitySpeechAnnouncementPriority = .high }
+        AccessibilityNotification.Announcement(words).post()
+    }
+
+    /// How long a page takes to leave, and a menu or a question over it to close.
+    static let leaving = Duration.milliseconds(600)
+
+    /// Puts the cursor on something of a page that has just come. It is looked for until
+    /// the page stands.
+    static func goTo(
+        in page: @escaping () -> UIView?, where isIt: @escaping (NSObject) -> Bool
+    ) {
+        guard isHere else { return }
+        Task {
+            for _ in 0..<40 {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard let found = page().flatMap({ element(in: $0, where: isIt) }) else { continue }
+                #if DEBUG
+                wentTo?(found)
+                #endif
+                return UIAccessibility.post(notification: .screenChanged, argument: found)
+            }
+        }
+    }
+
+    /// The first one that VoiceOver comes to.
+    static func element(in part: NSObject, where isIt: (NSObject) -> Bool) -> NSObject? {
+        guard !part.accessibilityElementsHidden, (part as? UIView)?.isHidden != true else { return nil }
+        if part.isAccessibilityElement { return isIt(part) ? part : nil }
+        let inside = part.accessibilityElements?.compactMap { $0 as? NSObject }
+            ?? (part as? UIView)?.subviews ?? []
+        for part in inside { if let found = element(in: part, where: isIt) { return found } }
+        return nil
     }
 }

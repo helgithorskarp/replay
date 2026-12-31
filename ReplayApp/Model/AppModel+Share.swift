@@ -116,7 +116,9 @@ extension AppModel {
         shareTask = Task { [weak self] in
             let revealing = Task {
                 try await Task.sleep(for: .milliseconds(300))
-                self?.updateShare(share.id) { $0.showsProgress = true }
+                guard let self, self.sharing?.id == share.id else { return }
+                self.updateShare(share.id) { $0.showsProgress = true }
+                Listener.say("Preparing to share")
             }
             defer { revealing.cancel() }
             var folder: URL?
@@ -154,6 +156,13 @@ extension AppModel {
         if sharing != nil { sharing = nil }
     }
 
+    /// For somebody who goes on and may not know that this ends it.
+    func cancelShareAloud() {
+        guard sharing != nil else { return }
+        cancelShare()
+        Listener.say("Sharing cancelled", first: true)
+    }
+
     /// Turning the page is the other way to say no.
     func cancelShare(unlessShowing postID: String, page: Int? = nil) {
         guard let sharing else { return }
@@ -163,7 +172,7 @@ extension AppModel {
         } else if sharing.postID == postID {
             return
         }
-        cancelShare()
+        cancelShareAloud()
     }
 
     /// Whether the screen has to stay on: during the wait, and while files are

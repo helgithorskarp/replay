@@ -88,6 +88,7 @@ private struct StorageSection: View {
     @Environment(AppModel.self) private var model
     @State private var isTrying = false
     @State private var hasTried = false
+    private static let stillFull = "There still isn’t enough space."
 
     var body: some View {
         Section {
@@ -98,6 +99,7 @@ private struct StorageSection: View {
                     await model.checkpointNow()
                     isTrying = false
                     hasTried = true
+                    if model.storageIsFull { Listener.say(Self.stillFull) }
                 }
             } label: {
                 HStack {
@@ -107,7 +109,7 @@ private struct StorageSection: View {
             }
             .disabled(isTrying)
         } footer: {
-            if hasTried { Text("There still isn’t enough space.").quietOnGlass() }
+            if hasTried { Text(Self.stillFull).quietOnGlass() }
         }
         .rowOnGlass()
     }
@@ -194,6 +196,7 @@ private struct PhotosSection: View {
                     let answer = await model.fetchWaitingPhotos()
                     needsWiFi = answer == .needsWiFi
                     fetchWasAsked = answer == .started
+                    if needsWiFi { Listener.say(sentence) }
                 }
             }
         }

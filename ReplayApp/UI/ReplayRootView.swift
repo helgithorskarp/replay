@@ -57,6 +57,17 @@ struct ReplayRootView: View {
                 notification: .screenChanged, argument: "Your feed is ready."
             )
         }
+        // Without a feed the words of the page that came instead say it.
+        .onChange(of: model.phase) { was, now in
+            switch now {
+            case .failed: break
+            case .emptyLibrary, .permissionDenied: guard was == .indexing else { return }
+            default: return
+            }
+            Listener.goTo(in: { Self.window }) {
+                $0.accessibilityTraits.contains(.header) && $0.accessibilityLabel != Wordmark.name
+            }
+        }
         .preferredColorScheme(.dark)
         .keepsItsColours()
         #if DEBUG
@@ -75,6 +86,11 @@ struct ReplayRootView: View {
             }
         )
         #endif
+    }
+
+    private static var window: UIWindow? {
+        UIApplication.shared.connectedScenes.lazy
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     }
 
     private var isOpening: Bool {

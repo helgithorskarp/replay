@@ -160,6 +160,7 @@ struct FeedView: View {
                         isInFront: !lovedPresented,
                         recall: recall,
                         look: look,
+                        isAway: look.visit != nil,
                         visiblePostID: $visiblePostID,
                         safeAreaInsets: viewport.safeAreaInsets,
                         model: model
@@ -286,6 +287,7 @@ struct FeedView: View {
             canUndo ? look.messages.say(.hidden) : look.messages.withdraw(.hidden)
         }
         .task(id: model.storageIsFull && !model.isWaiting) {
+            if Listener.isSlow, !model.storageIsFull { look.messages.withdraw(.almostFull) }
             // Once, when it becomes true, and never over the first glance.
             guard model.storageIsFull, !model.isWaiting,
                   await look.rest(for: .seconds(2)) else { return }
@@ -446,6 +448,8 @@ struct FeedPagerView: UIViewRepresentable {
     /// from the card after a feed of one story.
     var recall = 0
     let look: FeedLook
+    /// The photograph in front has closed into its light, or still opens out of it.
+    let isAway: Bool
     @Binding var visiblePostID: String?
     let safeAreaInsets: EdgeInsets
     let model: AppModel
@@ -741,6 +745,7 @@ struct FeedPagerView: UIViewRepresentable {
         // interrupted; growth at the end applies at once.
         // `REPLAY_DISABLE=feed.anchorHoldsThePage` turns this off.
         func update(parent: FeedPagerView) {
+            if self.parent?.isAway == true, !parent.isAway, parent.isInFront { returnTheCursor() }
             self.parent = parent
             if activeState.isInFront != parent.isInFront {
                 activeState.isInFront = parent.isInFront
@@ -801,6 +806,14 @@ struct FeedPagerView: UIViewRepresentable {
                 return
             }
             followExternalCommand()
+        }
+
+        /// From "Back to the photo", which has gone, to the photo.
+        private func returnTheCursor() {
+            Listener.goTo(in: { [weak self] in
+                guard let self, let collectionView, let index = currentAnchor()?.index else { return nil }
+                return collectionView.cellForItem(at: IndexPath(item: index, section: 0))
+            }) { $0.accessibilityTraits.contains(.image) }
         }
 
         /// Whether the reader is parked on the card behind the last post.
@@ -1250,15 +1263,16 @@ struct FeedPagerView: UIViewRepresentable {
                     parent?.model.readerTurns(to: pageIDs[next])
                 }
             }
-            guard UIAccessibility.isVoiceOverRunning, !scrollIsInMotion,
+            // Behind the last post there is a page as well, and no post on it.
+            let anchor = currentAnchor(), page = anchor?.index ?? pageIDs.count
+            guard Listener.isHere, !scrollIsInMotion, height > 0,
                   pendingScrollTargetID == nil, hasPlacedInitialPage,
-                  let anchor = currentAnchor(), anchor.id != activeState.activePostID,
-                  abs(scrollView.contentOffset.y
-                      - CGFloat(anchor.index) * scrollView.bounds.height) < 1
+                  pages.indices.contains(page), anchor?.id != activeState.activePostID,
+                  abs(scrollView.contentOffset.y - CGFloat(page) * height) < 1
             else { return }
             Task { [weak self] in
                 guard let self, let collectionView, !readerOwnsScroll,
-                      currentAnchor()?.id == anchor.id else { return }
+                      currentAnchor()?.id == anchor?.id else { return }
                 settle(collectionView)
             }
         }
@@ -1343,7 +1357,7 @@ struct FeedPagerView: UIViewRepresentable {
                 // post becoming inactive.
                 activeState.activePostID = nil
                 parent?.model.didReachFeedTail()
-                parent?.model.cancelShare()
+                parent?.model.cancelShareAloud()
                 parent?.model.playback.suspendVideoPlayback()
             }
         }

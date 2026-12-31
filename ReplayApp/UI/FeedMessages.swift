@@ -43,10 +43,12 @@ enum FeedMessage: Int, Comparable {
         }
     }
 
-    /// Nil for the one that stands for as long as there is something to undo.
-    var life: Duration? {
+    /// Nil for the one that stands for as long as there is something to undo, and for a
+    /// button that somebody has yet to come to.
+    @MainActor var life: Duration? {
         switch self {
         case .hidden: nil
+        case .almostFull where Listener.isSlow, .kept where Listener.isSlow: nil
         case .almostFull, .kept, .swipe: .seconds(5)
         case .sound: .seconds(2)
         case .song, .hold: .seconds(3)
@@ -76,6 +78,8 @@ final class FeedMessages {
 
     func say(_ message: FeedMessage) {
         pace = ReplayStyle.appearing
+        // It would come back when Undo has gone, and stay.
+        if message == .hidden, Listener.isSlow { waiting.remove(.kept) }
         waiting.insert(message)
         next()
     }
@@ -110,6 +114,8 @@ final class FeedMessages {
     func leavePost() {
         pace = ReplayStyle.chrome
         waiting.remove(.kept)
+        // Without a clock nothing else would end it.
+        if current == .almostFull, Listener.isSlow { waiting.remove(.almostFull) }
         dropHints()
     }
 
