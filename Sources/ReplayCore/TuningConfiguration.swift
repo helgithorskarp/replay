@@ -345,6 +345,9 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
     /// `RankingPolicy.shortestFeedWithoutLonePhotographs`.
     public var shortFeedPosts: Int
     public var maximumRankingCandidates: Int
+    /// A guard on work: a feed ends where nothing good is left. Whoever has photographed for
+    /// twenty years has more good days than four hundred, and none of them may be missing for a
+    /// round number. See `RankingContext.mostPosts`.
     public var maximumFeedPosts: Int
     public var maximumAssetUsesPerFeed: Int
     public var maximumClusterArchetypeTellings: Int
@@ -816,7 +819,7 @@ public struct TuningConfiguration: Codable, Hashable, Sendable {
         minimumFeedPosts: Int = 8,
         shortFeedPosts: Int = 40,
         maximumRankingCandidates: Int = 2_500,
-        maximumFeedPosts: Int = 400,
+        maximumFeedPosts: Int = 1_000,
         // Seeing the same photo twice reads as a bug, not a callback, so one
         // appearance per feed.
         maximumAssetUsesPerFeed: Int = 1,

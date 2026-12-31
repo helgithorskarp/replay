@@ -59,7 +59,7 @@ struct EvidenceCapTests {
     func thePartialCapNeverExceedsTheFeedMaximum() {
         #expect(
             RankingPolicy.evidenceCap(
-                scoredSignals: 10_000,
+                scoredSignals: 100_000,
                 evidenceComplete: false,
                 configuration: configuration
             ) == configuration.maximumFeedPosts

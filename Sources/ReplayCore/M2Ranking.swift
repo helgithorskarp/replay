@@ -634,7 +634,7 @@ public enum FeedRanker {
             configuration: context.configuration
         )
         let postsCounted = context.postsCounted
-        let room = max(0, evidenceCap - postsCounted.count)
+        let room = max(0, min(evidenceCap, context.mostPosts) - postsCounted.count)
         // The last of these are only for what was photographed since.
         let selectionCapacity = max(room, context.postsBehindAFullFeed)
         let since = selectionCapacity > room ? context.photographedSince() : []

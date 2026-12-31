@@ -1315,7 +1315,7 @@ extension FeedRanker {
             faceAreaBar: context.faceAreaBar, worthByID: context.worthByID
         )
         /// A feed has an end, and life goes on behind it.
-        let free = context.configuration.maximumFeedPosts - posts.count
+        let free = context.mostPosts - posts.count
         let most = max(free, context.postsBehindAFullFeed - selected.count)
         let since = most > free ? context.photographedSince() : []
         var new: [(index: Int, value: Double)] = []
