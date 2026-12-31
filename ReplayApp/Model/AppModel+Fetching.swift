@@ -244,12 +244,12 @@ extension AppModel {
         if persisted.ioFailureReasons[id] == Self.deferredFetchReason { return true }
         let asked = persisted.checkpoint.didNotComeAt?[id] ?? .distantPast
         return didNotCome(id) && Date.now.timeIntervalSince(asked) > 86_400
-            && !picturesNobodyGot.isInDoubt(id, over: DeferredFetchGate.shared.connections)
+            && !picturesNobodyGot.isInDoubt(id, over: DeferredFetchGate.shared.now)
     }
 
     /// iCloud was asked for it and did not give it out.
     func noteInVain(_ id: String) {
-        if picturesNobodyGot.noteFailure(of: id, over: DeferredFetchGate.shared.connections) {
+        if picturesNobodyGot.noteFailure(of: id, over: DeferredFetchGate.shared.now) {
             putOffForADay(id)
         }
         persisted.checkpoint.nobodyGotAt = picturesNobodyGot.askedAt

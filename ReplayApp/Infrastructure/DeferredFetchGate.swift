@@ -43,6 +43,10 @@ final class DeferredFetchGate {
     private(set) var connections = 0
     private var lastTold: Reading?
 
+    /// When iCloud was asked for something, as far as it matters for asking again.
+    struct Moment: Equatable, Sendable { var change: Int, connection: Int }
+    var now: Moment { Moment(change: changes, connection: connections) }
+
     /// Counts how often a network came where there was none, or Wi-Fi where there was only
     /// mobile data. A page that had to do without its photograph asks once more then.
     @MainActor @Observable

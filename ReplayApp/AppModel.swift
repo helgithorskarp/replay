@@ -931,7 +931,7 @@ final class AppModel {
         // Pictures to read words off are another matter (`mayFetchToRead`). They go by
         // what was heard last, so every pass waits here until something was.
         let reading = await DeferredFetchGate.shared.reading()
-        picturesNobodyGot.noteFirstConnection(DeferredFetchGate.shared.connections)
+        picturesNobodyGot.noteFirstConnection(DeferredFetchGate.shared.now)
         indexingAllowsNetworkFetch = Self.passMayFetch(
             reason: whoAsks ?? reason,
             waiting: awaitedAssetCount,

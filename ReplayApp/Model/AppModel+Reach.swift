@@ -271,7 +271,7 @@ extension AppModel {
     /// What failed when nothing came is asked for again right behind this pass.
     func noteThatICloudAnswers() {
         let (atFault, again) = picturesNobodyGot
-            .noteAnswer(over: DeferredFetchGate.shared.connections)
+            .noteAnswer(over: DeferredFetchGate.shared.now)
         atFault.forEach(putOffForADay)
         if persisted.checkpoint.nobodyGotAt != nil { persisted.checkpoint.nobodyGotAt = nil }
         if again { askedICloudAtChange = nil }
@@ -282,11 +282,15 @@ extension AppModel {
 ///
 /// Wi-Fi without internet looks like any other, and iCloud can be silent for an evening. A
 /// photograph is put off for a day when others came in the same pass over the same connection,
-/// or when it did not come the second time either: over another one, or a day later.
+/// or when it did not come the second time either: over another one, or a day later. The charger
+/// makes no other connection. It is worth asking once more, and nobody is blamed for that.
 struct PicturesNobodyGot {
+    typealias Moment = DeferredFetchGate.Moment
+
     private struct Try {
-        /// Nil is that of an earlier program, until this one has heard of its first.
-        var connection: Int?
+        /// The last time. Nil is that of an earlier program, until this one has heard of its first.
+        var asked: Moment?
+        /// The first time.
         var at: Date
         var isOfThisPass = true
     }
@@ -316,8 +320,8 @@ struct PicturesNobodyGot {
 
     /// Nobody can tell whether it is the one an earlier program asked over. It counts as that
     /// one, or every start of the app would ask again.
-    mutating func noteFirstConnection(_ connection: Int) {
-        for id in ids where inDoubt[id]?.connection == nil { inDoubt[id]?.connection = connection }
+    mutating func noteFirstConnection(_ now: Moment) {
+        for id in ids where inDoubt[id]?.asked == nil { inDoubt[id]?.asked = now }
     }
 
     mutating func beginPass() {
@@ -329,32 +333,35 @@ struct PicturesNobodyGot {
     ///
     /// - Returns: those that failed in the same pass and over the same connection, which is
     ///   their own fault, and whether others are worth asking for again.
-    mutating func noteAnswer(over connection: Int) -> (atFault: [String], again: Bool) {
+    mutating func noteAnswer(over now: Moment) -> (atFault: [String], again: Bool) {
         isAnswered = true
         defer { inDoubt = [:] }
         let atFault = inDoubt
-            .filter { $0.value.isOfThisPass && $0.value.connection == connection }.keys
+            .filter { $0.value.isOfThisPass && $0.value.asked?.connection == now.connection }.keys
         return (Array(atFault), atFault.count < inDoubt.count)
     }
 
     /// - Returns: whether it is the photograph's own fault.
-    mutating func noteFailure(of id: String, over connection: Int, at now: Date = .now) -> Bool {
+    mutating func noteFailure(of id: String, over moment: Moment, at now: Date = .now) -> Bool {
         isHearsay = false
-        let isTheSecondTime = inDoubt[id] != nil && !isInDoubt(id, over: connection, at: now)
+        let isTheSecondTime = inDoubt[id].map {
+            ($0.asked ?? moment).connection != moment.connection || !Self.isToday($0, at: now)
+        } == true
         if isAnswered || isTheSecondTime {
             inDoubt[id] = nil
             return true
         }
-        if inDoubt[id] == nil { inDoubt[id] = Try(connection: connection, at: now) }
-        inDoubt[id]?.isOfThisPass = true
+        inDoubt[id] = Try(asked: moment, at: inDoubt[id]?.at ?? now)
         return false
     }
 
-    /// Asking for it again now would tell nobody anything.
-    func isInDoubt(_ id: String, over connection: Int, at now: Date = .now) -> Bool {
-        inDoubt[id].map {
-            ($0.connection ?? connection) == connection && now.timeIntervalSince($0.at) < 86_400
-        } == true
+    /// Nothing has changed since it was asked for, so asking again now would tell nobody anything.
+    func isInDoubt(_ id: String, over moment: Moment, at now: Date = .now) -> Bool {
+        inDoubt[id].map { ($0.asked ?? moment) == moment && Self.isToday($0, at: now) } == true
+    }
+
+    private static func isToday(_ its: Try, at now: Date) -> Bool {
+        now.timeIntervalSince(its.at) < 86_400
     }
 }
 

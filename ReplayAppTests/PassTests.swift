@@ -2004,6 +2004,14 @@ final class PassTests: XCTestCase {
         XCTAssertFalse(next.isInDoubt("c", over: 8, at: now))
         XCTAssertTrue(next.noteFailure(of: "c", over: 8, at: now))
         XCTAssertNil(next.askedAt)
+        // The charger comes: it is asked for again, and nobody is blamed.
+        let charged = PicturesNobodyGot.Moment(change: 5, connection: 4)
+        XCTAssertFalse(nobody.noteFailure(of: "g", over: 4, at: now))
+        XCTAssertFalse(nobody.isInDoubt("g", over: charged, at: now))
+        XCTAssertFalse(nobody.noteFailure(of: "g", over: charged, at: now))
+        XCTAssertTrue(nobody.isInDoubt("g", over: charged, at: now), "once for every change")
+        XCTAssertFalse(nobody.isInDoubt("g", over: charged, at: tomorrow))
+        XCTAssertEqual(nobody.noteAnswer(over: charged).atFault, ["g"])
     }
 
     /// Wi-Fi without internet, and an hour later one that works. All of them are asked for again,
@@ -2061,6 +2069,37 @@ final class PassTests: XCTestCase {
         DeferredFetchGate.shared.pretended = Self.underground
         DeferredFetchGate.shared.pretended = Self.home
         XCTAssertTrue(ids.allSatisfy(model.isAwaited))
+    }
+
+    /// The same Wi-Fi, and its internet is back, which nobody can see. Plugging in the charger is
+    /// reason enough to ask again, and all of them come.
+    func testTheChargerBringsWhatTheSameWiFiDidNot() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, _, ids) = try await libraryModel(3, read: false)
+        model.persisted.checkpoint.copies = Set(ids)
+        model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+        let isDead = OSAllocatedUnfairLock(initialState: true)
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        let pictures = Self.pictures(away: Set(ids))
+        model.picturesToRead.photograph = { id, mayFetch in
+            if mayFetch { asked.withLock { $0 += 1 } }
+            return isDead.withLock { $0 } ? nil : await pictures.photograph(id, mayFetch)
+        }
+        for _ in 0..<2 {
+            await model.indexLibrary(reason: .libraryChange)
+            await model.indexTask?.value
+        }
+        XCTAssertEqual(model.picturesNobodyGot.ids, Set(ids))
+        XCTAssertEqual(asked.withLock { $0 }, 3, "once, while nothing has changed")
+        isDead.withLock { $0 = false }
+        var charging = Self.home
+        charging.hasExternalPower = true
+        DeferredFetchGate.shared.pretended = charging
+        await model.indexLibrary(reason: .libraryChange)
+        await model.indexTask?.value
+        XCTAssertEqual(asked.withLock { $0 }, 6)
+        XCTAssertTrue(model.picturesNobodyGot.ids.isEmpty)
+        XCTAssertFalse(model.posts.isEmpty)
     }
 
     /// Two files are damaged and the others come. The two are not asked for again before tomorrow.
@@ -2477,3 +2516,8 @@ final class PassTests: XCTestCase {
     }
 }
 #endif
+
+/// Another connection, which is a change as well.
+extension DeferredFetchGate.Moment: @retroactive ExpressibleByIntegerLiteral {
+    public init(integerLiteral value: Int) { self.init(change: value, connection: value) }
+}
