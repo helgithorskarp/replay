@@ -94,6 +94,26 @@ struct LetteredPictureTests {
         #expect(!Self.isKept(Self.picture(type: .livePhoto)))
     }
 
+    /// Hardly any clip says who filmed it, so the writing is asked of every one that nothing
+    /// vouches for.
+    @Test("A clip that says good morning goes, and one they filmed stays")
+    func aGreetingThatPlays() {
+        func clip(header: Bool? = nil, place: Bool = false, heart: Bool = false) -> AssetRecord {
+            var clip = Self.picture(
+                header: header, place: place, heart: heart, type: .video, size: (720, 1_280)
+            )
+            clip.duration = 7.5
+            return clip
+        }
+        #expect(!Self.isKept(clip()))
+        #expect(!Self.isKept(clip(header: false)))
+        #expect(Self.isKept(clip(), sign: LetteredPicture.bar - 0.01))
+        #expect(Self.isKept(clip(), sign: LetteredPicture.bar + 0.01, face: true))
+        #expect(Self.isKept(clip(header: true)))
+        #expect(Self.isKept(clip(place: true)))
+        #expect(Self.isKept(clip(heart: true)))
+    }
+
     @Test("A header that nobody has read yet accuses nobody", arguments: [nil, 0.2, 0.9])
     func unread(likelihood: Double?) {
         #expect(Self.isKept(Self.picture(header: nil, likelihood: likelihood)))

@@ -10,6 +10,10 @@ import Foundation
 /// Only a picture that nobody signed is asked: no camera's name, no place, no heart. That
 /// the headers of a library say nothing (`LostHeaders`) is no excuse here, because the
 /// writing is a sign of its own.
+///
+/// Greetings also come as clips. Hardly any clip says who filmed it, so there every one
+/// without a witness is asked. What the rule finds among somebody's own is a screen that
+/// they filmed.
 enum LetteredPicture {
     /// - Parameter isCut: whether it was cut to a shape that no camera here makes.
     static func isOne(
@@ -27,8 +31,11 @@ enum LetteredPicture {
     }
 
     private static func nobodySigned(_ asset: AssetRecord) -> Bool {
-        guard asset.mediaType != .video, !asset.isScreenshot, !asset.isFavorite,
-              asset.coordinate == nil else { return false }
+        guard !asset.isScreenshot, !asset.isFavorite, asset.coordinate == nil
+        else { return false }
+        if asset.mediaType == .video {
+            return !asset.provenance.isWitnessed && !RuleSwitches.isDisabled("wall.letteredClip")
+        }
         // `LostHeaders` puts a missing header in question by leaving exactly this in the
         // place of the answer. Of one that nobody has read yet, the library's own rate is
         // thought, or nothing.

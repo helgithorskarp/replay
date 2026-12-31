@@ -213,7 +213,7 @@ public enum RuleSwitches {
         "wall.clipJunkNeedsEvidence", "wall.contentFaces",
         "wall.aLineIsNoPicture", "wall.aTieConvictsNoTrain", "wall.corroboration", "wall.definiteUtilitySubject",
         "wall.documentCorroborates", "wall.documentationDefersToVerdict",
-        "wall.evidenceArmsTheNorm", "wall.lettered", "wall.metadataSuspects",
+        "wall.evidenceArmsTheNorm", "wall.lettered", "wall.letteredClip", "wall.metadataSuspects",
         "wall.misreadPapers",
         "wall.noCameraTier", "wall.personalDocument",
         "wall.photographedScreen", "wall.pictureOnAMount",
