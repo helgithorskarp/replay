@@ -136,7 +136,8 @@ public enum RuleSwitches {
         // plan (2)
         "plan.finishStartedMoments", "plan.momentComplete",
         // probe (1), visit (2): scans of old prints, see `SavingSession`.
-        "probe.savingSession", "visit.lastVisitAbove", "visit.savedDay",
+        "probe.savingSession", "visit.lastVisitAbove",
+        "visit.opensOnAFace", "visit.savedDay",
         // provenance (6)
         "provenance.cameraHeaderPrior", "provenance.chosenByHand",
         "provenance.livePhotoIsSigned", "provenance.lostHeaders",

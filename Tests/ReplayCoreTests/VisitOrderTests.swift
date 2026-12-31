@@ -347,15 +347,53 @@ struct VisitOrderTests {
             arranged(posts, daysAgo: ["c": days, "d": 0.5]).map(\.id)
                 == ["c", "d", "a", "b"]
         )
-        // Read before today it still opens. Read today it does not.
+        // Read long ago it still opens. Read yesterday it looks as if the feed had begun again.
         #expect(
-            arranged(posts, daysAgo: ["c": days], read: [(posts[2], 3)])
+            arranged(posts, daysAgo: ["c": days], read: [(posts[2], 15)])
                 .first?.id == "c"
         )
-        #expect(
-            arranged(posts, daysAgo: ["c": days], read: [(posts[2], 0)])
-                .map(\.id) == ["a", "b", "d", "c"]
-        )
+        for read in [0.0, 1, 13] {
+            #expect(
+                arranged(posts, daysAgo: ["c": days], read: [(posts[2], read)])
+                    .map(\.id) == ["a", "b", "d", "c"]
+            )
+        }
+    }
+
+    /// What the app shows when it opens is the first page of the visit. A lone picture without
+    /// a face, of today's date or not, comes after the next post that shows somebody.
+    @Test
+    func aVisitOpensOnAPostThatShowsSomebody() {
+        let lone = post("lone", assets: ["stone"]), view = post("view", assets: ["sea", "hill"])
+        let party = post("party", assets: ["guest", "cake"]), grave = post("grave", assets: ["mourner", "tomb"])
+        func first(
+            _ queue: [PostSpec], daysAgo: [String: Double] = [:], read: [(PostSpec, Double?)] = [],
+            facesOf faces: Set<String> = ["guest", "mourner"]
+        ) -> [String] {
+            let assets = records(queue, daysAgo: daysAgo)
+            return VisitOrder.arrange(
+                queue: queue, assets: assets,
+                signals: Dictionary(uniqueKeysWithValues: assets.keys.map { id in
+                    (id, HardDaysTests.signal(
+                        id, id == "tomb" ? ["grave": 0.6] : [:], faces: faces.contains(id) ? 1 : 0
+                    ))
+                }),
+                tellingHistory: history(read), lastVisitAt: now.addingTimeInterval(-day),
+                now: now, deviceTimeZone: zone
+            ).map(\.id)
+        }
+        #expect(first([lone, view, party]) == ["party", "lone", "view"])
+        #expect(first([view, lone, party], daysAgo: ["lone": 730]) == ["party", "lone", "view"])
+        // With a face of its own, or as one of several pictures, it stays the first.
+        #expect(first([lone, view, party], facesOf: ["stone", "guest"]) == ["lone", "view", "party"])
+        #expect(first([view, lone, party]) == ["view", "lone", "party"])
+        // So it does where nobody is near, or only at a grave, or in a post they have read.
+        #expect(first([lone, view], facesOf: []) == ["lone", "view"])
+        #expect(first([lone, grave, view]) == ["lone", "grave", "view"])
+        #expect(first([lone, view, party], read: [(party, 3)]) == ["lone", "view", "party"])
+        let views = (0..<8).map { post("view\($0)") }
+        #expect(first([lone] + views + [party]).first == "lone")
+        #expect(first([lone] + views.dropLast() + [party]).first == "party")
     }
 
     /// A year after a funeral nobody is met by the grave, read or unread. Another
@@ -413,9 +451,9 @@ struct VisitOrderTests {
         #expect(first((731, 729), of: [other, trip]) == "other")
         #expect(first((1_095, 730), of: [other, trip]) == "other")
         #expect(first((0, 1), of: [other, trip]) == "other")
-        // The day itself comes first, read or not, unless that was today.
+        // The day itself comes first, read or not, unless that was in the last two weeks.
         #expect(first((730, 728), of: [trip, other, own]) == "own")
-        #expect(first((730, 728), of: [trip, other, own], read: [(own, 3)]) == "own")
+        #expect(first((730, 728), of: [trip, other, own], read: [(own, 15)]) == "own")
         #expect(first((730, 728), of: [other, trip, own], read: [(own, 0)]) == "trip")
         #expect(first((730, 728), of: [other, trip], read: [(trip, 15)]) == "trip")
         #expect(first((730, 728), of: [other, trip], read: [(trip, 3)]) == "other")

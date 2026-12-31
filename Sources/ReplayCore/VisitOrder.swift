@@ -21,6 +21,10 @@ public enum VisitOrder {
     /// a day less than fourteen, for the night on which the clocks change.
     private static let longestTrip: TimeInterval = 13.5 * 86_400
 
+    /// How far behind a lone picture the post may stand that goes first in its place. It is the
+    /// next one or the one after that nearly always.
+    private static let opensWithin = 8
+
     /// What was taken this long before they had a post on the screen is of the days they were
     /// living with the feed. It can join the post after that: it was taken a minute before the
     /// app was opened, or lay in iCloud until the evening.
@@ -223,11 +227,32 @@ public enum VisitOrder {
             result += recent[start..<min(start + newPostsInARow, recent.count)]
         }
         result += older
+        let offered = result.isEmpty ? read.count : result.count
         result += read.map(\.post)
-        if let opener = result.firstIndex(where: { !hardDays.isHard($0) }), opener > 0 {
+        let opener = opener(of: result.prefix(offered), signals: signals, hardDays: hardDays)
+            ?? result.firstIndex { !hardDays.isHard($0) }
+        if let opener, opener > 0 {
             result.insert(result.remove(at: opener), at: 0)
         }
         return (result, read.map { ($0.date, $0.post) }, recent.isEmpty && unread.isEmpty)
+    }
+
+    /// Where the post stands that a visit opens on. Its page is what the app shows them that day.
+    /// It is no hard day, and one lone picture without a face, of today's date or not, lets the
+    /// next post that shows a face go first and comes right after it.
+    private static func opener(
+        of posts: ArraySlice<PostSpec>, signals: [String: VisionSignals], hardDays: HardDays
+    ) -> Int? {
+        func showsAFace(_ post: PostSpec) -> Bool {
+            post.orderedAssetIDs.contains { signals[$0]?.faceRects.isEmpty == false }
+        }
+        guard let first = posts.firstIndex(where: { !hardDays.isHard($0) }) else { return nil }
+        let only = posts[first].orderedAssetIDs
+        guard only.count == 1, signals[only[0]] != nil, !showsAFace(posts[first]),
+              !RuleSwitches.isDisabled("visit.opensOnAFace") else { return first }
+        return posts[first...].dropFirst().prefix(opensWithin).firstIndex {
+            showsAFace($0) && !hardDays.isHard($0)
+        } ?? first
     }
 
     /// Every photograph that was on the screen, in whichever post.
@@ -266,8 +291,8 @@ public enum VisitOrder {
     ///
     /// One day told in one post, so its caption and the calendar agree, or else a
     /// trip of at most two weeks that has a photograph of the day. Of either an
-    /// unread one comes first, then the one read longest ago; one already
-    /// read today is not offered twice on the same day, nor a trip on each of its days.
+    /// unread one comes first, then the one read longest ago. What they read in the last
+    /// two weeks they remember, and a trip does not open a visit on each of its days.
     /// Nobody is reminded of a hard day by its date.
     static func anniversaryPost(
         in queue: [PostSpec],
@@ -317,8 +342,7 @@ public enum VisitOrder {
             let pictures = post.orderedAssetIDs.compactMap { assets[$0] }
             guard !SavingSession.made(pictures, in: sittings) else { continue }
             let date = readAt[post.id]
-            let rest = days.count > 1 ? longestTrip : 0
-            if let date, date >= device.startOfDay(for: now) - rest { continue }
+            if let date, date >= device.startOfDay(for: now) - longestTrip { continue }
             let key = (min(days.count, 2), date == nil ? 0 : 1, date ?? .distantPast)
             if best.map({ key < $0.key }) ?? true { best = (key, post.id) }
         }

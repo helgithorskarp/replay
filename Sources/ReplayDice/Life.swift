@@ -220,7 +220,7 @@ struct Life {
     mutating func arrange() {
         let before = state.queue
         let visit = VisitOrder.visit(
-            queue: before, assets: known, tellingHistory: state.tellingHistory,
+            queue: before, assets: known, signals: library.signals, tellingHistory: state.tellingHistory,
             readThroughAt: state.readThroughAt, lastVisitAt: lastVisit,
             longestPause: world.configuration.feedResumeWindow, now: library.now, deviceTimeZone: library.deviceTimeZone
         )
