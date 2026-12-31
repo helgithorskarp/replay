@@ -159,6 +159,11 @@ import Testing
         #expect(asked("2023-12-31T21:30:00Z", [0, 90, 200], zone: nil, clocks: [0, 32_400]).headline == both)
         #expect(asked("2023-12-31T21:30:00Z", [0, 90, 200], zone: nil, clocks: [0, 0]).headline
             == "New Year's Eve 2023")
+        // It is one with a clock an hour further east, where midnight comes sooner.
+        #expect(asked("2023-12-31T21:00:00Z", [0, 90, 170, 230], zone: nil, clocks: [0, 3_600]).headline
+            == "New Year's Eve 2023")
+        // Where that clock says it began after midnight, nobody knows whose evening it was.
+        #expect(asked("2023-12-31T23:30:00Z", [0, 20, 60], zone: nil, clocks: [0, 3_600]).headline == both)
     }
 
     /// In June the sun over Trondheim is up again at half past three.

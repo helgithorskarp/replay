@@ -498,10 +498,12 @@ enum CaptionOccasionFacts {
         }
         guard let feast = name(inputs.startDate, zone) else { return nil }
         guard let witness = inputs.dayWitness else { return feast }
-        // On a clock nobody knows, the day has to be this one on all the clocks there are.
+        // On a clock nobody knows, the day has to be this one on all the clocks there are. An
+        // evening past midnight ends there, and midnight comes to each of them.
         if inputs.startTimeZoneIdentifier == nil {
             for clock in witness.clocks.compactMap(TimeZone.init(secondsFromGMT:))
-            where name(inputs.startDate, clock) != feast || name(inputs.endDate, clock) != feast {
+            where name(inputs.startDate, clock) != feast
+                || witness.isOneNight != true && name(inputs.endDate, clock) != feast {
                 return nil
             }
         }
