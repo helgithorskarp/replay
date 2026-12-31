@@ -116,6 +116,7 @@ extension AppModel {
             $0.creationDate <= lookedAt && assetsByStableID[$0.stableID] == nil
         }) else { return false }
         persisted.checkpoint.libraryFingerprint = ""
+        knownFromTheFew = persisted.checkpoint.scoredAssetIDs.count
         // Their posts get other names (`takeSongsAlong`).
         let withASong = persisted.feedState.queue.filter {
             persisted.preferences.otherSongs[$0.id] != nil

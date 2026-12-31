@@ -233,12 +233,14 @@ final class PhotoLibraryAdapter: NSObject {
     /// system's Settings meanwhile, in the words of `REPLAY_ACCESS`. `fetch` is how
     /// iCloud answers: `fails`, or `slow` for two seconds a photograph. `network` is
     /// `wifi` or `none`, in place of the network of the Mac, and `battery` is `low` or
-    /// `charging`.
+    /// `charging`. A large library takes a moment to be listed, and a folder none: `listing`
+    /// is how many seconds.
     private struct Script: Decodable {
         var access: String?
         var fetch: String?
         var network: String?
         var battery: String?
+        var listing: Double?
         var hidden: Set<String>?
         var only: Set<String>?
         var today: Set<String>?
@@ -421,7 +423,9 @@ final class PhotoLibraryAdapter: NSObject {
     }
     /// The folder does not know when one was changed. What was moved to this day moves on.
     nonisolated func fetchMetadata(changedSince date: Date? = nil) async -> [AssetRecord] {
-        guard date != nil, let today = Self.script?.today else { return Self.records }
+        let script = Self.script
+        if date == nil, let time = script?.listing { try? await Task.sleep(for: .seconds(time)) }
+        guard date != nil, let today = script?.today else { return Self.records }
         return Self.records.filter { !today.contains($0.stableID) }
     }
 

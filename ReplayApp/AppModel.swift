@@ -98,6 +98,9 @@ final class AppModel {
     /// Those that `Photos since` leaves out, of the photographs that were looked at and of
     /// those that had their turn. Counted once for every first chapter.
     @ObservationIgnored var leftOut = (looked: 0, tried: 0)
+    /// How many of a few photographs were looked at before the app was let see all of them
+    /// (`beginAgainWithAll`). Nobody has waited for these.
+    @ObservationIgnored var knownFromTheFew = 0
     /// What the first posts of the latest arrangement show.
     @ObservationIgnored var openingPhotographs: [String] = []
     /// Which of the reader's own songs each post plays. Never saved.
@@ -1010,8 +1013,11 @@ final class AppModel {
             return
         }
         libraryLooksEmpty = false
-        // A first feed is made by a pass that began as one.
-        if await beginAgainWithAll(assets) { return retainPendingIndexReason(.initial) }
+        // A first feed is made by a pass that began as one. This one may have begun while the
+        // library was being listed for that feed (`start`).
+        if await beginAgainWithAll(assets) || isCatchUp && persisted.checkpoint.lastCompletedAt == nil {
+            return retainPendingIndexReason(.initial)
+        }
 
         // Deferred assets go back into the plan together, and only on a pass that may
         // use the network; a local-only pass could not read them. They leave

@@ -72,6 +72,10 @@ final class AccessTests: XCTestCase {
         give(all, "all", to: phone)
         await phone.open()
         XCTAssertEqual(phone.model.phase, .indexing, "the old feed is not shown for a moment")
+        for _ in 0..<1_000 where phone.model.persisted.checkpoint.scoredAssetIDs.count <= picked.count {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertNil(phone.model.waitResumedUntil, "nobody has waited for this feed before")
         await rest(phone)
         XCTAssertEqual(told(phone), wanted)
         let made = feed(phone)
@@ -83,6 +87,20 @@ final class AccessTests: XCTestCase {
         XCTAssertEqual(phone.model.phase, .ready)
         await rest(phone)
         XCTAssertEqual(feed(phone).map(\.id).sorted(), made.map(\.id).sorted())
+        try await phone.end()
+    }
+
+    /// Listing a large library takes a moment, and somebody is on the home screen and back in it.
+    func testAGlanceAwayWhileItIsListedCostsNobodyTheirFirstFeed() async throws {
+        let (all, picked) = try await tenDays()
+        let phone = try await newPhone(with: picked, access: "limited")
+        await phone.leave()
+        try await phone.end()
+        phone.listing = 0.9
+        give(all, "all", to: phone)
+        await phone.open(glancingAwayAfter: .milliseconds(200))
+        await rest(phone)
+        XCTAssertGreaterThan(phone.model.waitedForTheFirst, 0, "a first feed is waited for, and opens early")
         try await phone.end()
     }
 

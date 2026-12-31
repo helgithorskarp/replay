@@ -28,7 +28,7 @@ extension AppModel {
             persisted.checkpoint.scoredAssetIDs.count(where: isLeftOut)
         )
         // Somebody who comes back to a wait has had their patience tried already.
-        let resumes = persisted.checkpoint.scoredAssetIDs.count > leftOut.tried
+        let resumes = persisted.checkpoint.scoredAssetIDs.count > max(leftOut.tried, knownFromTheFew)
         let door = DoorToOpen(
             waited: max(waitedForTheFirst, resumes ? OpeningDoor.standard.patience : 0)
         )

@@ -44,6 +44,8 @@ final class PretendPhone {
     var vision: VisionAdapter?
     /// `fails`, `slow`, or nil when iCloud answers at once.
     var iCloud: String?
+    /// How many seconds it takes to list the library.
+    var listing: Double?
 
     // The reader.
     /// The post on the glass. Nil before there is a feed.
@@ -99,6 +101,7 @@ final class PretendPhone {
             "access": access, "only": inLibrary.sorted(), "today": takenToday.sorted(),
         ]
         script["fetch"] = iCloud
+        script["listing"] = listing
         guard let data = try? JSONSerialization.data(withJSONObject: script) else { return }
         try? data.write(to: Self.libraryFile, options: .atomic)
     }
@@ -114,7 +117,9 @@ final class PretendPhone {
     // MARK: The app
 
     /// The icon is tapped and there was no app running.
-    func open() async {
+    ///
+    /// - Parameter glance: after so long somebody has been on the home screen and is back.
+    func open(glancingAwayAfter glance: Duration? = nil) async {
         let model = AppModel(photoLibrary: PhotoLibraryAdapter())
         model.persistence = AppPersistence(root: folder)
         if readsNothing { model.vision = VisionAdapter(reader: WordReader { _, _ in [] }) }
@@ -129,7 +134,16 @@ final class PretendPhone {
         visit = 0
         isOpen = true
         model.pageMeasured(CGSize(width: 402, height: 874), pixels: 3)
-        await model.start()
+        if let glance {
+            let starting = Task { await model.start() }
+            while !model.stateLoaded { try? await Task.sleep(for: .milliseconds(2)) }
+            try? await Task.sleep(for: glance)
+            model.returnToFeed()
+            model.setSceneActive(true)
+            await starting.value
+        } else {
+            await model.start()
+        }
         model.setSceneActive(true)
         model.ensurePassAlive()
         look()
