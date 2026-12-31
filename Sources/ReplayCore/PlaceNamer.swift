@@ -221,7 +221,8 @@ public final class PlaceNamer: @unchecked Sendable {
     /// frame that stood elsewhere refutes it. A frame without a position goes
     /// by the photograph taken nearest to it in time, whichever post that one
     /// is in, and refutes the name when that was elsewhere. The cover has to
-    /// be placed one way or the other, and with `everyOne` each of them has.
+    /// be placed one way or the other. With `everyOne` each of them has, if by
+    /// nothing nearer then by the days on both sides of it.
     private func isTrue(
         of members: [AssetRecord], coverAsks limit: TimeInterval = speaksForCover,
         everyOne: Bool = false,
@@ -235,8 +236,19 @@ public final class PlaceNamer: @unchecked Sendable {
             guard let witness = nearestFix(
                 to: frame.creationDate,
                 within: isCover ? limit : Self.speaksFor
-            ) else { return !isCover && !everyOne }
+            ) else { return !isCover && (!everyOne || wasThere(frame) { holds($0, false) }) }
             return holds(witness, isCover)
+        }
+    }
+
+    /// Whether they were there on the nearest day before this frame and on the nearest one
+    /// after it, at most two days away, and nowhere else on either. If only one of the two is
+    /// known they may have come later, or gone home.
+    private func wasThere(_ frame: AssetRecord, _ holds: (Coordinate) -> Bool) -> Bool {
+        guard let day = day(of: frame) else { return false }
+        return [-1, 1].allSatisfy { side in
+            let nearest = (0...2).lazy.compactMap { self.fixesOfDay[day + side * $0] }.first
+            return nearest?.allSatisfy { holds($0.coordinate) } ?? false
         }
     }
 

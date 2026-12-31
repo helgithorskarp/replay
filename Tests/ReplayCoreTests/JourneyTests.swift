@@ -343,6 +343,30 @@ struct JourneyTests {
         #expect(try heading(away([40, 41]) + away([43], at: Self.island)) == ["June 10 to 13, 2024"])
     }
 
+    /// The same journey to an island without a town.
+    @Test func anIslandAsWellAsATown() throws {
+        let days = away([40, 43]) + away([41], at: nil)
+        let post = try #require(try feed(days).first)
+        let assets = (days.flatMap { $0 } + Self.atHome).map { one in
+            AssetRecord(
+                stableID: one.id, creationDate: Self.may.addingTimeInterval((one.day + 0.5) * 86_400),
+                coordinate: one.spot
+            )
+        }
+        let namer = PlaceNamer(
+            resolver: try GazetteerFixture.resolver(
+                [GazetteerFixture.town("Far Town", -30, -20, population: 60_000)],
+                lands: Lands("Harbour Island|island|XX|-36 -12 8||")
+            ),
+            assets: assets, signals: [:],
+            placeIdentity: PlaceIdentity.build(assets: assets, deviceTimeZone: .gmt), deviceTimeZone: .gmt
+        )
+        let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
+        #expect(post.orderedAssetIDs.count == 3 && post.headline == "June 10 to 13, 2024")
+        #expect(namer.withItsJourney(post, of: post.orderedAssetIDs.compactMap { byID[$0] }).headline
+            == "Harbour Island")
+    }
+
     // MARK: - In a whole feed
 
     /// Behind ten posts that are up, among forty-four pictures of home. With a heart it is that

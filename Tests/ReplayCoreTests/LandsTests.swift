@@ -180,8 +180,10 @@ struct LandsTests {
     /// that, nor is a picture with another beside it that knows the place.
     @Test func ofAMonthEveryPictureHasToKnow() throws {
         let island = Self.spot(-44, -11.95), (middle, old) = (Self.spot(-34, -16), Self.spot(-34.11, -16))
-        func said(_ spots: [Coordinate?], of parts: [Int]?, beside: [Shot] = []) throws -> String? {
-            let days = spots.enumerated().map { Shot(at: $1, day: 1 + 3 * Double($0)) }
+        func said(
+            _ spots: [Coordinate?], of parts: [Int]?, apart: Double = 3, beside: [Shot] = []
+        ) throws -> String? {
+            let days = spots.enumerated().map { Shot(at: $1, day: 1 + apart * Double($0)) }
             return try post(days, elsewhere: Self.living(at: Self.home) + beside, gatheredOf: parts)
                 .caption(for: Locale(identifier: "en_US")).place
         }
@@ -192,6 +194,13 @@ struct LandsTests {
         #expect(try said([island, island, nil, island], of: lone, beside: [Shot(at: island, day: 7.04)]) == "Small Island")
         #expect(try said([middle, old, middle, old], of: lone) == "Great Haven")
         #expect(try said([middle, old, nil, nil], of: lone) == nil)
+        // One in the middle of a stay is of the stay. After the last day they may have gone home,
+        // and so they had when something of the next day was taken there.
+        #expect(try said([island, nil, island, island], of: lone, apart: 2) == "Small Island")
+        #expect(try said([middle, nil, old, middle], of: lone, apart: 2) == "Great Haven")
+        #expect(try said([island, island, island, nil], of: lone, apart: 2) == nil)
+        let atHome = [Shot(at: Self.home, day: 4)]
+        #expect(try said([island, nil, island, island], of: lone, apart: 2, beside: atHome) == nil)
     }
 
     /// The land was said of all of them together, so it is true of those that are left. What
