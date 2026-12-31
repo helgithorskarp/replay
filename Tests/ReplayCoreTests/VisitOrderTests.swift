@@ -723,6 +723,23 @@ struct VisitOrderTests {
         #expect(without(["1", "2"], hero) == nil)
     }
 
+    /// Two halves of a day are one post to whoever reads it.
+    @Test
+    func aJoinedPostStaysWhileEnoughOfItIsLeft() {
+        var both = post("both", assets: ["1", "2", "3", "4", "5", "6", "7"])
+        both.madeOf = [post("one", assets: ["1", "2", "3"]), post("two", assets: ["4", "5", "6", "7"])]
+        let assets = records([both])
+        func without(_ gone: Set<String>) -> [String]? {
+            both.removing(
+                gone, assets: assets, deviceTimeZone: zone, configuration: .default
+            )?.orderedAssetIDs
+        }
+        #expect(without(["4", "5", "6", "7"]) == ["1", "2", "3"])
+        #expect(without(["1", "4", "5"]) == ["2", "3", "6", "7"])
+        #expect(without(["1", "4", "5", "6"]) == ["2", "3", "7"])
+        #expect(without(["1", "2", "4", "5", "6"]) == nil)
+    }
+
     /// One good picture that was given others of its minute is a post by itself again when
     /// they go. Without that picture the others are none.
     @Test

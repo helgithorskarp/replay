@@ -48,7 +48,7 @@ struct WholeDayTests {
     private static let width = 64
 
     private static func post(
-        _ name: String, _ shots: [Shot], place: String?, isRead: Bool = true
+        _ name: String, _ shots: [Shot], place: String?, isRead: Bool = true, holiday: String? = nil
     ) -> PreparedPost {
         let dates = shots.map { start.addingTimeInterval($0.minute * 60) }, ids = shots.map(\.id)
         var inputs = CaptionInputs(
@@ -57,6 +57,7 @@ struct WholeDayTests {
         // Read off a sign, so it goes where nothing says it any more.
         (inputs.placeName, inputs.placeWasRead) = (place, place != nil && isRead)
         inputs.deviceTimeZoneIdentifier = "GMT"
+        inputs.holiday = holiday
         let shape: PostArchetype = ids.count == 1 ? .heroShot : .montage
         return PreparedPost(
             candidate: PostCandidate(
@@ -86,7 +87,7 @@ struct WholeDayTests {
     private func feed(
         _ posts: [[Shot]], leaving left: [Shot] = [], choices: ReaderChoices = ReaderChoices(),
         liked: Set<String> = [], gone: Set<String> = [], hidden: [Shot] = [], first: Bool = false,
-        places: [Int: String] = [:], towns: PlaceNameResolver? = nil
+        places: [Int: String] = [:], towns: PlaceNameResolver? = nil, holidays: [Int: String] = [:]
     ) -> (before: [PostSpec], after: [PostSpec]) {
         // Somebody lives at one place and has been taking a picture a week there.
         var assets = (1...40).map { week in
@@ -142,7 +143,9 @@ struct WholeDayTests {
             sameShot: SameShot.Context(assets: byID, signals: signals, configuration: configuration),
             offered: Set(left.map(\.id)).subtracting(hidden.map(\.id)), telling: { _, _ in nil }
         )
-        var prepared = posts.enumerated().map { Self.post("p\($0)", $1, place: places[$0], isRead: towns == nil) }
+        var prepared = posts.enumerated().map {
+            Self.post("p\($0)", $1, place: places[$0], isRead: towns == nil, holiday: holidays[$0])
+        }
         var selected = Array(prepared.indices)
         var descriptors = prepared.map {
             FeedRanker.storyDescriptor(
@@ -158,9 +161,17 @@ struct WholeDayTests {
             repeats: [], pageLaw: law, context: context
         )
         let before = selected.map { prepared[$0].spec }
-        let went = FeedRanker.tellTheOuting(
+        var went = FeedRanker.tellTheOuting(
             selected: &selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
             candidateRecipes: &recipes, fuller: &fuller, assetsByID: byID, pageLaw: law, context: context
+        )
+        went += FeedRanker.gather(
+            selected: &selected, prepared: &prepared, assetsByID: byID, context: context
+        ).gone
+        went += FeedRanker.tellTheOuting(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
+            candidateRecipes: &recipes, fuller: &fuller, beyondTheDay: true, assetsByID: byID, pageLaw: law,
+            context: context
         )
         #expect(went.count + selected.count == before.count)
         let came = FeedRanker.completeTheDays(
@@ -246,6 +257,33 @@ struct WholeDayTests {
         #expect(feed([day.map(home), [home(next)]]).after.count == 2)
     }
 
+    /// "New Year's Day" is said of one day only, and a picture of the next would take it away.
+    @Test func aDayWithANameKeepsIt() {
+        let day = Self.shots(4, "a", from: 0, axis: 0), next = Shot(id: "b", minute: 24 * 60, axis: 10)
+        #expect(feed([day, [next]]).after.count == 1)
+        #expect(feed([day, [next]], holidays: [0: "New Year's Day"]).after.count == 2)
+        #expect(feed([day, [next]], holidays: [1: "New Year's Day"]).after.count == 2)
+        // More of the same day has the same name.
+        let more = Shot(id: "b", minute: 90, axis: 10), named = [0: "New Year's Day", 1: "New Year's Day"]
+        #expect(feed([day, [more]], holidays: named).after.count == 1)
+    }
+
+    /// Three that a journey left over are a post of their own. Fewer are none, and one of them
+    /// goes to the day beside it.
+    @Test func whatAJourneyLeftOverIsNotTakenApart() {
+        let others = (0..<10).map {
+            [Shot(id: "o\($0)", minute: -Double(100 + 9 * $0) * 24 * 60, axis: 20 + $0, isOut: false)]
+        }
+        let day = Self.shots(4, "a", from: 0, axis: 0)
+        let alone = [1, 2, 3].map { [Shot(id: "b\($0)", minute: Double($0) * 24 * 60, axis: 9 + $0)] }
+        func told(_ count: Int) -> [Int] {
+            pictures(feed(others + [day] + alone.prefix(count)).after).dropFirst(10).map(\.count)
+        }
+        #expect(told(3) == [4, 3])
+        #expect(told(2) == [5, 1])
+        #expect(told(1) == [5])
+    }
+
     /// A post that said where it was goes on saying it.
     @Test func theHeadingKeepsItsPlace() {
         let one = Self.shots(3, "a", from: 0, axis: 0), two = Self.shots(3, "b", from: 60, axis: 8)
@@ -316,6 +354,7 @@ struct WholeDayTests {
         Extra(what: "the same view an hour later", shot: Shot(id: "x", minute: 80, axis: 0, off: 0.5, worth: 0.35), comes: false),
         Extra(what: "four hours later and plain", shot: Shot(id: "x", minute: 270, axis: 20, worth: 0.4), comes: false),
         Extra(what: "clutter", shot: Shot(id: "x", minute: 11, axis: 20, worth: 0.3, junk: 0.4), comes: false),
+        Extra(what: "of another phone in another town", shot: Shot(id: "x", minute: 11, axis: 20, occasion: "day-elsewhere"), comes: false),
         Extra(what: "two hours later at home", shot: Shot(id: "x", minute: 140, axis: 20, worth: 0.4, isOut: false), isOut: false, comes: false),
         Extra(what: "two hours later at home and like it", shot: Shot(id: "x", minute: 140, axis: 0, off: 0.7, worth: 0.4, isOut: false), isOut: false, comes: true),
     ])

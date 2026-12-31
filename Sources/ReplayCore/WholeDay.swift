@@ -181,7 +181,7 @@ extension FeedRanker {
         selected: inout [Int], prepared: inout [PreparedPost],
         descriptors: inout [StoryDescriptor],
         candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
-        fuller: inout FullerFeed,
+        fuller: inout FullerFeed, beyondTheDay: Bool = false,
         assetsByID: [String: AssetRecord], pageLaw: PageLaw, context: RankingContext
     ) -> [Int] {
         guard !context.isFirstChapter, !RuleSwitches.isDisabled("rank.oneOutingOnePost") else { return [] }
@@ -213,9 +213,15 @@ extension FeedRanker {
         let near = Set(pieces.flatMap { $0.days.lowerBound - 1...$0.days.upperBound + 1 })
         pieces = fuller.standing.filter { $0.post.orderedAssetIDs.contains { book.day($0).map(near.contains) == true } }
             .compactMap { piece($0.post, index: nil, wasSeen: $0.wasSeen) } + pieces
+        /// A heading says "Christmas 2025" of one day only.
+        func namesItsDay(_ piece: Piece) -> Bool {
+            piece.spec.captionInputs?.holiday != nil && piece.days.count == 1
+        }
         /// A picture that stayed alone goes to the day of the journey beside it.
         func mayReach(_ one: Piece, _ two: Piece) -> Bool {
-            one.isAway && two.isAway && !one.hasReached && !two.hasReached && !one.wasSeen
+            beyondTheDay && one.isAway && two.isAway
+                && !one.hasReached && !two.hasReached && !one.wasSeen
+                && !namesItsDay(one) && !namesItsDay(two)
                 && min(one.ids.count, two.ids.count) == 1 && one.ids.count + two.ids.count >= 4
         }
         func pause(_ one: Piece, _ two: Piece) -> TimeInterval? {
@@ -349,7 +355,11 @@ extension FeedRanker {
                   let event = context.eventOfAsset[id], !fuller.closed.contains(event),
                   !left.isLikeOne(of: hidden, id), !left.isARepeat(id), !book.desk.isDoubted(id)
             else { continue }
-            let near = itsDay.filter { posts[$0].index != nil || since.contains(id) }.map {
+            // What another phone took in another town meanwhile is not of this day.
+            let near = itsDay.filter {
+                (posts[$0].index != nil || since.contains(id))
+                    && context.phone(of: posts[$0].spec) == SessionClusterer.mark(of: event)
+            }.map {
                 at -> (post: Int, pause: TimeInterval, look: Double) in
                 let (pause, look) = book.between([id], posts[at].spec.orderedAssetIDs)
                 return (at, pause, look)

@@ -1985,6 +1985,17 @@ public enum FeedRanker {
         gathered.gone.forEach {
             rejectionReasons[prepared[$0].candidate.id, default: []].insert("gathered-with-its-kind")
         }
+        // Three pictures that a journey left over are a post of their own. Who is still alone
+        // after that goes to the day beside it.
+        let reached = tellTheOuting(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            fuller: &fuller, beyondTheDay: true,
+            assetsByID: withHearts, pageLaw: pageLaw, context: context
+        )
+        reached.forEach {
+            rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-with-its-outing")
+        }
         let completed = completeTheDays(
             selected: selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
@@ -2004,9 +2015,9 @@ public enum FeedRanker {
                     + "another post of their day."
             )
         }
-        if outings.count + completed.pictures > 0 {
+        if outings.count + reached.count + completed.pictures > 0 {
             warnings.append(
-                "whole days: \(outings.count) posts went into the post of their outing, and "
+                "whole days: \(outings.count + reached.count) posts went into the post of their outing, and "
                     + "\(completed.posts) took in \(completed.pictures) pictures of their day."
             )
         }

@@ -237,7 +237,8 @@ extension PostSpec {
     /// This post, made of several, without photographs that no longer exist.
     ///
     /// None of them goes for what became of another. So it stays while one of them would
-    /// have stayed alone, and what is left of the others stays with that one.
+    /// have stayed alone, and what is left of the others stays with that one. Where none would,
+    /// it stays as long as any other post of so many pictures: whoever reads it sees one.
     private func whatIsLeft(
         of parts: [PostSpec], without gone: Set<String>, assets: [String: AssetRecord],
         deviceTimeZone: TimeZone, configuration: TuningConfiguration, wereDeleted: Bool
@@ -251,7 +252,8 @@ extension PostSpec {
             )
         }
         guard let rest = keepingOnly(kept.contains),
-              parts.contains(where: { alone($0) != nil }) else { return nil }
+              rest.orderedAssetIDs.count >= max(2, configuration.minimumShrunkenStoryAssets)
+                  || parts.contains(where: { alone($0) != nil }) else { return nil }
         let left = parts.filter { !kept.isDisjoint(with: $0.orderedAssetIDs) }
         var post: PostSpec
         if left.count == 1, Set(rest.orderedAssetIDs).isSubset(of: left[0].orderedAssetIDs),
