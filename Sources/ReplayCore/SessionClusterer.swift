@@ -323,15 +323,9 @@ public enum SessionClusterer {
         // members arriving mid-stream.
         let sortedDates = dates.sorted()
         let medianDate = sortedDates[sortedDates.count / 2]
-        let zone = representativeTimeZone.flatMap(TimeZone.init(identifier:))
+        let zone = representativeTimeZone.flatMap(LocalClock.zone)
             ?? TimeZone(identifier: "GMT") ?? .current
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        let parts = calendar.dateComponents([.year, .month, .day], from: startDate)
-        let dayKey = String(
-            format: "%04d-%02d-%02d",
-            parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-        )
+        let dayKey = ReplayMath.dayKey(startDate, in: zone)
         let medianBucket = String(
             Int(medianDate.timeIntervalSince1970 / 1_800), radix: 36
         )

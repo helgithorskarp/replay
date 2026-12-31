@@ -105,7 +105,7 @@ enum ReplayMath {
     }
 
     static func timeZone(for asset: AssetRecord, fallback: TimeZone) -> TimeZone {
-        (asset.timeZoneIdentifier ?? asset.journeyZone).flatMap(TimeZone.init(identifier:)) ?? fallback
+        (asset.timeZoneIdentifier ?? asset.journeyZone).flatMap(LocalClock.zone) ?? fallback
     }
 
     /// The zone a caption prints dates and hours in. Capture metadata is trusted
@@ -140,13 +140,23 @@ enum ReplayMath {
         longitude: Double,
         utc date: Date
     ) -> Double {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
-        let dayOfYear = Double(calendar.ordinality(of: .day, in: .year, for: date) ?? 1)
-        let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
-        let hour = Double(parts.hour ?? 0)
-        let minute = Double(parts.minute ?? 0)
-        let second = Double(parts.second ?? 0)
+        let dayOfYear: Double, hour: Double, minute: Double, second: Double
+        if let clock = LocalClock(date, in: .gmt),
+           let day = LocalClock.dayNumber(clock.year, clock.month, clock.day),
+           let newYear = LocalClock.dayNumber(clock.year, 1, 1) {
+            dayOfYear = Double(day - newYear + 1)
+            (hour, minute, second) = (
+                Double(clock.hour), Double(clock.minute), Double(clock.second)
+            )
+        } else {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+            dayOfYear = Double(calendar.ordinality(of: .day, in: .year, for: date) ?? 1)
+            let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
+            hour = Double(parts.hour ?? 0)
+            minute = Double(parts.minute ?? 0)
+            second = Double(parts.second ?? 0)
+        }
         let fractionalYear = 2 * Double.pi / 365 * (dayOfYear - 1 + (hour - 12) / 24)
         let equationOfTime = 229.18 * (0.000075
             + 0.001868 * cos(fractionalYear)
@@ -183,21 +193,39 @@ enum ReplayMath {
         timeZone: TimeZone,
         components: Set<Calendar.Component>
     ) -> DateComponents {
-        calendar(timeZone: timeZone).dateComponents(components, from: date)
+        LocalClock(date, in: timeZone)?.components(components)
+            ?? calendar(timeZone: timeZone).dateComponents(components, from: date)
+    }
+
+    static func hour(_ date: Date, in timeZone: TimeZone) -> Int? {
+        LocalClock(date, in: timeZone)?.hour
+            ?? localComponents(date, timeZone: timeZone, components: [.hour]).hour
+    }
+
+    static func year(_ date: Date, in timeZone: TimeZone) -> Int? {
+        LocalClock(date, in: timeZone)?.year
+            ?? localComponents(date, timeZone: timeZone, components: [.year]).year
+    }
+
+    /// "2019-07-04", by the clock of that zone.
+    static func dayKey(_ date: Date, in timeZone: TimeZone) -> String {
+        if let clock = LocalClock(date, in: timeZone) {
+            return LocalClock.key(clock.year, clock.month, clock.day)
+        }
+        let parts = localComponents(date, timeZone: timeZone, components: [.year, .month, .day])
+        return LocalClock.key(parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
     static func monthKey(for asset: AssetRecord, fallback: TimeZone) -> String {
-        let components = localComponents(
-            asset.creationDate,
-            timeZone: timeZone(for: asset, fallback: fallback),
-            components: [.year, .month]
-        )
-        return String(format: "%04d-%02d", components.year ?? 0, components.month ?? 0)
+        monthKey(for: asset.creationDate, timeZone: timeZone(for: asset, fallback: fallback))
     }
 
     static func monthKey(for date: Date, timeZone: TimeZone) -> String {
-        let components = localComponents(date, timeZone: timeZone, components: [.year, .month])
-        return String(format: "%04d-%02d", components.year ?? 0, components.month ?? 0)
+        if let clock = LocalClock(date, in: timeZone) {
+            return LocalClock.key(clock.year, clock.month)
+        }
+        let parts = localComponents(date, timeZone: timeZone, components: [.year, .month])
+        return LocalClock.key(parts.year ?? 0, parts.month ?? 0)
     }
 
     static func season(

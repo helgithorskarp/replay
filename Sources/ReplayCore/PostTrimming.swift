@@ -139,7 +139,7 @@ extension PostSpec {
     /// The clock the day of one of its pictures is said by, on a page of its own and in a file
     /// that is sent: the one it was told by.
     public func spokenTimeZone(of asset: AssetRecord) -> TimeZone {
-        if let zone = toldZoneIdentifier(of: asset).flatMap(TimeZone.init(identifier:)) { return zone }
+        if let zone = toldZoneIdentifier(of: asset).flatMap(LocalClock.zone) { return zone }
         return isToldWithZones || archetype != .thenAndNow ? zoneOfThePhoneThen : .current
     }
 
@@ -152,7 +152,7 @@ extension PostSpec {
     public var endOfItsEvening: Date? { captionInputs.flatMap(OneNight.evening(of:))?.endDate }
 
     private var zoneOfThePhoneThen: TimeZone {
-        captionInputs?.deviceTimeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? .current
+        captionInputs?.deviceTimeZoneIdentifier.flatMap(LocalClock.zone) ?? .current
     }
 
     private var isToldWithZones: Bool { captionInputs?.dayWitness?.zones != nil }

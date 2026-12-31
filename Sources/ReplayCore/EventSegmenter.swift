@@ -442,16 +442,8 @@ public enum EventSegmenter {
         let zoneIdentifier = timeZoneCounts.sorted {
             $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value
         }.first?.key
-        let zone = zoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? deviceTimeZone
-        let parts = ReplayMath.localComponents(
-            startDate,
-            timeZone: zone,
-            components: [.year, .month, .day]
-        )
-        let dayKey = String(
-            format: "%04d-%02d-%02d",
-            parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-        )
+        let zone = zoneIdentifier.flatMap(LocalClock.zone) ?? deviceTimeZone
+        let dayKey = ReplayMath.dayKey(startDate, in: zone)
 
         var faceAssets = 0.0
         var aestheticSum = 0.0

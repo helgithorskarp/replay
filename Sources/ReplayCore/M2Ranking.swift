@@ -808,13 +808,7 @@ public enum FeedRanker {
         }
         func computeShippedDayKey(_ asset: AssetRecord) -> String {
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return String(
-                format: "%04d-%02d-%02d",
-                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            )
+            return ReplayMath.dayKey(asset.creationDate, in: zone)
         }
         var usedVectorsByDay: [String: [(vector: [Double], time: Date)]] = [:]
         func recordShippedVectors(_ spec: PostSpec) {
@@ -1773,16 +1767,8 @@ public enum FeedRanker {
                     let zone = ReplayMath.timeZone(
                         for: asset, fallback: context.deviceTimeZone
                     )
-                    let parts = ReplayMath.localComponents(
-                        asset.creationDate,
-                        timeZone: zone,
-                        components: [.year, .month, .day]
-                    )
                     eventsOfFrame[asset.stableID] = [
-                        String(
-                            format: "%04d-%02d-%02d",
-                            parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-                        )
+                        ReplayMath.dayKey(asset.creationDate, in: zone)
                     ]
                 }
                 for (position, index) in selected.enumerated() {
@@ -2140,14 +2126,8 @@ public enum FeedRanker {
             return distinctAssetCount
         }
         var assetsPerDay: [String: Int] = [:]
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
         for asset in assets {
-            let parts = calendar.dateComponents(
-                [.year, .month, .day], from: asset.creationDate
-            )
-            let key = "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
-            assetsPerDay[key, default: 0] += 1
+            assetsPerDay[ReplayMath.dayKey(asset.creationDate, in: timeZone), default: 0] += 1
         }
         return assetsPerDay.values.max() ?? distinctAssetCount
     }
@@ -3314,13 +3294,7 @@ public enum FeedRanker {
 
         func dayKey(_ asset: AssetRecord) -> String {
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return String(
-                format: "%04d-%02d-%02d",
-                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            )
+            return ReplayMath.dayKey(asset.creationDate, in: zone)
         }
         var shippedVectorsByDay: [String: [(vector: [Double], time: Date)]] = [:]
         func recordShipped(_ ids: [String]) {
@@ -3711,13 +3685,8 @@ public enum FeedRanker {
 
         func dayKey(_ asset: AssetRecord) -> String {
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return String(
-                format: "%04d-%02d-%02d",
-                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            ) + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
+            return ReplayMath.dayKey(asset.creationDate, in: zone)
+                + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
         }
 
         var shipped: Set<String> = []
@@ -3997,13 +3966,8 @@ public enum FeedRanker {
 
         func dayKey(_ asset: AssetRecord) -> String {
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return String(
-                format: "%04d-%02d-%02d",
-                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            ) + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
+            return ReplayMath.dayKey(asset.creationDate, in: zone)
+                + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
         }
         /// Two phones in two towns have a day each.
         func days(_ position: Int) -> Set<String> {
@@ -5037,15 +5001,9 @@ public enum FeedRanker {
             guard let look = context.signals[asset.stableID]?.look, !look.isEmpty
             else { continue }
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
             frames.append(
                 PostCoherence.Frame(
-                    dayKey: String(
-                        format: "%04d-%02d-%02d",
-                        parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-                    ),
+                    dayKey: ReplayMath.dayKey(asset.creationDate, in: zone),
                     date: asset.creationDate,
                     look: look,
                     eventKey: context.eventOfAsset[asset.stableID] ?? ""
@@ -5716,13 +5674,7 @@ public enum FeedRanker {
 
         func dayKey(_ asset: AssetRecord) -> String {
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return String(
-                format: "%04d-%02d-%02d",
-                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            )
+            return ReplayMath.dayKey(asset.creationDate, in: zone)
         }
 
         /// A telling the beat machinery already cut (`subSceneChapters` and the beat

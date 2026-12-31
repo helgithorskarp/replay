@@ -40,11 +40,7 @@ enum EventLensBuilder {
         var placeCounts: [String: Int] = [:]
         for asset in assets {
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let hour = ReplayMath.localComponents(
-                asset.creationDate,
-                timeZone: zone,
-                components: [.hour]
-            ).hour ?? 12
+            let hour = ReplayMath.hour(asset.creationDate, in: zone) ?? 12
             histogram[min(23, max(0, hour))] += 1
             if context.signals[asset.stableID]?.faceCount ?? 0 > 0 { faceAssets += 1 }
             if asset.mediaType == .video { videos += 1 }
@@ -108,12 +104,7 @@ enum EventLensBuilder {
                 for: coordinate,
                 gridDegrees: context.configuration.placeGridDegrees
             )
-            let day = ReplayMath.localComponents(
-                asset.creationDate,
-                timeZone: timeZone,
-                components: [.year, .month, .day]
-            )
-            let dayKey = "\(day.year ?? 0)-\(day.month ?? 0)-\(day.day ?? 0)"
+            let dayKey = ReplayMath.dayKey(asset.creationDate, in: timeZone)
             coordinateBuckets[era, default: [:]][key, default: []].append(coordinate)
             localDaysByCell[era, default: [:]][key, default: []].insert(dayKey)
         }
@@ -149,14 +140,12 @@ enum EventLensBuilder {
     }
 
     static func eraKey(for date: Date, timeZone: TimeZone) -> Int {
-        let year = ReplayMath.localComponents(
-            date, timeZone: timeZone, components: [.year]
-        ).year ?? 1970
+        let year = ReplayMath.year(date, in: timeZone) ?? 1970
         return year / 3
     }
 
     static func eventTimeZone(_ event: CaptureEvent, fallback: TimeZone) -> TimeZone {
-        event.localTimeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? fallback
+        event.localTimeZoneIdentifier.flatMap(LocalClock.zone) ?? fallback
     }
 }
 
@@ -287,9 +276,7 @@ public struct EventOutingLens: ReplayLens {
                 return nil
             }
             let zone = EventLensBuilder.eventTimeZone(event, fallback: context.deviceTimeZone)
-            let hour = ReplayMath.localComponents(
-                event.startDate, timeZone: zone, components: [.hour]
-            ).hour ?? 12
+            let hour = ReplayMath.hour(event.startDate, in: zone) ?? 12
             let evening = (hour >= 18 || hour <= 3) ? 1.0 : 0.0
             let density = min(
                 1,

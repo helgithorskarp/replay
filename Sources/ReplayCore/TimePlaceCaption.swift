@@ -319,10 +319,8 @@ public enum TimePlaceCaption {
         let zones = inputs.captionZones
         let fields: Set<Calendar.Component> = [.year, .month, .day]
         return (
-            ReplayMath.calendar(timeZone: zones.start)
-                .dateComponents(fields, from: inputs.startDate),
-            ReplayMath.calendar(timeZone: zones.end)
-                .dateComponents(fields, from: inputs.endDate)
+            ReplayMath.localComponents(inputs.startDate, timeZone: zones.start, components: fields),
+            ReplayMath.localComponents(inputs.endDate, timeZone: zones.end, components: fields)
         )
     }
 
@@ -347,6 +345,10 @@ public enum TimePlaceCaption {
               let endYear = end.year,
               let endMonth = end.month,
               let endDay = end.day else { return 1 }
+        if let first = LocalClock.dayNumber(startYear, startMonth, startDay),
+           let last = LocalClock.dayNumber(endYear, endMonth, endDay) {
+            return max(1, last - first + 1)
+        }
         var ordinalCalendar = Calendar(identifier: .gregorian)
         ordinalCalendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
         guard let startOrdinal = ordinalCalendar.date(
@@ -470,6 +472,11 @@ enum CaptionOccasionFacts {
     ]
 
     static func weekday(_ date: Date, timeZone: TimeZone) -> String? {
+        if let clock = LocalClock(date, in: timeZone),
+           let number = LocalClock.dayNumber(clock.year, clock.month, clock.day) {
+            // The first of January 1970 was a Thursday.
+            return weekdayNames[((number + 4) % 7 + 7) % 7]
+        }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let index = calendar.component(.weekday, from: date) - 1
@@ -798,7 +805,7 @@ enum OneNight {
                 // One that may join is in no list yet, and abroad it is not on the clock of home.
                 let zone = (zones[picture.stableID] ?? ReplayMath.placeTimeZoneIdentifier(for: picture)
                     ?? inputs.deviceTimeZoneIdentifier)
-                    .flatMap(TimeZone.init(identifier:)) ?? .current
+                    .flatMap(LocalClock.zone) ?? .current
                 guard zone.secondsFromGMT(for: first) == clock else { return false }
             }
             if picture.creationDate >= midnight,
@@ -944,14 +951,14 @@ extension CaptionInputs {
     /// zone as the last resort.
     var captionZones: CaptionZones {
         let deviceFallback = deviceTimeZoneIdentifier
-            .flatMap(TimeZone.init(identifier:))
+            .flatMap(LocalClock.zone)
             ?? .current
         return CaptionZones(
             start: startTimeZoneIdentifier
-                .flatMap(TimeZone.init(identifier:))
+                .flatMap(LocalClock.zone)
                 ?? deviceFallback,
             end: endTimeZoneIdentifier
-                .flatMap(TimeZone.init(identifier:))
+                .flatMap(LocalClock.zone)
                 ?? deviceFallback
         )
     }

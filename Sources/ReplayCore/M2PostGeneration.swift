@@ -220,17 +220,13 @@ public struct PostGenerationContext: Sendable {
         // One pass for the day view, bucketed in the asset's own zone with the device's
         // as fallback, as day clustering does, so captions count the days the feed
         // groups by.
-        var dayCalendar = Calendar(identifier: .gregorian)
         var labelDays: [String: Set<Int>] = [:]
         var allDays: Set<Int> = []
         for asset in anchorAssets {
-            dayCalendar.timeZone = ReplayMath.timeZone(
-                for: asset,
-                fallback: deviceTimeZone
-            )
-            let parts = dayCalendar.dateComponents(
-                [.year, .month, .day],
-                from: asset.creationDate
+            let parts = ReplayMath.localComponents(
+                asset.creationDate,
+                timeZone: ReplayMath.timeZone(for: asset, fallback: deviceTimeZone),
+                components: [.year, .month, .day]
             )
             let day = (parts.year ?? 0) * 10_000
                 + (parts.month ?? 0) * 100 + (parts.day ?? 0)
@@ -257,7 +253,7 @@ public struct PostGenerationContext: Sendable {
             }
             .sorted { $0.date < $1.date }
         knownZones = Set(captionZoneTimeline.map(\.identifier)).sorted()
-            .compactMap(TimeZone.init(identifier:))
+            .compactMap(LocalClock.zone)
         keepsChristmas = CaptionOccasionFacts.keepsChristmas(
             withRepeats ?? assets, signals: signals, deviceTimeZone: deviceTimeZone
         )
@@ -446,12 +442,8 @@ public enum PostCandidateGenerator {
         context: PostGenerationContext
     ) -> String {
         let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-        let parts = ReplayMath.localComponents(
-            asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-        )
-        return String(
-            format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-        ) + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
+        return ReplayMath.dayKey(asset.creationDate, in: zone)
+            + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
     }
 
     /// Would this frame be admitted to a story? The pool's admission is the same as
@@ -977,13 +969,8 @@ public enum PostCandidateGenerator {
     ) -> [PostCandidate] {
         func dayKey(_ asset: AssetRecord) -> String {
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return String(
-                format: "%04d-%02d-%02d",
-                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            ) + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
+            return ReplayMath.dayKey(asset.creationDate, in: zone)
+                + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
         }
         let assetsByID = Dictionary(
             uniqueKeysWithValues: context.assets.map { ($0.stableID, $0) }
@@ -1200,13 +1187,7 @@ public enum PostCandidateGenerator {
         }
         func dayKey(_ asset: AssetRecord) -> String {
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return String(
-                format: "%04d-%02d-%02d",
-                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            )
+            return ReplayMath.dayKey(asset.creationDate, in: zone)
         }
 
         // A catalogue suits a pet, not a person. A grid asserts "these are all the same
@@ -1398,13 +1379,8 @@ public enum PostCandidateGenerator {
         guard !leftovers.isEmpty else { return candidates }
         func dayKey(_ asset: AssetRecord) -> String {
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return String(
-                format: "%04d-%02d-%02d",
-                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            ) + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
+            return ReplayMath.dayKey(asset.creationDate, in: zone)
+                + (context.prints.contains(asset.stableID) ? SavingSession.mark : "")
         }
         /// "2026-03", and of old prints "2026-03-prints".
         func month(of day: String) -> String { String(day.prefix(7) + day.dropFirst(10)) }
@@ -1715,10 +1691,7 @@ public enum PostCandidateGenerator {
             guard let first = candidate.orderedAssetIDs.compactMap({ assetsByID[$0] })
                 .min(by: { $0.creationDate < $1.creationDate }) else { return nil }
             let zone = ReplayMath.timeZone(for: first, fallback: timeZone)
-            let parts = ReplayMath.localComponents(
-                first.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+            return ReplayMath.dayKey(first.creationDate, in: zone)
                 + (prints.contains(first.stableID) ? SavingSession.mark : "")
         }
         var frames: [String: (alive: Int, total: Int)] = [:]
@@ -3158,13 +3131,7 @@ public enum PostCandidateGenerator {
         // exempt.
         let days = Set(pool.map { asset -> String in
             let zone = ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
-            let parts = ReplayMath.localComponents(
-                asset.creationDate, timeZone: zone, components: [.year, .month, .day]
-            )
-            return String(
-                format: "%04d-%02d-%02d",
-                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            )
+            return ReplayMath.dayKey(asset.creationDate, in: zone)
         })
         if days.count >= 3, context.configuration.recurringSubjectMinimumFrames < Int.max {
             return false
@@ -4857,18 +4824,10 @@ public enum PostCandidateGenerator {
         _ pool: [AssetRecord], context: PostGenerationContext
     ) -> [String: String] {
         func day(_ asset: AssetRecord, _ fallback: TimeZone) -> String {
-            let parts = ReplayMath.localComponents(
-                asset.creationDate,
-                timeZone: ReplayMath.timeZone(for: asset, fallback: fallback),
-                components: [.year, .month, .day]
-            )
-            return String(
-                format: "%04d-%02d-%02d",
-                parts.year ?? 0, parts.month ?? 0, parts.day ?? 0
-            )
+            return ReplayMath.dayKey(asset.creationDate, in: ReplayMath.timeZone(for: asset, fallback: fallback))
         }
         let clocks = pool.filter {
-            $0.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) != nil
+            $0.timeZoneIdentifier.flatMap(LocalClock.zone) != nil
         }
         var days: [String: String] = [:]
         /// The clock of a neighbour, where the picture has none.
@@ -6116,11 +6075,10 @@ public enum PostCandidateGenerator {
         guard !eligibleGroups.isEmpty else { return [] }
         let pairPool = eligibleGroups[variant % eligibleGroups.count]
         let grouped = Dictionary(grouping: pairPool) { asset in
-            ReplayMath.localComponents(
+            ReplayMath.year(
                 asset.creationDate,
-                timeZone: ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone),
-                components: [.year]
-            ).year ?? 0
+                in: ReplayMath.timeZone(for: asset, fallback: context.deviceTimeZone)
+            ) ?? 0
         }
         let years = grouped.keys.sorted()
         guard years.count >= 2 else { return [] }
@@ -6230,11 +6188,10 @@ public enum PostCandidateGenerator {
         context: PostGenerationContext
     ) -> Int {
         Set(assets.map {
-            ReplayMath.localComponents(
+            ReplayMath.year(
                 $0.creationDate,
-                timeZone: ReplayMath.timeZone(for: $0, fallback: context.deviceTimeZone),
-                components: [.year]
-            ).year ?? 0
+                in: ReplayMath.timeZone(for: $0, fallback: context.deviceTimeZone)
+            ) ?? 0
         }).count
     }
 
@@ -6444,11 +6401,10 @@ public enum PostCandidateGenerator {
             }
         }
         let years = assets.map {
-            ReplayMath.localComponents(
+            ReplayMath.year(
                 $0.creationDate,
-                timeZone: ReplayMath.timeZone(for: $0, fallback: context.deviceTimeZone),
-                components: [.year]
-            ).year ?? 0
+                in: ReplayMath.timeZone(for: $0, fallback: context.deviceTimeZone)
+            ) ?? 0
         }
         let anniversaryYears: Int?
         if let minimum = years.min(), let maximum = years.max(), maximum > minimum {
@@ -6784,7 +6740,7 @@ enum CaptionTimeResolver {
         }
 
         func zone(for asset: AssetRecord) -> TimeZone {
-            (zoneIdentifier(for: asset) ?? asset.journeyZone).flatMap(TimeZone.init(identifier:))
+            (zoneIdentifier(for: asset) ?? asset.journeyZone).flatMap(LocalClock.zone)
                 ?? deviceTimeZone
         }
 

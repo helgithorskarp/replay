@@ -261,7 +261,7 @@ public enum ReplayLocalCalendar {
         fallback: TimeZone
     ) -> TimeZone {
         guard let identifier = asset.timeZoneIdentifier ?? asset.journeyZone,
-              let capturedTimeZone = TimeZone(identifier: identifier)
+              let capturedTimeZone = LocalClock.zone(identifier)
         else {
             return fallback
         }
@@ -286,9 +286,9 @@ public enum ReplayLocalCalendar {
         for asset: AssetRecord,
         fallbackTimeZone: TimeZone
     ) -> DateComponents {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = Locale(identifier: "en_US_POSIX")
-        calendar.timeZone = timeZone(for: asset, fallback: fallbackTimeZone)
-        return calendar.dateComponents(requestedComponents, from: asset.creationDate)
+        ReplayMath.localComponents(
+            asset.creationDate, timeZone: timeZone(for: asset, fallback: fallbackTimeZone),
+            components: requestedComponents
+        )
     }
 }

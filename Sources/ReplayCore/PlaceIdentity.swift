@@ -389,6 +389,9 @@ public struct PlaceIdentity: Sendable, Equatable {
         deviceTimeZone: TimeZone
     ) -> Int? {
         let zone = ReplayMath.timeZone(for: asset, fallback: deviceTimeZone)
+        if let clock = LocalClock(asset.creationDate, in: zone) {
+            return LocalClock.dayNumber(clock.year, clock.month, clock.day)
+        }
         let parts = ReplayMath.localComponents(
             asset.creationDate,
             timeZone: zone,
@@ -398,6 +401,7 @@ public struct PlaceIdentity: Sendable, Equatable {
               let month = parts.month,
               let day = parts.day
         else { return nil }
+        if let number = LocalClock.dayNumber(year, month, day) { return number }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
         guard let date = calendar.date(
