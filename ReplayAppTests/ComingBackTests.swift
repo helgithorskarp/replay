@@ -418,6 +418,16 @@ final class ComingBackTests: XCTestCase {
         XCTAssertFalse(model.isAtTheLastReadPost, "one more to turn to")
         model.persisted.feedState.streamingReveal?.seenDepth = 3
         XCTAssertTrue(model.isAtTheLastReadPost)
+        // Every post there is has been read. While the feed is still made there will be more.
+        let all = model.persisted.feedState.queue.count
+        (reveal.isOpen, reveal.seenDepth) = (true, all)
+        model.persisted.feedState.streamingReveal = reveal
+        model.clearedAssetIDs = Set(model.persisted.feedState.queue.flatMap(\.orderedAssetIDs))
+        XCTAssertFalse(model.isAtTheLastReadPost, "a finished feed ends here")
+        XCTAssertFalse(model.isShortOfPosts)
+        model.persisted.checkpoint.lastCompletedAt = nil
+        XCTAssertTrue(model.isAtTheLastReadPost)
+        XCTAssertTrue(model.isShortOfPosts)
     }
 
     /// The first pass goes on with the list it began with, which still has

@@ -32,7 +32,13 @@ extension AppModel {
     var isAtTheLastReadPost: Bool {
         let seen = persisted.feedState.streamingReveal?.seenDepth ?? 0
         let queue = persisted.feedState.queue
-        return seen < queue.count && !isCleared(queue[seen])
+        return seen < queue.count ? !isCleared(queue[seen]) : isStillMade
+    }
+
+    /// The library is looked at for the first time while somebody reads, and every post they
+    /// have is one of a longer feed that comes.
+    private var isStillMade: Bool {
+        persisted.checkpoint.lastCompletedAt == nil && persisted.feedState.streamingReveal?.isOpen == true
     }
 
     /// The reader has no more posts ahead than are plenty, and there are more: the next ones
@@ -40,7 +46,7 @@ extension AppModel {
     var isShortOfPosts: Bool {
         let seen = persisted.feedState.streamingReveal?.seenDepth ?? 0
         let ready = clearedDepth
-        return ready < persisted.feedState.queue.count && ready - seen <= Self.readyIsPlenty
+        return (ready < persisted.feedState.queue.count || isStillMade) && ready - seen <= Self.readyIsPlenty
     }
 
     /// The app was left in the middle of work it was given to do in front of
