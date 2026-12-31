@@ -936,7 +936,7 @@ final class AppModel {
             reason: whoAsks ?? reason,
             waiting: awaitedAssetCount,
             hasFinishedAPass: persisted.checkpoint.lastCompletedAt != nil,
-            isOpen: isOpen,
+            isOpen: isOpen, isFull: storageIsFull,
             reading: reading
         )
         let asksICloud = indexingAllowsNetworkFetch

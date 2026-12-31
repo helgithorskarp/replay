@@ -2156,6 +2156,35 @@ final class PassTests: XCTestCase {
         model.passRunningReason = nil
     }
 
+    /// What nobody has ever looked at lies in iCloud, and a pass that something else began may not
+    /// fetch it onto a full phone. So it does not go through all of that either.
+    func testAPassOnAFullPhoneLeavesWhatItMayNotFetch() async throws {
+        for isFull in [true, false] {
+            DeferredFetchGate.shared.pretended = Self.home
+            let (model, _, ids) = try await libraryModel(4)
+            model.persisted.signals[ids[1]] = nil
+            model.persisted.feedState.queue.remove(at: 1)
+            model.picturesToRead = Self.pictures(away: [ids[1]])
+            model.persisted.ioFailureReasons[ids[1]] = AppModel.deferredFetchReason
+            model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+            // The index still fits there, and what a pass learns does not.
+            PhoneState.tell(["REPLAY_DISK_FULL": isFull ? "nearly" : "0"])
+            defer { PhoneState.tell() }
+            model.storageIsFull = isFull
+            let pass = Task { await model.indexLibrary(reason: .libraryChange) }
+            var wasInLine = false
+            let hasEnded = OSAllocatedUnfairLock(initialState: false)
+            Task { await pass.value; hasEnded.withLock { $0 = true } }
+            while !hasEnded.withLock({ $0 }) {
+                if !model.persisted.checkpoint.scoredAssetIDs.contains(ids[1]) { wasInLine = true }
+                await Task.yield()
+            }
+            await model.indexTask?.value
+            XCTAssertEqual(model.storageIsFull, isFull)
+            XCTAssertEqual(wasInLine, !isFull)
+        }
+    }
+
     // MARK: Asked once a day, and answered by iCloud only
 
     /// One photograph is all that waits, and it never comes. The app is opened five times on one
