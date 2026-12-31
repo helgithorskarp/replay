@@ -730,10 +730,43 @@ struct WholeDayTests {
         let after = feed([church, day.dressing + day.dancing], choices: Self.loving(church, as: "p0")).after
         #expect(after.first { $0.id == "p0" }?.orderedAssetIDs == church.map(\.id))
         #expect(after.map(\.orderedAssetIDs.count).sorted() == [7, 8, 8])
-        // The way there was in the other post, and too short for one. Then all stays as it was.
-        let way = feed([Array(day.church.dropFirst(2)), day.dressing + day.church.prefix(2) + day.dancing],
-                       choices: Self.loving(Array(day.church.dropFirst(2)))).after
-        #expect(way.count == 2)
+        // The way there was in the other post, and too short for one. It goes with the dressing,
+        // which was nearest, and not to the post they loved.
+        let inside = Array(day.church.dropFirst(2))
+        let way = feed([inside, day.dressing + day.church.prefix(2) + day.dancing], choices: Self.loving(inside)).after
+        #expect(way.first { $0.id == "p0" }?.orderedAssetIDs == inside.map(\.id))
+        #expect(Set(way.map { Set($0.orderedAssetIDs) })
+            == Set([day.dressing + day.church.prefix(2), inside, day.dancing].map { Set($0.map(\.id)) }))
+    }
+
+    /// Two pictures of the church stood in a post of their own, and that has a heart. It stays
+    /// as it was loved, and the rest of the day has its parts all the same.
+    @Test func aSmallLovedPostStaysAndTheRestIsCut() {
+        let day = Self.wedding, pair = Array(day.church.prefix(2))
+        let posts = [day.dressing + day.church.dropFirst(2) + day.dancing, pair]
+        var both = Self.loving(day.church, as: "old")
+        both.loved += Self.loving(pair, as: "p1").loved
+        // Also where an older heart is on the whole church.
+        for choices in [Self.loving(pair, as: "p1"), both] {
+            let after = feed(posts, choices: choices).after
+            #expect(after.first { $0.id == "p1" }?.orderedAssetIDs == pair.map(\.id))
+            #expect(Set(after.map { Set($0.orderedAssetIDs) })
+                == Set([day.dressing, pair, Array(day.church.dropFirst(2)), day.dancing].map { Set($0.map(\.id)) }))
+        }
+    }
+
+    /// A few pictures after midnight have the next date over them. They stay as they are and
+    /// keep nothing else from being told in its parts.
+    @Test func theNightDoesNotKeepTheDayWhole() {
+        let day = Self.wedding, whole = day.dressing + day.church + day.dancing
+        let night = Self.shots(3, "night", from: 14.5 * 60, axis: 26)
+        let after = feed([whole, night]).after
+        #expect(after.first { $0.id == "p1" }?.orderedAssetIDs == night.map(\.id))
+        #expect(after.map(\.orderedAssetIDs.count).sorted() == [3, 7, 8, 8])
+        // In one post with the evening only the cut at midnight is left out.
+        let late = Self.shots(8, "late", from: 14.5 * 60, axis: 16)
+        #expect(Set(feed([day.dressing + day.church + late]).after.map { Set($0.orderedAssetIDs) })
+            == Set([day.dressing, day.church + late].map { Set($0.map(\.id)) }))
     }
 
     /// The day is not cut between two pictures under one heart, or no post would show both.

@@ -663,8 +663,13 @@ extension FeedRanker {
             posts["\(day) \(context.phone(of: spec)) \(isAnimal)", default: []].append(index)
         }
         var gone: [Int] = [], born: [Int] = []
-        for (_, its) in posts.sorted(by: { $0.key < $1.key })
-        where its.contains(where: { prepared[$0].spec.orderedAssetIDs.count >= tooFull }) {
+        func isTooFull(_ at: Int) -> Bool { prepared[at].spec.orderedAssetIDs.count >= tooFull }
+        for (_, all) in posts.sorted(by: { $0.key < $1.key }) where all.contains(where: isTooFull) {
+            // A post of the hours after midnight alone has the next date over it. It stays as it
+            // is, and the rest of the day is cut without it.
+            let day = all.flatMap { prepared[$0].spec.orderedAssetIDs }
+            let its = all.filter { book.keepsItsWords(prepared[$0].spec, showing: day) }
+            guard its.contains(where: isTooFull) else { continue }
             // A day at one ground with a name is one, however long the queues there were.
             let grounds = Set(its.map { prepared[$0].spec.captionInputs?.venueName })
             let ids = Set(its.flatMap { prepared[$0].spec.orderedAssetIDs })
@@ -674,16 +679,18 @@ extension FeedRanker {
             let loved = told.filter { ids in hearts.contains { Set($0.orderedAssetIDs) == ids } }
             guard grounds.count > 1 || grounds.contains(nil),
                   case let turned = parts(of: ids, forAsManyAs: its.count, book: book),
-                  case let parts = keepingWhatIsLoved(turned.parts, hearts: hearts, book: book),
+                  case let parts = keepingWhatIsLoved(
+                      turned.parts, hearts: hearts, standing: loved, book: book
+                  ) { part in
+                      old.indices.allSatisfy {
+                          told[$0].isDisjoint(with: part) || book.keepsItsWords(old[$0].spec, showing: part)
+                      }
+                  },
                   // As many posts as before are better where each is one part now, or one was too long.
                   parts.count > 1, parts.count > its.count || parts.count == its.count
                       && (turned.isAll || told.contains { $0.count > muchTooFull }),
                   Set(parts.map { Set($0) }) != Set(told),
-                  Set(loved).isSubset(of: parts.map { Set($0) }), parts.allSatisfy({ part in
-                      old.indices.allSatisfy {
-                          told[$0].isDisjoint(with: part) || book.keepsItsWords(old[$0].spec, showing: part)
-                      }
-                  }) else { continue }
+                  Set(loved).isSubset(of: parts.map { Set($0) }) else { continue }
             // Each part goes on in the post that shows most of it, and the others are new. Only
             // what somebody loved goes on under the id that they loved it by.
             let shared = parts.indices.flatMap { part in
@@ -796,24 +803,39 @@ extension FeedRanker {
         return (zip(cuts, cuts.dropFirst()).map { Array(ids[$0..<$1]) }, turns.allSatisfy { cuts.contains($0.at) })
     }
 
-    /// The same parts, but what somebody loved of this day is one of them, as they loved it.
-    /// Two or three pictures are no part, so there the day is not cut between them.
+    /// The same parts, but what somebody loved of this day is one of them, as they loved it. Two
+    /// or three pictures are one only where they stand as a post already, and otherwise the day
+    /// is not cut between them. What is too little then for a post, or would have other words
+    /// over it than now, goes to the part nearest to it that nobody loved. Nothing where none is.
     private static func keepingWhatIsLoved(
-        _ parts: [[String]], hearts: [PostSpec], book: DayBook
+        _ parts: [[String]], hearts: [PostSpec], standing: [Set<String>], book: DayBook,
+        keepsWords: ([String]) -> Bool
     ) -> [[String]] {
+        guard parts.count > 1 else { return parts }
         var loved: [[String]] = [], rest = parts
-        for heart in hearts where parts.count > 1 && Set(heart.orderedAssetIDs.compactMap(book.day)).count == 1 {
+        // One heart may lie within another. What stands in this feed goes first.
+        for heart in hearts.filter({ standing.contains(Set($0.orderedAssetIDs)) }) + hearts
+        where Set(heart.orderedAssetIDs.compactMap(book.day)).count == 1 {
             let theirs = heart.orderedAssetIDs.filter(Set(rest.joined()).contains)
             let touched = rest.indices.filter { !Set(theirs).isDisjoint(with: rest[$0]) }
             guard let first = touched.first, let last = touched.last,
                   Set(loved.joined()).isDisjoint(with: heart.orderedAssetIDs) else { continue }
-            if theirs.count < leastOfAPart {
+            if theirs.count < leastOfAPart, !standing.contains(Set(theirs)) {
                 rest.replaceSubrange(first...last, with: [Array(rest[first...last].joined())])
             } else {
-                // Too few that are left of a part stay with them.
-                rest = rest.map { $0.filter { !theirs.contains($0) } }
-                loved.append(theirs + rest.filter { $0.count < leastOfAPart }.joined())
-                rest.removeAll { $0.count < leastOfAPart }
+                rest = rest.map { $0.filter { !theirs.contains($0) } }.filter { !$0.isEmpty }
+                loved.append(theirs)
+            }
+        }
+        while let odd = rest.firstIndex(where: { $0.count < leastOfAPart || !keepsWords($0) }) {
+            let few = rest.remove(at: odd)
+            let pauses = rest.map { book.between($0, few).pause }
+            if let near = pauses.indices.min(by: { pauses[$0] < pauses[$1] }) {
+                rest[near] = (rest[near] + few).sorted { (book.date($0), $0) < (book.date($1), $1) }
+            } else if few.count < leastOfAPart, let own = loved.firstIndex(where: { !standing.contains(Set($0)) }) {
+                loved[own] += few
+            } else {
+                return []
             }
         }
         func start(_ part: [String]) -> Date { part.map(book.date).min() ?? .distantPast }
