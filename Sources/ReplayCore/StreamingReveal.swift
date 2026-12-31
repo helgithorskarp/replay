@@ -279,21 +279,21 @@ public enum StreamingRevealPolicy {
     public static func spaced(_ queue: [PostSpec], behind fixed: Int, window: Int) -> [PostSpec] {
         guard window > 0, fixed > 0, fixed < queue.count,
               !RuleSwitches.isDisabled("stream.keepsItsDistance") else { return queue }
-        /// The days of a post that is about one or two of them.
-        func days(_ post: PostSpec) -> Set<DateComponents> {
+        /// The days of each post that is about one or two of them.
+        let days = queue.map { post -> Set<DateComponents> in
             guard let inputs = post.captionInputs, TimePlaceCaption.localDays(inputs) <= 2 else { return [] }
             let ends = TimePlaceCaption.localEnds(inputs)
             return [ends.start, ends.end]
         }
-        var order = Array(queue.prefix(fixed)), left = Array(queue.dropFirst(fixed))
-        var told = order.map(days)
+        var order = Array(0..<fixed), left = Array(fixed..<queue.count)
         while !left.isEmpty {
-            let near = Set(told.suffix(window).joined())
-            let next = left.prefix(2 * window).firstIndex { near.isDisjoint(with: days($0)) } ?? 0
-            told.append(days(left[next]))
+            let near = order.suffix(window)
+            let next = left.prefix(2 * window).firstIndex { post in
+                near.allSatisfy { days[$0].isDisjoint(with: days[post]) }
+            } ?? 0
             order.append(left.remove(at: next))
         }
-        return order
+        return order.map { queue[$0] }
     }
 
     /// Somebody hides a post while a rebuild puts it into one with others. They have not met
