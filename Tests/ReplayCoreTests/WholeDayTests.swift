@@ -92,7 +92,7 @@ struct WholeDayTests {
         _ posts: [[Shot]], leaving left: [Shot] = [], choices: ReaderChoices = ReaderChoices(),
         liked: Set<String> = [], gone: Set<String> = [], hidden: [Shot] = [], first: Bool = false,
         places: [Int: String] = [:], towns: PlaceNameResolver? = nil, holidays: [Int: String] = [:],
-        promised: [Shot] = [], standing: [Shot] = [], now: Double = 60 * 24 * 60
+        promised: [Shot] = [], standing: [Shot] = [], now: Double = 60 * 24 * 60, venues: [Int: String] = [:]
     ) -> (before: [PostSpec], after: [PostSpec]) {
         // Somebody lives at one place and has been taking a picture a week there.
         var assets = (1...40).map { week in
@@ -189,6 +189,12 @@ struct WholeDayTests {
             context: context
         )
         #expect(went.count + selected.count + state.queue.count == before.count)
+        for (index, venue) in venues { prepared[index].spec.captionInputs?.venueName = venue }
+        let parts = FeedRanker.tellInParts(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
+            candidateRecipes: &recipes, assetsByID: byID, context: context
+        )
+        went += parts.gone
         let came = FeedRanker.completeTheDays(
             selected: selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
             candidateRecipes: &recipes, gone: gone, fuller: &fuller, assetsByID: byID, pageLaw: law,
@@ -200,7 +206,8 @@ struct WholeDayTests {
             context: context
         )
         let after = told()
-        #expect(after.count + dayless.count + went.count == before.count)
+        #expect(after.count + dayless.count + went.count == before.count + parts.born.count)
+        #expect(Set(after.map(\.id)).count == after.count)
         #expect(after.flatMap(\.orderedAssetIDs).count == before.flatMap(\.orderedAssetIDs).count + came.pictures)
         #expect(Set(after.flatMap(\.orderedAssetIDs)).count == after.flatMap(\.orderedAssetIDs).count)
         return (before, after)
@@ -602,5 +609,71 @@ struct WholeDayTests {
         let own = Self.shots(3, "a", from: 0, axis: 0), plain = Shot(id: "x", minute: 11, axis: 20, worth: 0.25)
         let post = try #require(feed([own], leaving: [plain]).after.first)
         #expect(post.madeOf?.map(\.orderedAssetIDs) == [["a0", "a1", "a2"]] && post.id == "p0")
+    }
+
+    // MARK: - A day in its parts
+
+    /// Dressing at home, the church in another town, and the dancing where they began.
+    private static let wedding: (dressing: [Shot], church: [Shot], dancing: [Shot]) = {
+        var church = shots(8, "church", from: 4 * 60, axis: 8)
+        for at in church.indices { church[at].north = 0.2 }
+        return (shots(7, "dress", from: 0, axis: 0), church, shots(8, "dance", from: 9 * 60, axis: 16))
+    }()
+
+    /// The dressing and the dancing in one post, and another of what was between them, is what
+    /// the folding leaves of a wedding.
+    @Test func aFullDayIsToldInItsParts() {
+        let day = Self.wedding
+        let (before, after) = feed([day.dressing + day.dancing, day.church])
+        #expect(before.count == 2)
+        #expect(Set(after.map { Set($0.orderedAssetIDs) })
+            == Set([day.dressing, day.church, day.dancing].map { Set($0.map(\.id)) }))
+        // Who showed most of a part goes on with it.
+        #expect(after.first { $0.id == "p0" }?.orderedAssetIDs.contains("dance0") == true)
+        #expect(after.first { $0.id == "p1" }?.orderedAssetIDs.contains("church0") == true)
+    }
+
+    /// The whole of it in one post becomes three, also in the first feed: what somebody has read
+    /// there stays as it is.
+    @Test(arguments: [false, true]) func onePostOfAWholeWeddingBecomesThree(isFirst: Bool) {
+        let day = Self.wedding
+        let after = feed([day.dressing + day.church + day.dancing], first: isFirst).after
+        #expect(after.map(\.orderedAssetIDs.count).sorted() == [7, 8, 8])
+    }
+
+    /// An ordinary day is one post, and so is a full one that never turned or went to one place
+    /// that has a name.
+    @Test func otherDaysStayAsTheyAre() {
+        let morning = Self.shots(6, "a", from: 0, axis: 0), evening = Self.shots(6, "b", from: 9 * 60, axis: 8)
+        #expect(feed([morning + evening]).after.count == 1)
+        let more = Self.shots(8, "b", from: 9 * 60, axis: 8)
+        #expect(feed([morning + more]).after.count == 2)
+        #expect(feed([morning + more], venues: [0: "Great Park"]).after.count == 1)
+        #expect(feed([Self.shots(14, "a", from: 0, axis: 0, every: 20)]).after.count == 1)
+        // Three of the evening are no post of their own.
+        #expect(feed([Self.shots(11, "a", from: 0, axis: 0) + Self.shots(3, "b", from: 9 * 60, axis: 16)]).after.count == 1)
+    }
+
+    /// More than anybody swipes through is told in two, also where the day went on and on.
+    @Test func whatIsMuchTooLongIsParted() {
+        var day = Self.shots(20, "a", from: 0, axis: 0)
+        for at in 9..<20 { day[at].minute += 20 }
+        #expect(feed([day]).after.map(\.orderedAssetIDs.count).sorted() == [9, 11])
+    }
+
+    /// What somebody loves stays whole, and a new part never takes the id of what was hidden.
+    @Test func aPartIsNobodyElse() {
+        let day = Self.wedding, whole = day.dressing + day.dancing
+        let post = Self.post("p0", whole, place: nil).spec
+        let loved = ReaderChoices(loved: [LovedPost(post: post, lovedAt: Self.start)])
+        #expect(feed([whole], choices: loved).after.count == 1)
+        let others = Self.shots(4, "old", from: -9_000, axis: 26)
+        for number in 1...2 {
+            var old = Self.post("old", others, place: nil).spec
+            old.id = "post:p0#turn\(number)"
+            let hidden = ReaderChoices(hidden: [HiddenChoice(post: old, hiddenAt: Self.start, isStory: true)])
+            let after = feed([whole], choices: hidden, hidden: others).after
+            #expect(after.count == 2 && !after.contains { $0.id == old.id })
+        }
     }
 }

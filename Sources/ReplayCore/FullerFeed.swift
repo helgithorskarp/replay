@@ -2807,7 +2807,7 @@ extension FeedRanker {
     /// Spreads new posts over the feed behind its first screenful, the best of them
     /// first, each away from other posts of the same day. What was there keeps its order,
     /// and the last post stays the last.
-    private static func weave(
+    static func weave(
         _ new: [Int], into selected: inout [Int], from start: Int = 0,
         prepared: [PreparedPost], assetsByID: [String: AssetRecord], context: RankingContext,
         isAboutCompanion: (PostSpec) -> Bool

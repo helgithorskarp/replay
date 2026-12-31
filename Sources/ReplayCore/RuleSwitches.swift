@@ -164,7 +164,7 @@ public enum RuleSwitches {
         "rank.hiddenStoryBarsSiblings",
         "rank.looseEndsAreOneThing", "rank.lostMomentsHeardAgain",
         "rank.oneDayOnePost", "rank.oneMinuteOnePost", "rank.oneOutingOnePost", "rank.oneThingOnePost",
-        "rank.journeyTakesItsDay", "rank.shortStayIsOnePost",
+        "rank.fullDayInParts", "rank.journeyTakesItsDay", "rank.shortStayIsOnePost",
         "rank.oneTripOnePost",
         "rank.kindsShipWholeOrNotAtAll", "rank.lockIsTheSeenPrefix",
         "rank.mintedFollowsVerdict", "rank.monthBagBindsBeyondCalendar",

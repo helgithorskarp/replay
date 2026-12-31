@@ -1979,6 +1979,15 @@ public enum FeedRanker {
         reached.forEach {
             rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-with-its-outing")
         }
+        let turned = tellInParts(
+            selected: &selected, prepared: &prepared, descriptors: &descriptors,
+            candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
+            assetsByID: withHearts, context: context
+        )
+        turned.gone.forEach {
+            rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-by-the-parts-of-its-day")
+        }
+        base = withScores(base, for: prepared.indices)
         let completed = completeTheDays(
             selected: selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
@@ -2106,7 +2115,7 @@ public enum FeedRanker {
             dynamicByIndex: dynamicByIndex,
             rejectionReasons: rejectionReasons,
             warnings: warnings,
-            mintedIndices: coherence.mintedIndices + fuller.told,
+            mintedIndices: coherence.mintedIndices + fuller.told + turned.born,
             // One or two posts have no storefront, and what puts short posts first there
             // must not turn them round because one has grown.
             arrangedOpening: max(storefront, fuller.arranged, gentle == selected ? 0 : 1),

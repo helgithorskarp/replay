@@ -601,3 +601,170 @@ extension FeedRanker {
         return waiting
     }
 }
+
+/// A day that turns is told in as many posts as it has parts.
+///
+/// The rules before this one keep an occasion to three posts, and fold what is more into another
+/// post of the same day. On a wedding from morning to night that made one post of the dressing
+/// and the dancing, and another of the church between the two. Where a post has become too full,
+/// its day is laid out by the clock once more and cut where it really turned: somebody went
+/// somewhere else, or put the phone away for long, or what came after a pause looks like nothing
+/// before it. No picture comes or goes. The first feed is asked too, because what somebody has
+/// read there stays as it is.
+extension FeedRanker {
+    /// A post this full is looked at, and one with more than the second of them is too long
+    /// even where the day never turned.
+    private static let tooFull = Int(EditorOverrides.double("PARTS_FROM", Double(mostOfADay + 1)))
+    private static let muchTooFull = mostWithLeftovers
+    /// So many pictures are a post by themselves.
+    private static let leastOfAPart = 4
+    private static let mostPartsOfADay = 6
+    /// Kilometres to another place, after half an hour without a photograph.
+    private static let anotherPlace = 1.0
+    private static let onTheWay = 0.5
+    /// Hours of rest that part a day in one place, and those that do where it also looks
+    /// different from then on.
+    private static let longRest = 4.0
+    private static let shortRest = EditorOverrides.double("PARTS_REST", 0.6)
+    private static let anotherLook = EditorOverrides.double("PARTS_LOOK", 0.75)
+
+    /// Returns the posts that went and the ones that are new.
+    static func tellInParts(
+        selected: inout [Int], prepared: inout [PreparedPost],
+        descriptors: inout [StoryDescriptor],
+        candidateAssetSets: inout [Set<String>], candidateRecipes: inout [String],
+        assetsByID: [String: AssetRecord], context: RankingContext
+    ) -> (gone: [Int], born: [Int]) {
+        guard !RuleSwitches.isDisabled("rank.fullDayInParts"),
+              selected.contains(where: { prepared[$0].spec.orderedAssetIDs.count >= tooFull })
+        else { return ([], []) }
+        let book = DayBook(assetsByID: assetsByID, context: context)
+        var posts: [Int: [Int]] = [:]
+        for index in selected where mayBeCompleted(prepared[index].spec, book: book) {
+            let days = Set(prepared[index].spec.orderedAssetIDs.compactMap(book.day))
+            if days.count == 1, let day = days.first { posts[day, default: []].append(index) }
+        }
+        var gone: [Int] = [], born: [Int] = []
+        for (_, its) in posts.sorted(by: { $0.key < $1.key })
+        where its.contains(where: { prepared[$0].spec.orderedAssetIDs.count >= tooFull }) {
+            // A day at one ground with a name is one, however long the queues there were.
+            let grounds = Set(its.map { prepared[$0].spec.captionInputs?.venueName })
+            let ids = Set(its.flatMap { prepared[$0].spec.orderedAssetIDs })
+                .sorted { (book.date($0), $0) < (book.date($1), $1) }
+            guard grounds.count > 1 || grounds.contains(nil),
+                  case let parts = parts(of: ids, book: book), parts.count > 1 else { continue }
+            // Each part goes on in the post that shows most of it, and the others are new.
+            let shared = parts.indices.flatMap { part in
+                its.enumerated().map { order, index in
+                    (part: part, index: index, order: order,
+                     count: prepared[index].spec.orderedAssetIDs.count(where: parts[part].contains))
+                }
+            }.filter { $0.count > 0 }.sorted { ($1.count, $0.part, $0.order) < ($0.count, $1.part, $1.order) }
+            var free = its, home: [Int: Int] = [:]
+            for one in shared where home[one.part] == nil && free.contains(one.index) {
+                home[one.part] = one.index
+                free.removeAll { $0 == one.index }
+            }
+            let old = its.map { prepared[$0] }
+            for (number, part) in parts.enumerated() {
+                guard let from = shared.first(where: { $0.part == number }) else { continue }
+                let index = home[number] ?? prepared.count
+                if home[number] == nil {
+                    prepared.append(anotherPart(
+                        of: old[from.order], showing: part, from: number + 1, among: prepared, context: context
+                    ))
+                    descriptors.append(descriptors[from.index])
+                    candidateAssetSets.append([])
+                    candidateRecipes.append("")
+                    born.append(index)
+                }
+                let first = home[number] == nil ? nil : prepared[index].spec.orderedAssetIDs.first
+                let opener = first.flatMap { part.contains($0) ? $0 : nil }
+                    ?? openingFrame(of: part, desk: book.desk) ?? part[0]
+                prepared[index].spec.madeOf = nil
+                prepared[index].spec.layout = nil
+                for other in old {
+                    prepared[index].spec.cropRects.merge(other.spec.cropRects) { own, _ in own }
+                    prepared[index].spec.videoTrims.merge(other.spec.videoTrims) { own, _ in own }
+                }
+                reseat(
+                    [opener] + part.filter { $0 != opener }, at: index, prepared: &prepared,
+                    descriptors: &descriptors, candidateAssetSets: &candidateAssetSets,
+                    candidateRecipes: &candidateRecipes, assetsByID: assetsByID, context: context
+                )
+            }
+            gone += free
+        }
+        selected.removeAll(where: Set(gone).contains)
+        weave(
+            born, into: &selected, prepared: prepared, assetsByID: assetsByID, context: context,
+            isAboutCompanion: { book.isAboutAnimals($0.orderedAssetIDs) }
+        )
+        return (gone, born)
+    }
+
+    /// The pictures of a day, in the order they were taken, cut where the day turned. The
+    /// clearest turns come first, and every part keeps enough for a post.
+    private static func parts(of ids: [String], book: DayBook) -> [[String]] {
+        /// Hours without a photograph before this one.
+        let rests = [0] + zip(ids, ids.dropFirst()).map { book.silence([$0], [$1]) / anHour }
+        /// How clearly the day turns at this picture, or nil.
+        func turn(at place: Int) -> Double? {
+            let before = ids[..<place], after = ids[place...], rest = rests[place]
+            func spot(_ id: String) -> Coordinate? { book.assetsByID[id]?.coordinate }
+            if rest >= onTheWay, let start = before.reversed().lazy.compactMap(spot).first,
+               let end = after.lazy.compactMap(spot).first,
+               ReplayGeography.distanceKilometers(from: start, to: end) >= anotherPlace { return 24 + rest }
+            if rest >= longRest { return rest }
+            let isAnotherLook = before.suffix(leastOfAPart).allSatisfy { one in
+                after.prefix(leastOfAPart).allSatisfy { book.look(one, $0) >= anotherLook }
+            }
+            return rest >= shortRest && isAnotherLook ? rest : nil
+        }
+        var cuts = [0, ids.count]
+        let turns = ids.indices.dropFirst().compactMap { at in turn(at: at).map { (at: at, by: $0) } }
+        for next in turns.sorted(by: { ($1.by, $0.at) < ($0.by, $1.at) }) where cuts.count <= mostPartsOfADay {
+            let trial = (cuts + [next.at]).sorted()
+            if zip(trial, trial.dropFirst()).allSatisfy({ $1 - $0 >= leastOfAPart }) { cuts = trial }
+        }
+        // What never turned and is more than anybody swipes through parts where it rested most.
+        while cuts.count <= mostPartsOfADay,
+              let long = zip(cuts, cuts.dropFirst()).first(where: { $1 - $0 > muchTooFull }),
+              let widest = (long.0 + leastOfAPart...long.1 - leastOfAPart).max(by: { rests[$0] < rests[$1] }) {
+            cuts = (cuts + [widest]).sorted()
+        }
+        return zip(cuts, cuts.dropFirst()).map { Array(ids[$0..<$1]) }
+    }
+
+    /// A post for a part of the day that has none. Two posts with one id end the app, and under
+    /// the id of one that was loved or hidden this would wear its heart, or go with it.
+    private static func anotherPart(
+        of post: PreparedPost, showing ids: [String], from first: Int, among others: [PreparedPost],
+        context: RankingContext
+    ) -> PreparedPost {
+        let choices = context.feedState.readerChoices
+        let standing = Set(others.map(\.spec.id) + context.feedState.queue.map(\.id))
+        let chosen = choices.loved.map { ($0.post.id, $0.post.orderedAssetIDs) }
+            + choices.hidden.map { ($0.post.id, $0.post.orderedAssetIDs) }
+        var number = first
+        func name() -> String { "\(post.candidate.id)#turn\(number)" }
+        while standing.contains("post:\(name())") || chosen.contains(where: { id, theirs in
+            id == "post:\(name())" && ids.count(where: theirs.contains) * 2 < ids.count
+        }) { number += 1 }
+        var part = post
+        part.candidate.id = name()
+        part.candidate.orderedAssetIDs = ids
+        part.candidate.noveltySeed &+= UInt64(100 + number)
+        part.candidate.layout = nil
+        part.spec.id = "post:\(part.candidate.id)"
+        part.spec.seed = part.candidate.noveltySeed
+        part.spec.provenance.candidateID = part.candidate.id
+        part.spec.provenance.clusterID += ":turn-\(number)"
+        let events = Set(ids.compactMap { context.eventOfAsset[$0] })
+        if !events.isEmpty {
+            part.spec.provenance.eventIDs = events.sorted()
+            part.candidate.eventIDs = events.sorted()
+        }
+        return part
+    }
+}
