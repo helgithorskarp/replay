@@ -62,6 +62,8 @@ final class Opening {
     @ObservationIgnored private var isCalm = false
     @ObservationIgnored private var told: Set<String> = []
     @ObservationIgnored private var lately: [Int] = []
+    /// How large the library was when it was counted.
+    @ObservationIgnored private var surveyed = 0
     @ObservationIgnored private var iconSince = -Double.infinity
     @ObservationIgnored private var openedAt = -Double.infinity
     @ObservationIgnored private var closedAt = -Double.infinity
@@ -80,7 +82,12 @@ final class Opening {
     func appear() async {
         // A post opened out of this earth once, and left the hole it came through.
         // Whoever starts over or takes the photographs away sees the earth again.
-        if !isLanding { isLanded = false }
+        if isLanded, !isLanding {
+            isLanded = false
+            globe.beginAgain()
+            globe.show(LibrarySurvey())
+            globe.faceTheReader()
+        }
         if globe.globeAlpha == 0 {
             globe.faceTheReader()
             globe.globeAlpha = 1
@@ -134,6 +141,7 @@ final class Opening {
         shot?.cancel()
         shot = nil
         shown = []
+        globe.extinguishFlare()
         isEarthHidden = false
         withAnimation(ReplayStyle.reducedMotion) {
             isReadoutShown = false
@@ -160,9 +168,8 @@ final class Opening {
         isLanded = false
         isEarthHidden = false
         globe.halves = 0
-        globe.isFree = true
+        globe.beginAgain()
         line = WaitMemory.line
-        globe.starsShown = 0
     }
 
     private func count(_ model: AppModel) async {
@@ -172,11 +179,7 @@ final class Opening {
             if now - began > 1 { withAnimation(ReplayStyle.reducedMotion) { isReadoutShown = true } }
             try? await Task.sleep(for: .milliseconds(50))
         }
-        let records = model.library
-        let survey = await Task.detached(priority: .userInitiated) {
-            LibrarySurvey(records: records)
-        }.value
-        guard !records.isEmpty, !Task.isCancelled else { return }
+        guard let survey = await survey(model) else { return }
         noun = survey.noun
         globe.show(survey)
 
@@ -228,6 +231,39 @@ final class Opening {
         await rest(1.2, model)
     }
 
+    private func survey(_ model: AppModel) async -> LibrarySurvey? {
+        surveyed = model.indexedAssets.count
+        let records = model.library
+        let survey = await Task.detached(priority: .userInitiated) {
+            LibrarySurvey(records: records)
+        }.value
+        return records.isEmpty || Task.isCancelled ? nil : survey
+    }
+
+    /// A wait that is taken up again begins with the library as it was, and the phone may
+    /// have been asked for all of it since. It is read again within a moment.
+    private func countAgain(_ model: AppModel) async {
+        guard model.indexedAssets.count != surveyed, !model.isArriving,
+              let survey = await survey(model), survey.total != number else { return }
+        // The lights have other numbers now, and the next photograph one of the old.
+        if let next {
+            shown.removeAll { $0.id == next.id }
+            told.remove(next.assetID)
+            self.next = nil
+        }
+        lately = []
+        if isCalm {
+            withAnimation(ReplayStyle.reducedMotion) { isEarthShown = false }
+            await pause(IrisMove.fading)
+        }
+        noun = survey.noun
+        globe.beginAgain()
+        globe.show(survey)
+        if !globe.isTurned { globe.faceTheLights(atOnce: isCalm) }
+        withAnimation(ReplayStyle.reducedMotion) { isEarthShown = true }
+        finishCount(survey)
+    }
+
     private func finishCount(_ survey: LibrarySurvey) {
         number = survey.total
         globe.starsShown = .max
@@ -244,6 +280,7 @@ final class Opening {
 
     private func tour(_ model: AppModel) async {
         while !model.isArriving, !Task.isCancelled {
+            await countAgain(model)
             prepare(model)
             // A finger on the earth is not taken away from it.
             if let next, model.isDrawn(next.assetID), !globe.isTurned, !isNearlyDone(model) {

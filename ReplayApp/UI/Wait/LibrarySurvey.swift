@@ -60,12 +60,44 @@ struct LibrarySurvey: Sendable {
         case (_, true): one ? "video" : "videos"
         default: one ? "photo" : "photos"
         }
-        let dates = records.lazy.map(\.creationDate).filter { !MetadataPrefilter.isNoDate($0) }
-        guard let first = dates.min(), let last = dates.max() else { return kind }
+        let dates = records.map(\.creationDate).filter { !MetadataPrefilter.isNoDate($0) }.sorted()
+        guard let first = beginning(of: dates, in: calendar.timeZone), let last = dates.last
+        else { return kind }
         var style = Date.FormatStyle.dateTime.year()
         style.calendar = calendar
         let isOneYear = calendar.isDate(first, equalTo: last, toGranularity: .year)
         return "\(kind) \(isOneYear ? "from" : "since") \(first.formatted(style))"
+    }
+
+    /// Since when the library is there, which is not always its oldest date. A camera that
+    /// lost the time begins again years before the first photograph, and one old print that
+    /// was scanned is not the year somebody began to take pictures.
+    private static func beginning(of dates: [Date], in zone: TimeZone) -> Date? {
+        let year = 366 * 86_400.0
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        var rest = dates[...]
+        while let first = rest.first,
+              let next = rest.indices.dropFirst().first(where: {
+                  dates[$0].timeIntervalSince(dates[$0 - 1]) > year
+              }) {
+            let early = rest[..<next]
+            let isAlone = early.count <= 3 && early.count * 100 <= dates.count
+                && dates[next].timeIntervalSince(dates[next - 1]) > 5 * year
+            guard isAlone || early.allSatisfy({ isWhereClocksBegin($0, in: calendar) })
+            else { return first }
+            rest = rest[next...]
+        }
+        return rest.first
+    }
+
+    /// The first of January of these years, and the day on either side, because a camera
+    /// writes no zone.
+    private static func isWhereClocksBegin(_ date: Date, in calendar: Calendar) -> Bool {
+        [-86_400.0, 0, 86_400].contains {
+            let day = calendar.dateComponents([.year, .month, .day], from: date + $0)
+            return day.month == 1 && day.day == 1 && [1980, 1999, 2000, 2001].contains(day.year)
+        }
     }
 
     /// Photographs less than fifty kilometres apart are one place, about the

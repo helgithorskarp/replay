@@ -51,6 +51,15 @@ final class GlobeModel {
         generation += 1
     }
 
+    /// Dark, still and free to turn, as before anybody's photographs stood on it.
+    func beginAgain() {
+        starsShown = 0
+        isFree = true
+        flareIndex = -1
+        flareAmount = 0
+        flareGrows = false
+    }
+
     // MARK: The camera
 
     enum Phase {

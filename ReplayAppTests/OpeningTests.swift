@@ -74,6 +74,133 @@ struct OpeningTests {
         #expect(noun([record(0, days: 0, video: true)]) == "video from 2020")
     }
 
+    /// A camera that lost the time writes a year long before the first photograph.
+    @Test func aClockThatBeganAgainIsNotSinceWhenTheLibraryIsThere() throws {
+        let calendar = Calendar.current
+        func taken(_ year: Int, _ month: Int = 1, _ day: Int = 1, _ count: Int = 1) throws -> [AssetRecord] {
+            let date = try #require(calendar.date(from: DateComponents(
+                year: year, month: month, day: day, hour: 12
+            )))
+            return (0..<count).map {
+                AssetRecord(
+                    stableID: "\(year)-\(month)-\(day)-\($0)",
+                    creationDate: date.addingTimeInterval(Double($0) * 60), mediaType: .photo
+                )
+            }
+        }
+        func noun(_ records: [AssetRecord]...) -> String {
+            LibrarySurvey(records: records.flatMap(\.self)).noun
+        }
+        let own = try taken(2019, 6, 3) + taken(2020, 8, 9) + taken(2021, 5, 5)
+        for year in [1980, 1999, 2000, 2001] {
+            #expect(try noun(taken(year), own) == "photos since 2019")
+        }
+        // Forty of one afternoon, two cameras, and one that is a day off.
+        #expect(try noun(taken(2000, 1, 1, 40), own) == "photos since 2019")
+        #expect(try noun(taken(1980), taken(2000, 1, 2), taken(2000, 12, 31), own) == "photos since 2019")
+        #expect(try noun(taken(1980), taken(2020, 8, 9)) == "photos from 2020")
+        // One old print among many, and an album of them.
+        let many = try taken(2019, 6, 3, 200) + taken(2020, 8, 9, 200)
+        #expect(try noun(taken(1962, 7, 7), many) == "photos since 2019")
+        #expect(try noun(taken(1962, 7, 7, 12), many) == "photos since 1962")
+        // Whoever has only a few pictures has not many others.
+        #expect(try noun(taken(1994, 7, 7), taken(2019)) == "photos since 1994")
+        // New Year's Day of somebody who took photographs that year.
+        #expect(try noun(taken(2000), taken(2000, 9, 9), own) == "photos since 2000")
+        #expect(try noun(taken(2000)) == "photo from 2000")
+    }
+
+    // MARK: Another time
+
+    private func model(_ records: [AssetRecord], post ids: [String] = []) -> AppModel {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        var state = PersistedReplayState()
+        state.assets = records
+        for asset in records {
+            state.signals[asset.stableID] = VisionSignals(
+                assetID: asset.stableID, aestheticScore: 0.5, textReadLongestSide: 1_024
+            )
+        }
+        if !ids.isEmpty {
+            state.checkpoint.lastCompletedAt = .now
+            state.feedState.queue = [PostSpec(
+                id: "post", archetype: .photoDump, orderedAssetIDs: ids, cropRects: [:],
+                headline: "", subhead: "", trackID: "track", seed: 1,
+                provenance: PostProvenance(lens: .hero, clusterID: "cluster", candidateID: "candidate"),
+                cohesionScore: 1
+            )]
+        }
+        model.replacePersistedStateForTesting(state)
+        model.phase = .indexing
+        return model
+    }
+
+    private func until(_ seconds: Double = 8, _ isTrue: () -> Bool) async throws {
+        for _ in 0..<Int(seconds * 100) where !isTrue() { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(isTrue())
+    }
+
+    /// The feed opened out of a light once. The next earth is as the first one was.
+    @Test func afterALandingTheEarthBeginsAgain() async throws {
+        WaitMemory.forget()
+        defer { WaitMemory.forget() }
+        let model = model([
+            record(0, days: 0, at: lisbon), record(1, days: 2, at: paris), record(2, days: 4, at: kyoto),
+        ], post: ["2"])
+        model.setSceneActive(true)
+        let opening = Opening(), globe = opening.globe
+        model.isArriving = true
+        model.isFirstPageDrawn = true
+        opening.start(for: model, calm: false)
+        try await until { !model.isArriving && !opening.isLanding }
+        for _ in 0..<30 { globe.advance(to: globe.clock(), dt: 1.0 / 30) }
+        #expect(globe.flareIndex >= 0 && globe.flareAmount == 1, "it opened out of a light")
+        opening.stop()
+
+        // Another year: the number begins over a dark earth.
+        let again = Opening()
+        again.globe.show(LibrarySurvey(records: model.library))
+        again.globe.flare(nearLatitude: paris.latitude, longitude: paris.longitude)
+        again.globe.advance(to: 0, dt: 1)
+        again.globe.isFree = false
+        again.start(for: model, calm: false)
+        #expect(again.globe.flareIndex == -1 && again.globe.flareAmount == 0)
+        #expect(again.globe.isFree && again.globe.starsShown == 0)
+        again.stop()
+
+        // Started over: the welcome has an earth that nobody's photographs stand on.
+        await opening.appear()
+        #expect(!opening.isLanded)
+        #expect(globe.flareIndex == -1 && globe.flareAmount == 0)
+        #expect(globe.starPositions.isEmpty && globe.clusters.isEmpty)
+        let before = globe.spinLongitude
+        globe.turn(by: CGSize(width: 100, height: 0), stageHeight: 600)
+        #expect(globe.spinLongitude != before, "and a finger turns it")
+        model.pendingSaveTask?.cancel()
+    }
+
+    /// The first photographs were picked, and then the phone was asked for all of them.
+    @Test(arguments: [true, false])
+    func aWaitThatIsTakenUpAgainCountsWhatThereIsNow(calm: Bool) async throws {
+        WaitMemory.counted = 2
+        defer { WaitMemory.forget() }
+        let few = [record(0, days: 900, at: lisbon), record(1, days: 901, at: lisbon)]
+        let model = model(few)
+        let opening = Opening()
+        opening.start(for: model, calm: calm)
+        defer { opening.stop() }
+        try await until { opening.number == 2 }
+        #expect(opening.noun == "photos from 2023")
+        var state = model.persisted
+        state.assets = few + (2..<40).map { record($0, days: Double($0), at: kyoto) }
+        model.replacePersistedStateForTesting(state)
+        try await until { opening.number == 40 }
+        #expect(opening.noun == "photos since 2020")
+        #expect(opening.globe.clusters.count == 2 && opening.globe.starsShown == .max)
+        #expect(opening.isEarthShown && WaitMemory.counted == 40)
+        model.pendingSaveTask?.cancel()
+    }
+
     // MARK: Places
 
     @Test func aCityIsOnePlaceAndTheOneWithMostDaysComesFirst() {
