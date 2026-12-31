@@ -43,7 +43,7 @@ extension AppModel {
     var isBehind: Bool {
         libraryLooksEmpty || !feedIsWhole
             || persisted.checkpoint.hasDeferredLibraryChange || knowsANewWayToAsk
-            || owesTheWalls
+            || owesTheWalls || owedWhole != nil
             // New pictures of the post that was on screen.
             || persisted.checkpoint.unrankedAssetIDs?.isEmpty == false
             // Nobody answered about it. It is on the phone, and that can be made good now.
@@ -356,6 +356,7 @@ extension AppModel {
         await readAgainWhatWasChanged(mayFetch: false, passGen: passGen)
         await readTheRestOfTheFeed(passGen: passGen)
         await putBackWhatWasCut(passGen: passGen)
+        await tellWholeWhatWasMetInPart(passGen: passGen)
         let pending = await photographsToRead()
         if await passShouldLeave(passGen: passGen, at: "catchUp.feed") { return }
         let startingIDs = Set(persisted.feedState.queue.map(\.id))
@@ -685,6 +686,8 @@ extension AppModel {
         ) else { return false }
         let old = persisted.feedState.queue
         apply(output)
+        // Every day has been told anew.
+        persisted.checkpoint.metInPart = nil
         takeSongsAlong(from: old)
         rememberWhatWasLeftOut()
         openVisit()

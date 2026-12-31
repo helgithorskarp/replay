@@ -70,6 +70,8 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     var nobodyGotAt: [String: Date]?
     /// Somebody has tapped "Fetch over Wi-Fi", and it is not done yet.
     var isAskedToFetch: Bool?
+    /// Met while the library was looked at for the first time, and not told whole yet.
+    var metInPart: MetInPart?
 
     init() {}
 
@@ -127,7 +129,14 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         didNotComeAt = try container.decodeIfPresent([String: Date].self, forKey: .didNotComeAt)
         nobodyGotAt = try container.decodeIfPresent([String: Date].self, forKey: .nobodyGotAt)
         isAskedToFetch = try container.decodeIfPresent(Bool.self, forKey: .isAskedToFetch)
+        metInPart = (try? container.decodeIfPresent(MetInPart.self, forKey: .metInPart)) ?? nil
     }
+}
+
+struct MetInPart: Codable, Hashable, Sendable {
+    var postIDs: Set<String>
+    /// When the last new visit began since. Nil is still the visit they were met in.
+    var visitBeganAt: Date?
 }
 
 struct UserPreferences: Codable, Hashable, Sendable {

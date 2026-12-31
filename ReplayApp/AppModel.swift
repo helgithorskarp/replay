@@ -1153,6 +1153,7 @@ final class AppModel {
         // that the first pass is over.
         if await passShouldLeave(passGen: passGen, at: "completion") { return }
         rememberWhatWasLeftOut()
+        noteWhatWasMetInPart()
         completePass()
         await FirstOpenTrace.shared.mark("pass.complete", [
             "scored": Double(persisted.checkpoint.scoredAssetIDs.count),
@@ -2281,7 +2282,8 @@ final class AppModel {
         around base: [PostSpec]? = nil,
         near part: Set<String>? = nil,
         madeOf known: Set<String>? = nil,
-        isStoryByStory: Bool = false
+        isStoryByStory: Bool = false,
+        tellingWhole days: ToldWhole? = nil
     ) async -> ReplayPipelineOutput {
         rebuildsRunning += 1
         defer { rebuildsRunning -= 1 }
@@ -2298,6 +2300,7 @@ final class AppModel {
             given.isStoryByStory = true
         }
         if let base { given.feedState.queue = base }
+        if let days { given.tellWhole(days) }
         let whole = given
         let input = part == nil && known == nil ? whole : await Task.detached(
             priority: .userInitiated

@@ -1302,6 +1302,25 @@ final class PassTests: XCTestCase {
         return (model, phone, ids)
     }
 
+    /// Whoever reads while their library is looked at for the first time meets posts that know
+    /// a part of their day. Which those are is written down when it is over.
+    func testTheFirstPassWritesDownWhatWasMet() async throws {
+        let (model, _, ids) = try await libraryModel(24)
+        var reveal = StreamingRevealState()
+        reveal.isOpen = true
+        reveal.revealedPostIDs = model.persisted.feedState.queue.map(\.id)
+        reveal.seenDepth = 3
+        model.persisted.checkpoint.lastCompletedAt = nil
+        model.persisted.feedState.streamingReveal = reveal
+        await model.indexLibrary(reason: .initial)
+        XCTAssertNotNil(model.persisted.checkpoint.lastCompletedAt)
+        XCTAssertNil(model.persisted.feedState.streamingReveal)
+        let met = try XCTUnwrap(model.persisted.checkpoint.metInPart)
+        XCTAssertEqual(met.postIDs, Set(ids.prefix(3).map { "post-\($0)" }))
+        XCTAssertNil(met.visitBeganAt, "this is still that visit")
+        XCTAssertNil(model.owedWhole)
+    }
+
     private static let film = AssetRecord(
         stableID: "film", creationDate: .now.addingTimeInterval(-90_000), mediaType: .video,
         duration: 3_600

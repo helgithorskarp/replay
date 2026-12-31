@@ -92,6 +92,7 @@ extension AppModel {
     /// - Parameter libraryIsRead, base, part: see `runPipeline`.
     /// - Parameter plan: the stories the library is being looked at by. Those that are only
     ///   begun are left out.
+    /// - Parameter whole: posts that take in what is left of their days, read or not.
     /// - Parameter settled: posts the reader already has. They are not read
     ///   again and not judged again, but for what has joined them.
     /// - Parameter placing: puts the posts in the order they will be shown in,
@@ -111,6 +112,7 @@ extension AppModel {
         around base: [PostSpec]? = nil,
         near part: Set<String>? = nil,
         storyByStory plan: StoryPlan? = nil,
+        tellingWhole whole: ToldWhole? = nil,
         settled: Set<String> = [],
         passGen: Int,
         placing: (([PostSpec]) -> [PostSpec])? = nil,
@@ -136,7 +138,7 @@ extension AppModel {
             picturesInDoubt.arrangementBegins()
             var output = await runPipeline(
                 asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base,
-                near: part, madeOf: known, isStoryByStory: plan != nil
+                near: part, madeOf: known, isStoryByStory: plan != nil, tellingWhole: whole
             )
             // A story of an earlier sketch keeps its worth: nothing else is on that scale.
             if phase == .indexing, let worth = output.rankingResult.worth {

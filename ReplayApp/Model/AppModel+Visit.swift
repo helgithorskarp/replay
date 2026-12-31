@@ -185,6 +185,7 @@ extension AppModel {
         setQueue(inVisitOrder(
             persisted.feedState.queue, lastVisitAt: lastVisitAt, now: now
         ))
+        persisted.checkpoint.metInPart?.visitBeganAt = now
         openVisit()
     }
 
