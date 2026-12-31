@@ -1445,10 +1445,13 @@ final class AppModel {
                 )
             }
             launchIndex(reason: .initial)
-        } else if let heartbeat = lastPassHeartbeat,
+        } else if let heartbeat = lastPassHeartbeat, rebuildsRunning == 0,
                   ContinuousClock.Instant.now - heartbeat > .seconds(120) {
             // Every long stage calls `notePassHeartbeat`, so two minutes of silence is a
-            // hang. The replacement is launched only after `await`ing the old pass, as
+            // hang. Only an arrangement says nothing for as long as it takes, which for tens
+            // of thousands of photographs can be more on an older phone. It waits for nobody,
+            // so it cannot hang, and begun again it would take as long again.
+            // The replacement is launched only after `await`ing the old pass, as
             // `startOverFromScratch` does. If that never returns, the ordinary relaunch can
             // take over, and the cause-8 check above holds it off until then.
             let abandoned = abandonPass()
