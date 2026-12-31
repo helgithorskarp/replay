@@ -540,6 +540,9 @@ final class PlaybackController {
                 // page is on screen.
                 let clip = ClipSoundtrack(player: player)
                 player.actionAtItemEnd = .none
+                // A clip is part of its page. Where the sound goes to a television, the
+                // picture must not leave the page for it.
+                player.allowsExternalPlayback = false
                 await player.seek(
                     to: startTime,
                     toleranceBefore: .zero,

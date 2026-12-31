@@ -40,7 +40,10 @@ struct LovedFeedView: View {
                         // A double tap is how VoiceOver presses anything at all.
                         spokenDetail: "Love a post to keep it here."
                     ))
-                    .onAppear { model.playback.transitionMusic(to: nil) }
+                    .onAppear {
+                        model.playback.transitionMusic(to: nil)
+                        model.playback.suspendVideoPlayback()
+                    }
                     WallHeader(close: close).pinnedAsHeader()
                 }
                 // Words that scroll hand it on only to a container.

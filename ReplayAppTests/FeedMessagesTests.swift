@@ -271,6 +271,16 @@ final class FeedMessagesTests: XCTestCase {
         XCTAssertTrue(look.showsTop, "always for whoever would have to look for it")
     }
 
+    /// On a clip a tap is about its sound, but not up where the menu was a moment ago.
+    func testAFingerWhereTheMenuWasLooksForTheMenu() {
+        let look = FeedLook()
+        let menu = CGPoint(x: 390, y: ReplayStyle.wordmarkCentre), middle = CGPoint(x: 200, y: 480)
+        XCTAssertFalse(look.isLookedFor(at: menu), "it is there, and answers itself")
+        look.leaveTop()
+        XCTAssertTrue(look.isLookedFor(at: menu))
+        XCTAssertFalse(look.isLookedFor(at: middle))
+    }
+
     func testATapOnAClipShowsTheTopForAMoment() async throws {
         let look = FeedLook()
         look.leaveTop()

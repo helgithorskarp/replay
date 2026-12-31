@@ -216,7 +216,8 @@ private struct SoundSection: View {
     var body: some View {
         Section {
             Toggle("Sound", isOn: Binding(
-                get: { !model.isMuted },
+                // A clip that somebody tapped is heard in a muted feed too.
+                get: { !model.isMuted || model.playback.isClipHeard },
                 set: { model.setMuted(!$0) }
             ))
             // A white knob needs something other than the white accent under it.

@@ -22,7 +22,7 @@ extension AppModel {
 
     /// The switch in Settings.
     func setMuted(_ value: Bool) {
-        guard value != playback.isMuted else { return }
+        guard value != playback.isMuted || value && playback.isClipHeard else { return }
         playback.setMuted(value)
     }
 

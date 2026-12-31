@@ -140,6 +140,22 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertEqual(reported, [false])
     }
 
+    /// The switch in Settings stands on while a clip is heard that was tapped in a muted feed.
+    /// Whoever turns it off wants silence, and the feed stays muted.
+    func testTheSwitchInSettingsSilencesATappedClip() async {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        let playback = model.playback
+        playback.enter()
+        defer { playback.stop() }
+        playback.restore(isMuted: true)
+        await playback.putClipForTesting(AVPlayer(), id: "clip")
+        playback.toggleClipSound()
+        XCTAssertTrue(playback.isClipHeard)
+        model.setMuted(true)
+        XCTAssertFalse(playback.isClipHeard)
+        XCTAssertTrue(playback.isMuted)
+    }
+
     func testMuteWinsOverATransitionInFlight() async {
         let playback = makeController()
         playback.transitionMusic(to: first)

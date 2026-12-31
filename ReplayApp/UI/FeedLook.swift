@@ -84,6 +84,11 @@ final class FeedLook {
 
     func toggleTop() { topIsWanted ? leaveTop() : showTop() }
 
+    /// The menu is not there, and a finger comes down where it was.
+    func isLookedFor(at point: CGPoint) -> Bool {
+        !showsTop && point.y < ReplayStyle.headerFloor
+    }
+
     /// Long enough to see what a tap has done to the speaker.
     func glanceAtTop(for time: Duration = .seconds(2.5)) {
         guard !topIsWanted || leaving != nil else { return }

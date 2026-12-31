@@ -147,6 +147,34 @@ final class KeptAndHiddenTests: XCTestCase {
         XCTAssertTrue(nothingLoved)
     }
 
+    /// And so does its clip: nothing on that page could turn it off.
+    func testTheClipLeavesWithTheLastPost() async throws {
+        let only = post("only", ["v"])
+        let model = model([only], videos: ["v"])
+        model.phase = .ready
+        // A clip is made ready for a screen that has been measured.
+        model.pageMeasured(CGSize(width: 440, height: 956), pixels: 3)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: FeedView().environment(model))
+        window.isHidden = false
+        defer { window.isHidden = true; model.playback.stop() }
+        func shows(_ clip: String?) async throws -> Bool {
+            for _ in 0..<100 where model.playback.activeVideoAssetID != clip {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return model.playback.activeVideoAssetID == clip
+        }
+        let began = try await shows("v")
+        XCTAssertTrue(began)
+        model.hide(post: only, undoLifetime: .seconds(60))
+        let stopped = try await shows(nil)
+        XCTAssertTrue(stopped)
+        model.undoHide()
+        let isBack = try await shows("v")
+        XCTAssertTrue(isBack)
+    }
+
     /// The wall of loved posts is quiet. A post plays while it is open, and the feed goes
     /// on with its own song when Loved closes.
     func testTheWallOfLovedPostsIsQuiet() async throws {

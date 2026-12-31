@@ -79,11 +79,11 @@ struct PostPage: View {
 
     /// On a clip a tap is about its sound, and the speaker comes back for a
     /// moment to show what happened. On a photograph it is about the top, which
-    /// stands over every loved post. The second of two taps on the earth is about
-    /// neither.
-    private func tapped(at _: CGPoint) {
+    /// stands over every loved post, and so it is where the menu would be. The second
+    /// of two taps on the earth is about neither.
+    private func tapped(at point: CGPoint) {
         guard pager.isStill(), !look.isAway, !look.wasTouchedEarly else { return }
-        guard visibleVideoAssetID != nil else {
+        guard visibleVideoAssetID != nil, !look.isLookedFor(at: point) else {
             guard pager.kind == .feed else { return }
             if !look.showsTop { FeedLesson.learnt(FeedLesson.hasBroughtTheTopKey) }
             look.toggleTop()

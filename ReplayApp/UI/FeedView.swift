@@ -145,10 +145,13 @@ struct FeedView: View {
                 if posts.isEmpty || model.phase == .emptyLibrary {
                     EmptyFeedView(showSettings: { settingsPresented = true })
                         .onAppear {
-                            // The song belonged to a post, and there is no speaker
-                            // here to turn it off with. With Loved open over it,
-                            // the song is Loved's.
-                            if !lovedPresented { model.playback.transitionMusic(to: nil) }
+                            // The song and the clip belonged to a post, and there is no
+                            // speaker here to turn them off with. With Loved open over
+                            // it, they are Loved's.
+                            if !lovedPresented {
+                                model.playback.transitionMusic(to: nil)
+                                model.playback.suspendVideoPlayback()
+                            }
                             // Undo shows the same post, and it has to begin again.
                             lastActivatedPostID = nil
                         }
