@@ -54,6 +54,39 @@ struct StoryPlanTests {
         #expect(Self.plan(long, trips: [long.map(\.stableID)]).stories.count == 7)
     }
 
+    /// A wedding of a thousand photographs, and other days. Whoever reads a post of the wedding
+    /// comes to another day before all of it has been looked at.
+    @Test func aDayOfThousandsKeepsNobodyWaiting() {
+        func many(_ name: String, from hour: Double, count: Int) -> [AssetRecord] {
+            Self.shots(name, from: hour, count: count).enumerated().map { at, shot in
+                var shot = shot
+                shot.creationDate = Self.monday.addingTimeInterval(hour * 3_600 + Double(at) * 20)
+                return shot
+            }
+        }
+        // Three hours without a pause to speak of, and dinner after twenty minutes of none.
+        let day = many("church", from: 10, count: 500) + many("dinner", from: 13.1, count: 700)
+        let roll = day + Self.shots("other", from: 10 + Self.week)
+        let plan = Self.plan(roll)
+        #expect(plan.stories.dropLast().allSatisfy { (300...600).contains($0.count) })
+        #expect(plan.stories.first == day.prefix(500).map(\.stableID), "it ends with the church")
+        #expect(plan.stories.joined().elementsEqual(roll.map(\.stableID)))
+        let order = plan.order(looked: [], ahead: ["church7"])
+        #expect(Set(order.prefix(500)) == Set(day.prefix(500).map(\.stableID)))
+        #expect(order[500..<504] == ["other0", "other1", "other2", "other3"])
+        #expect(plan.order(looked: []).suffix(700) == day.suffix(700).map(\.stableID)[...])
+        // Whoever comes to a post of the dinner has the dinner next.
+        #expect(plan.order(looked: Set(order.prefix(500)), ahead: ["dinner0"]).first == "dinner0")
+        #expect(order.count == roll.count && Set(order) == Set(roll.map(\.stableID)))
+        // The church is known, and a post may be made of it.
+        #expect(plan.ready(looked: Set(order.prefix(500)), told: []).count == 500)
+        // An album that came in with one date has no pause at all.
+        let album = day.map { shot in var shot = shot; shot.creationDate = Self.monday; return shot }
+        #expect(Self.plan(album).stories.allSatisfy { (300...600).contains($0.count) })
+        // One that is no longer than a journey may be is told whole.
+        #expect(Self.plan(Array(day.prefix(600))).stories.count == 1)
+    }
+
     /// What the reader comes to next, in that order, and each to its end. Nothing twice, and all.
     @Test func whatStandsInFrontOfTheReaderComesFirst() {
         let roll = ["a", "b", "c", "d", "e"].enumerated().flatMap { at, name in

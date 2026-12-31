@@ -8,7 +8,8 @@ import Foundation
 /// behind the reader each story is looked at to its end, first those whose posts stand in
 /// front of them.
 public struct StoryPlan: Sendable {
-    /// A journey with more photographs than this is looked at day by day.
+    /// A journey with more photographs than this is looked at day by day, and a day with more
+    /// of them part by part.
     static let longest = 600
     /// Somebody who is still up at four belongs to the evening before.
     static let morning = 5 * 3_600.0
@@ -53,14 +54,36 @@ public struct StoryPlan: Sendable {
         for index in occasions.indices { members[root(index), default: []].append(index) }
         var worth: [Double] = [], halfYears: [Int] = []
         for key in members.keys.sorted() {
-            let its = members[key]!
-            for index in its { for asset in occasions[index] { storyOf[asset.stableID] = stories.count } }
-            stories.append(its.flatMap { occasions[$0].map(\.stableID) })
-            worth.append(its.map { roll.score(occasions[$0]) }.max() ?? 0)
-            halfYears.append(OpeningScanPlan.halfYear(occasions[its[0]][0]))
+            let its = members[key]!.map { occasions[$0] }, whole = its.flatMap(\.self)
+            let parts = whole.count > Self.longest ? Self.parts(of: whole).map { [$0] } : [its]
+            for (at, story) in parts.enumerated() {
+                for asset in story.joined() { storyOf[asset.stableID] = stories.count }
+                stories.append(story.joined().map(\.stableID))
+                // Each part of a wedding is worth as much as the best days there are. The first one
+                // stands for the day, and the others come when there is nothing else.
+                worth.append(at == 0 ? story.map(roll.score).max() ?? 0 : 0)
+                halfYears.append(OpeningScanPlan.halfYear(story[0][0]))
+            }
         }
         doubtful = roll.doubtful.map(\.stableID)
         ranked = Self.spread(worth, over: halfYears)
+    }
+
+    /// A wedding, or an album that came in with one date, can be thousands. Looked at to its end it
+    /// keeps every other story waiting for minutes. It is cut where the pause is widest, and no
+    /// part is smaller than half of the longest.
+    private static func parts(of day: [AssetRecord]) -> [[AssetRecord]] {
+        var parts: [[AssetRecord]] = [], rest = day[...]
+        while rest.count > longest {
+            let least = rest.startIndex + longest / 2
+            let cut = (least...min(least + longest / 2, rest.endIndex - longest / 2)).max {
+                day[$0].creationDate.timeIntervalSince(day[$0 - 1].creationDate)
+                    < day[$1].creationDate.timeIntervalSince(day[$1 - 1].creationDate)
+            }!
+            parts.append(Array(rest[..<cut]))
+            rest = rest[cut...]
+        }
+        return parts + [Array(rest)]
     }
 
     /// As the opening: the best first, and each already taken from the same half-year makes
