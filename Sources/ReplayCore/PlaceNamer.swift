@@ -241,37 +241,36 @@ public final class PlaceNamer: @unchecked Sendable {
         }
     }
 
-    /// Whether they were there on the day of the last fix before this frame and on that of the
-    /// first one after it, at most two days away, and nowhere else on either. If only one of
-    /// the two is known they may have come later, or gone home, also on the frame's own day.
+    /// Whether the last fix before this frame and the first one after it are both there, each at
+    /// most two days away. If only one of the two is, they came later or had gone already.
     private func wasThere(_ frame: AssetRecord, _ holds: (Coordinate) -> Bool) -> Bool {
-        guard let day = day(of: frame) else { return false }
-        return [-1, 1].allSatisfy { side in
-            let nearest = (0...2).lazy.compactMap { self.fixesOfDay[day + side * $0] }.first {
-                $0.contains { side < 0 ? $0.date <= frame.creationDate : $0.date >= frame.creationDate }
-            }
-            return nearest?.allSatisfy { holds($0.coordinate) } ?? false
+        let around = fixes(around: frame.creationDate).filter {
+            abs($0.date.timeIntervalSince(frame.creationDate)) <= 2 * 86_400
         }
+        return around.count == 2 && around.allSatisfy { holds($0.coordinate) }
     }
 
     /// Where the photograph taken nearest to this moment stood.
     private func nearestFix(
         to moment: Date, within limit: TimeInterval
     ) -> Coordinate? {
+        func gap(_ fix: Fix) -> TimeInterval {
+            abs(fix.date.timeIntervalSince(moment))
+        }
+        return fixes(around: moment)
+            .filter { gap($0) <= limit }
+            .min { gap($0) < gap($1) }?.coordinate
+    }
+
+    /// The last fix before this moment and the first one that is not, where there are such.
+    private func fixes(around moment: Date) -> [Fix] {
         var low = 0
         var high = fixes.count
         while low < high {
             let middle = (low + high) / 2
             if fixes[middle].date < moment { low = middle + 1 } else { high = middle }
         }
-        func gap(_ fix: Fix) -> TimeInterval {
-            abs(fix.date.timeIntervalSince(moment))
-        }
-        return [low - 1, low]
-            .filter(fixes.indices.contains)
-            .map { fixes[$0] }
-            .filter { gap($0) <= limit }
-            .min { gap($0) < gap($1) }?.coordinate
+        return [low - 1, low].filter(fixes.indices.contains).map { fixes[$0] }
     }
 
     // MARK: - The ground
@@ -728,16 +727,20 @@ public final class PlaceNamer: @unchecked Sendable {
         guard var inputs = post.captionInputs, inputs.savedIn == nil,
               TimePlaceCaption.heading(inputs: inputs) == nil else { return post }
         // Lone pictures that make a month, a series of one thing, what a season left over, or
-        // a then and now can each be from anywhere. With a post of two or three among them it
-        // is what a journey or one place left over.
+        // a then and now can each be from anywhere, and so can those of many days, whatever
+        // holds them together. Else, with a post of two or three among them, it is what a
+        // journey or one place left over.
         let cluster = post.provenance.clusterID
+        let dates = members.map(\.creationDate)
         let areLone = cluster.hasPrefix(FeedRanker.gathered)
             ? (post.madeOf ?? []).allSatisfy { $0.orderedAssetIDs.count == 1 }
             : post.archetype == .thenAndNow
                 || ["subject:", "month:", "quarter:", "season:"].contains(where: cluster.contains)
-        if let city = cityOfTheQuarters(of: members, everyOne: areLone) {
+        let days = dates.min().flatMap { first in dates.max().map { $0.timeIntervalSince(first) / 86_400 } }
+        let areFarApart = days ?? 0 >= Double(TimePlaceCaption.dayRangeLongest)
+        if let city = cityOfTheQuarters(of: members, everyOne: areLone || areFarApart) {
             inputs.placeName = city
-        } else if let land = land(of: members, everyOne: areLone) {
+        } else if let land = land(of: members, everyOne: areLone || areFarApart) {
             // As wide a name as a ground's, and no town.
             inputs.venueName = land
         } else {

@@ -225,8 +225,14 @@ extension PostSpec {
         var post: PostSpec
         if left.count == 1, Set(rest.orderedAssetIDs).isSubset(of: left[0].orderedAssetIDs),
            let one = alone(left[0]) {
-            // It is that post again, in this one's place and to its song.
+            // It is that post again, in this one's place and to its song. What was said of all of
+            // them together is true of it as well, where it says nothing of its own.
             post = one
+            if var inputs = one.captionInputs, inputs.venueName == nil, inputs.placeName == nil,
+               let all = facts(for: left, of: parts), all.venueName != nil || all.placeName != nil {
+                (inputs.venueName, inputs.placeName) = (all.venueName, all.placeName)
+                post = one.saying(inputs)
+            }
             post.id = id
             post.trackID = trackID
             post.seed = seed

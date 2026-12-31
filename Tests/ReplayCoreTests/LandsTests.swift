@@ -191,7 +191,8 @@ struct LandsTests {
         let lone = [1, 1, 1, 1]
         #expect(try said([island, island, island, island], of: lone) == "Small Island")
         #expect(try said([island, island, nil, nil], of: lone) == nil)
-        #expect(try said([island, island, nil, nil], of: [2, 2]) == "Small Island")
+        #expect(try said([island, island, nil, nil], of: [2, 2], apart: 2) == "Small Island")
+        #expect(try said([island, island, nil, nil], of: [2, 2]) == nil, "no journey is that long")
         #expect(try said([island, island, nil, island], of: lone, beside: [Shot(at: island, day: 7.04)]) == "Small Island")
         #expect(try said([middle, old, middle, old], of: lone) == "Great Haven")
         #expect(try said([middle, old, nil, nil], of: lone) == nil)
@@ -209,6 +210,8 @@ struct LandsTests {
             ([evening], "Small Island"), ([Shot(at: Self.home, day: 2.2), evening], nil),
             ([morning], "Small Island"), ([morning, Shot(at: Self.home, day: 3.9)], nil),
             ([Shot(at: Self.home, day: 2.7), evening], nil),
+            // At home early and late on the same day, and on the island between.
+            ([Shot(at: Self.home, day: 2.55), morning, evening, Shot(at: Self.home, day: 3.45)], "Small Island"),
         ] {
             #expect(try said([island, nil, island, island], of: lone, apart: 2, beside: beside) == name)
         }
@@ -234,6 +237,11 @@ struct LandsTests {
         #expect(try said([island, nil], on: [1, 800], "c", .thenAndNow) == nil)
         #expect(try said([island, island], on: [1, 800], "c", .thenAndNow) == "Small Island")
         #expect(try said([island, island, nil, nil], on: [1, 3, 4, 6], "trip:2024-06") == "Small Island")
+        // They may be long away from it after more days than that.
+        for cluster in ["trip:2024-06", "occasion:trip:2024-06:folded"] {
+            #expect(try said([island, island, nil, nil], on: [1, 3, 20, 22], cluster) == nil)
+            #expect(try said([island, island, island, island], on: [1, 3, 20, 22], cluster) == "Small Island")
+        }
     }
 
     /// The land was said of all of them together, so it is true of those that are left. What
@@ -259,6 +267,40 @@ struct LandsTests {
         for gone in assets.keys { #expect(left(whole, without: gone) == "Three Landings") }
         whole.madeOf?[1].captionInputs?.venueName = "Three Landings"
         #expect(left(whole, without: "m2") == nil)
+    }
+
+    /// Also when all that is left is one of the posts it was made of, unless that one knows
+    /// better.
+    @Test(arguments: [[2, 1], [3, 1], [2, 2], [1, 1, 1]], [true, false])
+    func aNameStaysWhenOnePartIsLeft(_ parts: [Int], isALand: Bool) throws {
+        let count = parts.reduce(0, +)
+        let spots = isALand
+            ? Array(repeating: Self.spot(-44, -11.95), count: count)
+            : (0..<count).map { $0 % 2 == 0 ? Self.spot(-34, -16) : Self.spot(-34.11, -16) }
+        let name = isALand ? "Small Island" : "Great Haven"
+        let days = Self.shots(spots)
+        var whole = try post(days, gatheredOf: parts)
+        for at in parts.indices {
+            whole.madeOf?[at].captionInputs?.venueName = nil
+            whole.madeOf?[at].captionInputs?.placeName = nil
+        }
+        let assets = Dictionary(uniqueKeysWithValues: days.enumerated().map {
+            ("m\($0)", asset("m\($0)", $1))
+        })
+        func left(_ post: PostSpec) -> String? {
+            post.removing(
+                Set((whole.madeOf ?? []).dropFirst().flatMap(\.orderedAssetIDs)), assets: assets,
+                deviceTimeZone: .gmt, configuration: .default, wereDeleted: true
+            )?.caption(for: Locale(identifier: "en_US")).place
+        }
+        #expect(whole.caption(for: Locale(identifier: "en_US")).place == name)
+        #expect(left(whole) == name)
+        var other = whole
+        other.madeOf?[1].captionInputs?.venueName = isALand ? name : nil
+        other.madeOf?[1].captionInputs?.placeName = isALand ? nil : name
+        #expect(left(other) == nil, "what only the other one knew leaves with it")
+        other.madeOf?[0].captionInputs?.placeName = "West Landing"
+        #expect(left(other) == "West Landing")
     }
 
     // MARK: - Where somebody lives
