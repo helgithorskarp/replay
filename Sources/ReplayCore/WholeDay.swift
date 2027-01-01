@@ -216,6 +216,8 @@ extension FeedRanker {
               !inItsJourney || !RuleSwitches.isDisabled("rank.journeyTakesItsDay") else { return [] }
         let book = DayBook(assetsByID: assetsByID, context: context)
         struct Piece {
+            /// No two have the same, and one that has taken another in is a new one.
+            let number: Int
             /// Nil for one that stands in the feed already.
             var index: Int?
             var spec: PostSpec
@@ -231,6 +233,7 @@ extension FeedRanker {
             var isAJourney = false
             var ids: [String] { spec.orderedAssetIDs }
         }
+        var count = 0
         func piece(
             _ spec: PostSpec, index: Int?, wasSeen: Bool = false, holdsAJourney: Bool = false
         ) -> Piece? {
@@ -240,8 +243,10 @@ extension FeedRanker {
                 && first < last && last - first < TimePlaceCaption.dayRangeLongest
                 && (holdsAJourney || spec.provenance.clusterID.contains(gathered))
             guard mayBeCompleted(spec, book: book, isAJourney: isAJourney) else { return nil }
+            count += 1
             return Piece(
-                index: index, spec: spec, wasSeen: wasSeen, days: first...last, isAway: isAway,
+                number: count, index: index, spec: spec, wasSeen: wasSeen,
+                days: first...last, isAway: isAway,
                 isAboutAnimals: book.isAboutAnimals(ids), showsFaces: ids.contains(where: book.desk.hasFace),
                 isAJourney: isAJourney
             )
@@ -297,9 +302,11 @@ extension FeedRanker {
                     && stay.days.contains { first - 2...last + 2 ~= $0 }
             }
         }
+        /// Days apart at most, of any two that become one.
+        let longestReach = 2
         func pause(_ one: Piece, _ two: Piece) -> TimeInterval? {
             let small = min(one.ids.count, two.ids.count), both = one.ids.count + two.ids.count
-            let isAStay = isAShortStay(one, two), reach = isAStay ? 2 : 1
+            let isAStay = isAShortStay(one, two), reach = isAStay ? longestReach : 1
             guard !inItsJourney || isAStay
                     || one.index != nil && (isOneStory(one, two) || isOneStory(two, one)),
                   two.index != nil, both <= (small <= 3 ? mostWithLeftovers : mostOfADay),
@@ -351,16 +358,24 @@ extension FeedRanker {
             return own == nil || own == ground(of: journey, assetsByID: assetsByID, context: context)
         }
         var gone: [Int] = [], refused = Set<[String]>()
+        // All of them are gone through again after each that was joined, and nearly all are
+        // years apart. So their days are compared before a post is touched, and what was found
+        // of two posts is kept.
+        var found: [SIMD2<Int>: TimeInterval?] = [:]
         while true {
             var next: (pause: TimeInterval, one: Int, two: Int)?
             let left = selected.lazy.filter { !gone.contains($0) }
+            let firsts = pieces.map(\.days.lowerBound), lasts = pieces.map(\.days.upperBound)
             for one in pieces.indices
             where pieces[one].index.map({ context.mayTellWhole($0, of: left) }) ?? true {
+                let first = firsts[one] - longestReach, last = lasts[one] + longestReach
                 for two in pieces.indices.dropFirst(one + 1)
-                where !refused.contains([pieces[one].spec.id, pieces[two].spec.id]) {
-                    if let pause = pause(pieces[one], pieces[two]), pause < next?.pause ?? .infinity {
-                        next = (pause, one, two)
-                    }
+                where firsts[two] <= last && lasts[two] >= first
+                    && !refused.contains([pieces[one].spec.id, pieces[two].spec.id]) {
+                    let both = SIMD2(pieces[one].number, pieces[two].number)
+                    let itsPause = found[both] ?? pause(pieces[one], pieces[two])
+                    found[both] = .some(itsPause)
+                    if let itsPause, itsPause < next?.pause ?? .infinity { next = (itsPause, one, two) }
                 }
             }
             guard let next, let guest = pieces[next.two].index else { break }
