@@ -254,6 +254,8 @@ extension AppModel {
         _ door: DoorToOpen, on scan: ChapterScan,
         plan: ChapterPlan, passGen: Int
     ) async -> DoorOutcome {
+        /// How many had their turn, with those that lie in iCloud only and were passed over.
+        var tried: Int { persisted.checkpoint.scoredAssetIDs.count - leftOut.tried }
         // Enough has been looked at since the last arrangement, or there is no more
         // to come and what it came to may do.
         func anotherIsDue() -> Bool {
@@ -266,7 +268,7 @@ extension AppModel {
             let known = offeredAndLookedAt
             return known >= door.rules.nextArrangement(
                 after: door.arranged, posts: door.posts, waited: door.waited
-            ) || scan.hasEnded && known > max(door.arranged, door.rules.firstArrangement)
+            ) || scan.hasEnded && known > max(door.arranged, door.rules.fewest(tried: tried))
         }
         // What the heat has settled is not taken back when the phone has cooled.
         var isEnoughForTheHeat = false
@@ -275,7 +277,7 @@ extension AppModel {
             let isStandingStill = isCoolingDown || isEnoughForTheHeat
             guard door.rules.stands(
                 posts: door.posts, looked: door.arranged,
-                tried: persisted.checkpoint.scoredAssetIDs.count - leftOut.tried,
+                tried: tried,
                 waited: door.waited,
                 nothingIsLeft: nothingIsLeft, isStandingStill: isStandingStill
             ) else { return false }

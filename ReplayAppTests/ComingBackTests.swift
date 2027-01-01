@@ -1166,6 +1166,21 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.whatIsBehindTheFeed, "2 posts from 5 of 30 photos.\n\(asked)")
     }
 
+    /// They have come out of iCloud, and the feed has not got their posts yet.
+    @MainActor
+    func testTheLastPageSaysThatMorePostsComeWhileTheyArePutIn() {
+        let model = finishedModel(posts: 2, photosEach: 15)
+        model.persisted.checkpoint.unrankedAssetIDs = ["asset-1-0", "asset-1-1", "asset-1-2"]
+        let more = "Manstu still has to make posts from the rest."
+        model.photoAuthorization = .authorized
+        XCTAssertEqual(model.whatIsBehindTheFeed, "2 posts from 30 photos.\n\(more)")
+        model.photoAuthorization = .limited
+        XCTAssertEqual(model.whatIsBehindTheFeed, "2 posts from 30 photos you picked.\n\(more)")
+        // One or two are nothing that anybody waits for.
+        model.persisted.checkpoint.unrankedAssetIDs = ["asset-1-0"]
+        XCTAssertFalse(model.whatIsBehindTheFeed.contains(more))
+    }
+
     /// What the night finds. It would read the phone's own feed over this one otherwise.
     @MainActor
     private func feedOfTheNight() -> AppModel {

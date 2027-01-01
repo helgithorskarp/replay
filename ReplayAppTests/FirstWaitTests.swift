@@ -541,6 +541,29 @@ final class FirstWaitTests: XCTestCase {
         )
     }
 
+    /// Without Wi-Fi the app finds a hundred pictures on the phone among five thousand. It
+    /// opens on them after the best days had their turn, and not when the last one was tried.
+    func testAFirstFeedOpensOnTheFewThatAreOnThePhone() async throws {
+        let model = try newPhone(days: 50)
+        let noon = try XCTUnwrap(model.persisted.assets.first).creationDate
+        for at in 1...4_800 {
+            model.persisted.assets.append(AssetRecord(
+                stableID: "in iCloud \(at)", creationDate: noon.addingTimeInterval(-Double(at) * 36_000),
+                timeZoneIdentifier: "UTC", pixelWidth: 3_000, pixelHeight: 4_000, hasCameraMetadata: true
+            ))
+        }
+        model.persisted.assets.sort { $0.creationDate < $1.creationDate }
+        model.rebuildAssetIndex()
+        model.beginPassForTesting()
+        model.waitedForTheFirst = OpeningDoor.standard.patienceWithFew
+        _ = await model.makeFirstChapter(passGen: model.passGeneration)
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertGreaterThanOrEqual(model.posts.count, 5)
+        let tried = model.persisted.checkpoint.scoredAssetIDs.count
+        XCTAssertLessThan(tried, 2_000, "the rest is looked at behind the open feed")
+        XCTAssertGreaterThanOrEqual(tried, DeviceFeedDefaults.chapterFrames)
+    }
+
     /// One picture of a post nobody had read by then cannot be opened. It is not shown, and the
     /// post stands where it stood.
     func testWhatCannotBeReadLeavesAPostOfTheOpening() async throws {

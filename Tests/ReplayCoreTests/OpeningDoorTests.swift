@@ -213,6 +213,22 @@ struct OpeningDoorTests {
         #expect(!opens(on: 0, tried: far, after: 400))
     }
 
+    /// Without Wi-Fi an app that is new on the phone finds a hundred small copies among the first
+    /// eight hundred photographs. It tried the whole library before it told of them.
+    @Test("Where nearly all lie in iCloud the few that are here make the first posts")
+    func fewAreHere() {
+        let far = DeviceFeedDefaults.chapterFrames, promised = DeviceFeedDefaults.openingPosts
+        func opens(on posts: Int, tried: Int, after waited: TimeInterval = 20) -> Bool {
+            door.stands(posts: posts, looked: 100, tried: tried, waited: waited, nothingIsLeft: false)
+        }
+        #expect(opens(on: promised, tried: far))
+        #expect(!opens(on: promised, tried: far, after: 19))
+        #expect(!opens(on: promised, tried: far - 1))
+        #expect(!opens(on: promised - 1, tried: far))
+        #expect(door.fewest(tried: far) == 0)
+        #expect(door.fewest(tried: far - 1) == door.firstArrangement)
+    }
+
     @Test("What is still to come is counted truly when a whole chapter made too few posts")
     func enoughOfAThinLibrary() {
         let far = DeviceFeedDefaults.chapterFrames
@@ -238,6 +254,9 @@ struct OpeningDoorTests {
         }
         #expect((5...8).contains(made))
         #expect(looked == DeviceFeedDefaults.chapterFrames)
+        // Where there are few, the same few are not arranged once more.
+        for few in 1...24 { #expect(door.nextArrangement(after: few, posts: 0, waited: 0) == few + 8) }
+        #expect(door.nextArrangement(after: 2, posts: 1, waited: 0) == 10)
     }
 
     @Test("The next arrangement comes when there should be enough posts")

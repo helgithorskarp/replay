@@ -83,7 +83,10 @@ extension AppModel {
     /// The last line of the feed. One photograph in ten is worth a word there; fewer
     /// are missed by nobody. On a full phone none of them comes on its own.
     var whatIsStillToCome: String {
-        guard manyAreStillToCome else { return "Manstu looks through new ones on its own." }
+        guard manyAreStillToCome else {
+            return manyArePutIn ? "Manstu still has to make posts from the rest."
+                : "Manstu looks through new ones on its own."
+        }
         return storageIsFull
             ? "The rest is only in iCloud, and you can fetch it in Settings."
             : "Manstu still has to look through the rest."
@@ -91,6 +94,12 @@ extension AppModel {
 
     private var manyAreStillToCome: Bool {
         deferredAssetCount > 0 && deferredAssetCount * 10 >= librarySize
+    }
+
+    /// They are no longer only in iCloud, and the feed has not got their posts yet.
+    private var manyArePutIn: Bool {
+        let owed = persisted.checkpoint.unrankedAssetIDs?.count ?? 0
+        return owed > 0 && owed * 10 >= librarySize
     }
 
     /// On the page behind the last post while the rest is looked at. While the phone is too
@@ -116,12 +125,12 @@ extension AppModel {
         let isShort = posts.count < 8
         let whatStaysOut = "Screenshots, saved pictures and near repeats stay out."
         guard photoAuthorization == .limited else {
-            return "\(feedSummary).\n" + (isShort && !manyAreStillToCome
+            return "\(feedSummary).\n" + (isShort && !manyAreStillToCome && !manyArePutIn
                 ? "\(whatStaysOut) Your feed grows with your photos." : whatIsStillToCome)
         }
         let picked = "\(feedSummary)\(firstYear == nil ? " you picked" : "").\n"
         // Nobody turned those down, so nobody has to pick others.
-        guard !manyAreStillToCome else { return picked + whatIsStillToCome }
+        guard !manyAreStillToCome, !manyArePutIn else { return picked + whatIsStillToCome }
         let more = "Add more photos and Manstu will look for more posts."
         return isShort ? "\(picked)\(whatStaysOut) \(more)" : more
     }

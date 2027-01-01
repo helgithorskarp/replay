@@ -47,6 +47,10 @@ public struct OpeningDoor: Sendable {
     /// times as long bought nothing more: the choice is what decides.
     public var patience: TimeInterval = 5
 
+    /// Where nearly all photographs lie in iCloud, this long is waited for more to choose from.
+    /// Whatever else is on the phone is found behind the open feed.
+    public var patienceWithFew: TimeInterval = 20
+
     /// Whether what the feed opens with tells its days whole. It holds more pictures then, and
     /// each of them has to be read before anybody sees it.
     public var tellsItsDays = true
@@ -125,19 +129,27 @@ public struct OpeningDoor: Sendable {
 
     /// How many have to be looked at before the next arrangement is worth its
     /// second or two, after one that made `posts` of `looked`: about as many as it
-    /// takes to have enough posts, and a third more at the most. One is always made
-    /// of a whole chapter.
+    /// takes to have enough posts, and a third more at the most, or one for each post
+    /// that is promised where there are few. One is always made of a whole chapter.
     public func nextArrangement(
         after looked: Int, posts: Int, waited: TimeInterval
     ) -> Int {
         guard looked > 0 else { return firstArrangement }
         let wanted = wanted(after: waited)
-        var next = looked + looked / 3
+        var next = looked + max(DeviceFeedDefaults.openingPosts, looked / 3)
         if posts > 0, posts < wanted {
             next = min(next, max(looked + looked / 12, looked * wanted / posts))
         }
         let chapter = DeviceFeedDefaults.chapterFrames
         return looked < chapter ? min(next, chapter) : next
+    }
+
+    /// How many it takes for an arrangement when there is nothing more to look at just now.
+    ///
+    /// - Parameter tried: how many had their turn. After a whole chapter of them nearly all lie in
+    ///   iCloud, and nobody waits until the rest of a large library was tried as well.
+    public func fewest(tried: Int) -> Int {
+        tried >= DeviceFeedDefaults.chapterFrames ? 0 : firstArrangement
     }
 
     /// Whether the posts an arrangement opens with can be promised.
@@ -161,7 +173,10 @@ public struct OpeningDoor: Sendable {
         }
         guard posts >= DeviceFeedDefaults.openingPosts else { return false }
         if isStandingStill { return true }
-        guard looked >= firstArrangement else { return false }
+        // Nearly all lie in iCloud, and the best days had their turn.
+        guard looked >= firstArrangement else {
+            return tried ?? 0 >= DeviceFeedDefaults.chapterFrames && waited >= patienceWithFew
+        }
         // Past a point, waiting on is worse than choosing from fewer.
         if looked >= DeviceFeedDefaults.chapterFrames { return true }
         guard looked > firstArrangement || waited >= limit else { return false }
