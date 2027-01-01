@@ -770,9 +770,9 @@ final class DiceLife {
         }
     }
 
-    /// A visit begins with what nobody has read. What comes later goes in where the
-    /// reader has not been, except what they know already: that goes to the end. And
-    /// nothing changes places under them.
+    /// A visit opens on what nobody has read, and what was read last stands above that. What
+    /// comes later goes in where the reader has not been, except what they know already: that
+    /// goes to the end. And nothing changes places under them.
     private func checkTheOrder(_ posts: [PostSpec]) {
         let model = phone.model
         if let began = phone.takeOrderOfTheVisit() {
@@ -783,7 +783,14 @@ final class DiceLife {
                 readCountsSince = model.persisted.feedState.readThroughAt
                 read = []
             }
-            checkReadComesLast(began, all: true, "a read post stands before an unread one")
+            let above = began.firstIndex { $0.id == phone.openedOn } ?? 0
+            checkReadComesLast(
+                Array(began.dropFirst(above)), all: true, "a read post stands before an unread one"
+            )
+            for post in began.prefix(above)
+            where read.allSatisfy({ $0.isDisjoint(with: post.orderedAssetIDs) }) {
+                fail("nobody has read what stands above the first page of a visit: \(post.id)")
+            }
         }
         guard model.phase == .ready, model.firstPassComplete else { return }
         // A feed in the making takes a new shape beyond the pages somebody turned to.

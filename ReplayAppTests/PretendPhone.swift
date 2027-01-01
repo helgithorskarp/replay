@@ -59,6 +59,8 @@ final class PretendPhone {
     private(set) var pagesTakenAway: [String] = []
     /// The feed as the visit found it, before anything that came later.
     private(set) var orderOfTheVisit: [PostSpec]?
+    /// The page the visit opened on. What somebody read last stands above it.
+    private(set) var openedOn: String?
     /// The app goes on while nobody looks, so this is written down when the visit begins.
     private var begun: (visit: Int, queue: [PostSpec])?
     /// What was on the glass and counts as read, since somebody last asked.
@@ -232,7 +234,8 @@ final class PretendPhone {
         }
         if page == nil || visit != model.visitNumber {
             // The app was ended and is open again: that alone is the same visit.
-            if visit != model.visitNumber {
+            let isNewVisit = visit != model.visitNumber
+            if isNewVisit {
                 if model.firstPassComplete { orderOfTheVisit = asItBegan(posts) }
                 turnedTo = nil
                 // Nobody turned away from the last page of the visit before.
@@ -244,9 +247,11 @@ final class PretendPhone {
             let place = UserDefaults.standard.string(forKey: AppModel.resumePostIDDefaultsKey)
             show(
                 model.launchOpening(in: ids).postID
-                    ?? ids.first { model.visitNumber > 0 && $0 == place } ?? ids[0],
+                    ?? ids.first { model.visitNumber > 0 && $0 == place }
+                    ?? model.openingPostID ?? ids[0],
                 byHand: false
             )
+            if isNewVisit { openedOn = page }
         }
         if let wanted = model.requestedVisiblePostID {
             model.clearVisiblePostRequest()
