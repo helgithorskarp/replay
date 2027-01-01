@@ -212,27 +212,18 @@ extension AppModel {
         if fetchesFailedInARow >= Self.failedFetchesInARow { indexingAllowsNetworkFetch = false }
     }
 
-    /// Nothing came when iCloud was asked the last time, or nothing any more, and it is still
-    /// the same network. The next try starts from the beginning, and another network has one.
+    /// Whether iCloud was silent when it was asked over this network, and what did not come then
+    /// still waits. It stays so behind a pass that asks for nothing, until something comes.
     var iCloudDidNotAnswer: Bool {
-        let gate = DeferredFetchGate.shared, inDoubt = picturesNobodyGot.ids
-        guard !isIndexing, gate.lastKnownReading.hasUnmeteredNetwork else { return false }
-        // They stay in doubt behind a pass that asked for nothing, until something comes.
-        if inDoubt.contains(where: {
-            picturesNobodyGot.isInDoubt($0, over: gate.now) && speaksOfICloud($0)
-        }) { return true }
-        // So many in a row are the connection, unless all of them were put off before.
-        return askedICloudAtChange == gate.changes
-            && (picturesNobodyGot.isAnswered || inDoubt.isEmpty)
-            && (fetchesFailedInARow >= Self.failedFetchesInARow || fetchesToRead.connectionIsDead)
+        let gate = DeferredFetchGate.shared
+        return !isIndexing && gate.lastKnownReading.hasUnmeteredNetwork
+            && picturesNobodyGot.silentOnes(over: gate.now).contains(where: isOnlyInICloud)
     }
 
-    /// Whether iCloud is silent when this one does not come. One that was put off for a day did
-    /// not come while others did, and may be broken. A film is large and can be too slow. Of a
-    /// clip nobody has looked at only the poster was asked for, and that is a small picture.
-    private func speaksOfICloud(_ id: String) -> Bool {
-        persisted.ioFailureReasons[id] != nil && persisted.checkpoint.didNotComeAt?[id] == nil
-            && !(assetsByStableID[id]?.mediaType == .video && isCopy(id))
+    /// Whether all that waits was asked for over this network, and is left alone for now.
+    var wereAllAskedForInVain: Bool {
+        !isIndexing && !storageIsFull && !hasDeferredFetchWork && deferredAssetCount > 0
+            && DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork
     }
 
     /// Behind the lock screen iCloud answers nobody, and when the app wakes up all the
@@ -272,7 +263,9 @@ extension AppModel {
 
     /// iCloud was asked for it and did not give it out.
     func noteInVain(_ id: String) {
-        if picturesNobodyGot.noteFailure(of: id, over: DeferredFetchGate.shared.now) {
+        // Of a clip nobody has looked at only the poster was asked for, a small picture.
+        let isFilm = assetsByStableID[id]?.mediaType == .video && isCopy(id)
+        if picturesNobodyGot.noteFailure(of: id, isFilm: isFilm, over: DeferredFetchGate.shared.now) {
             putOffForADay(id)
         }
         persisted.checkpoint.nobodyGotAt = picturesNobodyGot.askedAt

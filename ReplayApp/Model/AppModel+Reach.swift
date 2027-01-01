@@ -301,13 +301,22 @@ struct PicturesNobodyGot {
     private var inDoubt: [String: Try] = [:]
     /// An earlier program got none of several, and this one has not asked for anything yet.
     private var isHearsay = false
+    /// Did not come while others did, or was put off by an earlier program. Such a file may be
+    /// broken, and says nothing about iCloud.
+    private var mayBeBroken: Set<String> = []
+    /// The others that did not come since something last did, and over which connection the last
+    /// of them was asked for.
+    private var inVain: (ids: Set<String>, over: Int?) = ([], nil)
+    /// The connection over which something came last.
+    private var cameOver: Int?
 
     var ids: Set<String> { Set(inDoubt.keys) }
 
     /// When each was asked for. That is what the next program knows of them.
     var askedAt: [String: Date]? { inDoubt.isEmpty ? nil : inDoubt.mapValues(\.at) }
 
-    init(askedAt: [String: Date]? = nil) {
+    init(askedAt: [String: Date]? = nil, putOffAt: [String: Date]? = nil) {
+        mayBeBroken = Set(putOffAt.map { Array($0.keys) } ?? [])
         inDoubt = (askedAt ?? [:]).mapValues { Try(at: $0, isOfThisPass: false) }
         isHearsay = inDoubt.count > 1
     }
@@ -335,15 +344,27 @@ struct PicturesNobodyGot {
     ///   their own fault, and whether others are worth asking for again.
     mutating func noteAnswer(over now: Moment) -> (atFault: [String], again: Bool) {
         isAnswered = true
+        (inVain.ids, cameOver) = ([], now.connection)
         defer { inDoubt = [:] }
         let atFault = inDoubt
             .filter { $0.value.isOfThisPass && $0.value.asked?.connection == now.connection }.keys
+        mayBeBroken.formUnion(atFault)
         return (Array(atFault), atFault.count < inDoubt.count)
     }
 
+    /// - Parameter isFilm: a film is large and can be too slow. That one does not come says nothing
+    ///   about iCloud.
     /// - Returns: whether it is the photograph's own fault.
-    mutating func noteFailure(of id: String, over moment: Moment, at now: Date = .now) -> Bool {
+    mutating func noteFailure(
+        of id: String, isFilm: Bool = false, over moment: Moment, at now: Date = .now
+    ) -> Bool {
         isHearsay = false
+        if mayBeBroken.contains(id) {
+            inVain.ids.remove(id)
+        } else if !isFilm {
+            inVain = (inVain.ids.union([id]), moment.connection)
+            if isAnswered { mayBeBroken.insert(id) }
+        }
         let isTheSecondTime = inDoubt[id].map {
             ($0.asked ?? moment).connection != moment.connection || !Self.isToday($0, at: now)
         } == true
@@ -353,6 +374,13 @@ struct PicturesNobodyGot {
         }
         inDoubt[id] = Try(asked: moment, at: inDoubt[id]?.at ?? now)
         return false
+    }
+
+    /// Those that say that iCloud is silent. Where nothing has come over this connection, one is
+    /// enough. Where something has, it takes as many in a row as end a pass.
+    func silentOnes(over now: Moment) -> Set<String> {
+        let enough = cameOver == now.connection ? FetchesToRead.failedInARow : 1
+        return inVain.over == now.connection && inVain.ids.count >= enough ? inVain.ids : []
     }
 
     /// Nothing has changed since it was asked for, so asking again now would tell nobody anything.

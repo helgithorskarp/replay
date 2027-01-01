@@ -1399,8 +1399,7 @@ final class ReachTests: XCTestCase {
                 && model.whatICloudHasForAFeed(most: true, hasWiFi: true).contains("iCloud didn’t answer")
         }
         XCTAssertFalse(isTold())
-        model.askedICloudAtChange = DeferredFetchGate.shared.changes
-        for at in 0..<AppModel.failedFetchesInARow { model.noteFetch(of: "\(at)", came: false) }
+        model.noteInVain("away")
         XCTAssertTrue(isTold(), model.whenTheRestJoins)
         XCTAssertTrue(model.whenTheRestJoins.hasPrefix("1 photo is only in iCloud"))
         XCTAssertTrue(
@@ -1420,10 +1419,15 @@ final class ReachTests: XCTestCase {
         DeferredFetchGate.shared.pretended = Self.home
         let model = makeWaitingModel()
         let promise = model.whenTheRestJoins
-        model.askedICloudAtChange = DeferredFetchGate.shared.changes
         model.noteFetch(of: "came", came: true)
-        model.askedICloudAtChange = DeferredFetchGate.shared.changes
-        for id in ["a", "b", "c"] { model.noteFetch(of: id, came: false) }
+        for id in ["away", "b", "c"] { model.noteInVain(id) }
+        XCTAssertEqual(model.whenTheRestJoins, promise)
+        // So many in a row are not.
+        model.noteInVain("d")
+        XCTAssertTrue(model.whenTheRestJoins.contains("iCloud didn’t answer"), model.whenTheRestJoins)
+        // The next try is the last word on them. They still do not come.
+        model.picturesNobodyGot.beginPass()
+        for id in ["away", "b", "c", "d"] { model.noteInVain(id) }
         XCTAssertEqual(model.whenTheRestJoins, promise)
     }
 

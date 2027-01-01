@@ -55,14 +55,15 @@ extension AppModel {
     /// "1,109 photos are only in iCloud", and when that will change.
     var whenTheRestJoins: String {
         let isOne = deferredAssetCount == 1
-        if iCloudDidNotAnswer {
-            return "\(waitingInICloud) \(isOne ? "is" : "are") only in iCloud, and \(Self.iCloudIsSilent)"
+        let found = "\(waitingInICloud) \(isOne ? "is" : "are") only in iCloud"
+        if iCloudDidNotAnswer { return "\(found), and \(Self.iCloudIsSilent)" }
+        if wereAllAskedForInVain {
+            return "\(found) and couldn’t be downloaded. Manstu tries again later."
         }
         let when = joinByThemselves
             ? "when you’re on Wi‑Fi"
             : storageIsFull ? "when you ask" : "on Wi‑Fi while your iPhone charges, or when you ask"
-        return "\(waitingInICloud) \(isOne ? "is" : "are") only in iCloud. "
-            + "Manstu looks through \(isOne ? "it" : "them") \(when)."
+        return "\(found). Manstu looks through \(isOne ? "it" : "them") \(when)."
     }
 
     /// Under the title of the page without a post, while photographs are in iCloud.

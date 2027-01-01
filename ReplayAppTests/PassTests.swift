@@ -2134,8 +2134,10 @@ final class PassTests: XCTestCase {
                 _ = await model.fetchWaitingPhotos()
                 await ended(model)
                 XCTAssertEqual(model.deferredAssetCount, places.count, "\(ids.count), tap \(tap)")
-                XCTAssertFalse(
-                    saysThatICloudIsSilent(model), "\(count), tap \(tap): \(model.whenTheRestJoins)"
+                XCTAssertTrue(
+                    model.whenTheRestJoins.hasSuffix(
+                        "only in iCloud and couldn’t be downloaded. Manstu tries again later."
+                    ), "\(count), tap \(tap): \(model.whenTheRestJoins)"
                 )
             }
         }
@@ -2165,6 +2167,70 @@ final class PassTests: XCTestCase {
         await model.indexLibrary(reason: .libraryChange)
         await ended(model)
         XCTAssertTrue(saysThatICloudIsSilent(model), model.whenTheRestJoins)
+    }
+
+    /// The Wi-Fi of the hotel goes and comes back, and iCloud is as silent as before. However
+    /// many are waiting and however often somebody taps, they are told.
+    func testTheSameSilenceOverAWiFiThatCameBack() async throws {
+        for count in [1, 6, 12] {
+            let (model, _) = try await awayModel(count) { Set($0) }
+            for tap in 1...4 {
+                if tap == 3 {
+                    DeferredFetchGate.shared.pretended = Self.underground
+                    DeferredFetchGate.shared.pretended = Self.home
+                }
+                _ = await model.fetchWaitingPhotos()
+                await ended(model)
+                XCTAssertEqual(model.deferredAssetCount, count)
+                XCTAssertTrue(
+                    saysThatICloudIsSilent(model), "\(count), tap \(tap): \(model.whenTheRestJoins)"
+                )
+            }
+        }
+    }
+
+    /// Five came over this Wi-Fi a moment ago. One that does not come after them may be broken,
+    /// whether somebody asks for it or a pass that began by itself.
+    func testOneThatDoesNotComeAfterOthersIsNotTheFaultOfTheWiFi() async throws {
+        let never = OSAllocatedUnfairLock(initialState: Set<String>())
+        let (model, ids) = try await awayModel(6) { _ in [] }
+        let pictures = model.picturesToRead.photograph
+        model.picturesToRead.photograph = { id, mayFetch in
+            never.withLock { $0.contains(id) } ? nil : await pictures(id, mayFetch)
+        }
+        _ = await model.fetchWaitingPhotos()
+        await ended(model)
+        XCTAssertEqual(model.deferredAssetCount, 0)
+        let late = ids[5]
+        never.withLock { _ = $0.insert(late) }
+        model.persisted.signals[late] = VisionSignals(assetID: late, aestheticScore: 0.5, featureVector: [1])
+        model.persisted.checkpoint.copies?.insert(late)
+        model.clearedAssetIDs.remove(late)
+        model.persisted.ioFailureReasons[late] = AppModel.deferredFetchReason
+        for reason in [IndexReason.libraryChange, .libraryChange, .fetchWaiting] {
+            await model.indexLibrary(reason: reason)
+            await ended(model)
+            XCTAssertEqual(
+                model.whenTheRestJoins,
+                "1 photo is only in iCloud and couldn’t be downloaded. Manstu tries again later."
+            )
+        }
+        // Without Wi-Fi it is Wi-Fi that it waits for.
+        DeferredFetchGate.shared.pretended = Self.underground
+        XCTAssertTrue(model.whenTheRestJoins.contains("looks through it"), model.whenTheRestJoins)
+    }
+
+    /// What an earlier program put off may be broken, so nobody is told to check their Wi-Fi for it.
+    func testWhatWasPutOffBeforeSaysNothingOfICloud() {
+        let here = DeferredFetchGate.Moment(change: 1, connection: 1)
+        var nobody = PicturesNobodyGot(askedAt: ["asked": .now], putOffAt: ["broken": .now])
+        XCTAssertTrue(nobody.silentOnes(over: here).isEmpty, "nobody has asked yet")
+        _ = nobody.noteFailure(of: "broken", over: here)
+        XCTAssertTrue(nobody.silentOnes(over: here).isEmpty)
+        _ = nobody.noteFailure(of: "asked", over: here)
+        XCTAssertEqual(nobody.silentOnes(over: here), ["asked"])
+        XCTAssertTrue(nobody.silentOnes(over: .init(change: 2, connection: 2)).isEmpty)
+        XCTAssertEqual(nobody.silentOnes(over: .init(change: 2, connection: 1)), ["asked"], "only the charger")
     }
 
     /// It did not come, and then somebody opened it in Photos. What still waits was never asked

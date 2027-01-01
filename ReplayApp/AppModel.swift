@@ -642,7 +642,9 @@ final class AppModel {
         // one through may have moved on already.
         guard !stateLoaded else { return }
         persisted = state
-        picturesNobodyGot = PicturesNobodyGot(askedAt: state.checkpoint.nobodyGotAt)
+        picturesNobodyGot = PicturesNobodyGot(
+            askedAt: state.checkpoint.nobodyGotAt, putOffAt: state.checkpoint.didNotComeAt
+        )
         indexNeedsSaving = false
         feedLength = persisted.feedState.queue.count
         // Tens of megabytes that only grouping reads. The feed does not wait
@@ -3030,7 +3032,9 @@ final class AppModel {
     func replacePersistedStateForTesting(_ state: PersistedReplayState) {
         holdsTestState = true
         persisted = state
-        picturesNobodyGot = PicturesNobodyGot(askedAt: state.checkpoint.nobodyGotAt)
+        picturesNobodyGot = PicturesNobodyGot(
+            askedAt: state.checkpoint.nobodyGotAt, putOffAt: state.checkpoint.didNotComeAt
+        )
         clearedAssetIDs = []
         rebuildAssetIndex()
         keepShowingWhatWasNeverMeasured()
