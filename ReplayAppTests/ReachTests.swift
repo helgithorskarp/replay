@@ -1470,6 +1470,52 @@ final class ReachTests: XCTestCase {
         XCTAssertFalse(files.contains("a"), "it said nothing at all")
     }
 
+    /// The phone did not hand it over, and then iCloud did. So it is not damaged: it is read for
+    /// its post like any other, and without Wi-Fi it waits for that.
+    @MainActor
+    func testOneThatICloudHandedOverIsNotDamaged() throws {
+        let picture = try XCTUnwrap(VisionAdapter.blankPicture())
+        let files = UnopenedFiles.shared
+        defer { files.note("here", came: true, reason: nil) }
+        for isSilent in [true, false] {
+            DeferredFetchGate.shared.pretended = Self.home
+            let model = makeWaitingModel()
+            model.persisted.signals["here"]?.textReadLongestSide = nil
+            if isSilent {
+                files.note("here", asked: .local, heard: .init(value: nil, gaveUp: true))
+            } else {
+                files.note("here", came: false, reason: .failed)
+            }
+            files.note("here", asked: .network, heard: .init(value: picture, gaveUp: false))
+            model.noteLooked(at: "here", isCopy: true)
+            XCTAssertNil(model.persisted.ioFailureReasons["here"])
+            XCTAssertFalse(model.outOfReachAssetIDs.contains("here"))
+            DeferredFetchGate.shared.pretended = Self.underground
+            model.noteLooked(at: "here", isCopy: true)
+            XCTAssertEqual(model.persisted.ioFailureReasons["here"], AppModel.deferredFetchReason)
+        }
+    }
+
+    /// Nobody waited longer for an answer. That says nothing about the file, and a small copy of
+    /// it that was found over Wi-Fi is read for its post.
+    @MainActor
+    func testSilenceIsNoDamage() {
+        let files = UnopenedFiles.shared
+        defer { files.note("here", came: true, reason: nil) }
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = makeWaitingModel()
+        model.persisted.signals["here"]?.textReadLongestSide = nil
+        files.note("here", asked: .local, heard: .init(value: nil, gaveUp: true))
+        XCTAssertFalse(files.contains("here"))
+        model.noteLooked(at: "here", isCopy: true)
+        XCTAssertNil(model.persisted.ioFailureReasons["here"])
+        XCTAssertFalse(model.outOfReachAssetIDs.contains("here"))
+        // What Photos said of it before counts for more than that it is silent now.
+        files.note("here", came: false, reason: .failed)
+        files.note("here", asked: .local, heard: .init(value: nil, gaveUp: true))
+        XCTAssertTrue(files.contains("here"))
+    }
+
     /// Some came and a few did not: that is those photographs' fault.
     @MainActor
     func testICloudIsNotBlamedForAFewThatDidNotCome() {

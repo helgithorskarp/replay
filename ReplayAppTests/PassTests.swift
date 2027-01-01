@@ -1784,6 +1784,125 @@ final class PassTests: XCTestCase {
         XCTAssertNil(model.persisted.checkpoint.emptySince)
     }
 
+    /// Whoever lets the app see some photographs and takes them all out again has deleted none.
+    /// Nothing goes, however long it stays so, and no day is counted towards it.
+    func testAnEmptiedSelectionKeepsTheFeedForAsLongAsItStaysEmpty() async throws {
+        let (model, phone, ids) = try await libraryModel(6)
+        model.isSceneActive = true
+        phone.access = "limited"
+        phone.inLibrary = []
+        phone.writeLibrary()
+        model.photoAuthorization = .limited
+        for _ in 0..<2 {
+            await model.indexLibrary(reason: .libraryChange)
+            await ended(model)
+            XCTAssertEqual(model.phase, .emptyLibrary)
+            XCTAssertEqual(model.persisted.signals.count, 6)
+            XCTAssertEqual(model.persisted.feedState.queue.count, 6)
+            XCTAssertNil(model.persisted.checkpoint.emptySince)
+            // It was found empty a day ago, when the app still saw everything.
+            model.persisted.checkpoint.emptySince = .now.addingTimeInterval(-90_000)
+        }
+
+        phone.inLibrary = Set(ids)
+        phone.writeLibrary()
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertEqual(model.persisted.signals.count, 6)
+        XCTAssertEqual(model.posts.count, 6)
+    }
+
+    /// Photos was asked and said nothing, neither that they are in iCloud nor that they are
+    /// damaged. Nobody is told that they are in iCloud, and the next pass asks for all of them
+    /// again, not for some drawn among all that ever went wrong.
+    func testWhatPhotosWasSilentAboutIsAskedForInTheNextPass() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, _, ids) = try await libraryModel(40)
+        model.isSceneActive = true
+        let silent = Array(ids.suffix(34))
+        try damage([], away: silent)
+        addTeardownBlock { for id in silent { UnopenedFiles.shared.note(id, came: true, reason: nil) } }
+        forgetTheLook(at: silent, in: model)
+        for id in silent {
+            UnopenedFiles.shared.note(id, asked: .local, heard: .init(value: nil, gaveUp: true))
+        }
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertEqual(silent.count { model.persisted.ioFailureReasons[$0] != nil }, 34)
+        XCTAssertEqual(model.deferredAssetCount, 0)
+
+        try damage([])
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertEqual(silent.count { model.persisted.signals[$0] == nil }, 0)
+        XCTAssertEqual(silent.count { model.persisted.ioFailureReasons[$0] != nil }, 0)
+    }
+
+    /// The same of one that is in iCloud after all: as soon as Photos says so, it waits for the
+    /// Wi-Fi like any other.
+    func testOneThatWasSilentAndIsInICloudWaitsForTheWiFi() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, _, ids) = try await libraryModel(6)
+        model.isSceneActive = true
+        try damage([], away: [ids[5]])
+        addTeardownBlock { UnopenedFiles.shared.note(ids[5], came: true, reason: nil) }
+        forgetTheLook(at: [ids[5]], in: model)
+        UnopenedFiles.shared.note(ids[5], asked: .local, heard: .init(value: nil, gaveUp: true))
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertFalse(model.isAwaited(ids[5]))
+        // Photos answers now.
+        UnopenedFiles.shared.note(ids[5], came: false, reason: .inCloud)
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertTrue(model.isAwaited(ids[5]))
+        XCTAssertTrue(model.isOnlyInICloud(ids[5]))
+    }
+
+    /// Known by its small copy, and the original was not handed over in time. Whether that is in
+    /// iCloud nobody knows, so the next pass does not take it for a copy, and asks the phone.
+    func testTheNextPassAsksThePhoneForAnOriginalThatWasSilent() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, _, ids) = try await libraryModel(6)
+        model.isSceneActive = true
+        let id = ids[5]
+        addTeardownBlock { UnopenedFiles.shared.note(id, came: true, reason: nil) }
+        model.persisted.signals[id]?.textReadLongestSide = nil
+        UnopenedFiles.shared.note(id, asked: .local, heard: .init(value: nil, gaveUp: true))
+        model.noteLooked(at: id, isCopy: true)
+        XCTAssertFalse(model.isOnlyInICloud(id))
+        XCTAssertTrue(model.outOfReachAssetIDs.contains(id), "nobody has read it")
+        UnopenedFiles.shared.note(id, came: true, reason: nil)
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertNil(model.persisted.ioFailureReasons[id])
+        XCTAssertFalse(model.isCopy(id))
+        XCTAssertFalse(model.outOfReachAssetIDs.contains(id))
+    }
+
+    /// And then it is read, without any Wi-Fi, and stands in a post.
+    func testAnOriginalThatWasSilentIsToldWhenItIsHandedOver() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, all) = try days(6, of: 4)
+        let id = all[0][3].stableID
+        addTeardownBlock { UnopenedFiles.shared.note(id, came: true, reason: nil) }
+        model.persisted.signals[id]?.textReadLongestSide = nil
+        UnopenedFiles.shared.note(id, asked: .local, heard: .init(value: nil, gaveUp: true))
+        model.noteLooked(at: id, isCopy: true)
+        model.owe(Set(all.joined().map(\.stableID)))
+        await catchUp(model)
+        XCTAssertFalse(queue(model).isEmpty)
+        XCTAssertFalse(queue(model).joined().contains(id))
+        XCTAssertFalse(model.isOnlyInICloud(id))
+
+        UnopenedFiles.shared.note(id, came: true, reason: nil)
+        model.forgetFailure(id)
+        model.owe([id])
+        await catchUp(model)
+        XCTAssertFalse(model.needsWords(id))
+        XCTAssertTrue(queue(model).joined().contains(id))
+    }
+
     /// The app was ended while the library was away. That it was is forgotten at the next look,
     /// or a second time weeks later would count as the same one.
     func testAnEmptyLibraryIsForgottenWhenItIsBack() async throws {

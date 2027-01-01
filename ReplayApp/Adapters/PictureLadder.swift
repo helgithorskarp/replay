@@ -178,21 +178,41 @@ final class PictureWays: Sendable {
 }
 
 /// Photographs and films on this phone that do not open. Of one that is in iCloud Photos says
-/// so. Whatever else it says, or if it never answers, no Wi-Fi brings it.
+/// so. If it says anything else, no Wi-Fi brings it. If it never answers, nobody knows.
 final class UnopenedFiles: Sendable {
     static let shared = UnopenedFiles()
 
-    private let ids = OSAllocatedUnfairLock(initialState: Set<String>())
+    private let state = OSAllocatedUnfairLock(
+        initialState: (damaged: Set<String>(), silent: Set<String>())
+    )
 
-    func contains(_ id: String) -> Bool { ids.withLock { $0.contains(id) } }
+    func contains(_ id: String) -> Bool { state.withLock { $0.damaged.contains(id) } }
+
+    /// Whether Photos had nothing to say about it the last time.
+    func isSilent(_ id: String) -> Bool { state.withLock { $0.silent.contains(id) } }
 
     /// What came of asking for the original without the network. With neither an error nor
     /// a picture nobody knows, and it waits as before.
     ///
     /// - Parameter reason: nil when there was no error.
     func note(_ id: String, came: Bool, reason: ShareError?) {
-        ids.withLock { ids in
-            if came || reason != .failed { ids.remove(id) } else { ids.insert(id) }
+        state.withLock { state in
+            state.silent.remove(id)
+            if came || reason != .failed {
+                state.damaged.remove(id)
+            } else {
+                state.damaged.insert(id)
+            }
+        }
+    }
+
+    /// What its answers do not say: that none came in time, or that iCloud had the photograph
+    /// the phone did not hand over.
+    func note(_ id: String, asked way: PictureWay, heard: LibraryRequest<CGImage>.Outcome) {
+        if way == .network, heard.value != nil {
+            note(id, came: true, reason: nil)
+        } else if way == .local, heard.gaveUp, heard.value == nil {
+            state.withLock { _ = $0.silent.insert(id) }
         }
     }
 }

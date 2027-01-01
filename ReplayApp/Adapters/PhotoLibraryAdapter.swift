@@ -800,8 +800,8 @@ final class PhotoLibraryAdapter: NSObject {
         ) { hear in
             ask(way, about: asset, size: size, hear) { $0.uprightCGImage }
         }
-        if way == .local, asset.mediaType != .video, heard.gaveUp, heard.value == nil {
-            UnopenedFiles.shared.note(asset.localIdentifier, came: false, reason: .failed)
+        if asset.mediaType != .video {
+            UnopenedFiles.shared.note(asset.localIdentifier, asked: way, heard: heard)
         }
         return heard
     }
