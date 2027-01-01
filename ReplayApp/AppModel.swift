@@ -2242,6 +2242,7 @@ final class AppModel {
             persisted.checkpoint.changedAssetIDs =
                 news.cropped.union(persisted.checkpoint.changedAssetIDs ?? [])
         }
+        if persisted.checkpoint.lastCompletedAt != nil { noteReturned(news.arrived) }
         // Before anything is arranged with them, or something hidden would be shown.
         persisted.feedState.recognise(in: records, by: index, before: before.1)
         // Never-show choices outlive limited-library visibility. If access is
@@ -2293,6 +2294,8 @@ final class AppModel {
                 where earlier.sourceHints.contains(origin) {
                     records[at].sourceHints.insert(origin)
                 }
+            } else if !known.isEmpty {
+                news.arrived.insert(id)
             }
             index[id] = records[at]
         }

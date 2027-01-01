@@ -380,6 +380,8 @@ public enum VisitOrder {
     ///     because it holds one.
     ///   - shown: the photographs that were on the screen. One of them is no news, also when
     ///     its post has left the feed and it was read once more.
+    ///   - returned: those of them that somebody had taken out of the library and put back. A
+    ///     post of nothing else comes back behind the rest and takes nobody's place.
     ///   - others: how many posts may come in that hold none, to stand in for
     ///     ones that left. The rest were not worth a place when the feed was
     ///     made, and one new photograph does not make them so.
@@ -391,6 +393,7 @@ public enum VisitOrder {
         visibleID: String?,
         newAssetIDs: Set<String>,
         shown: Set<String> = [],
+        returned: Set<String> = [],
         others: Int,
         isUnread: (PostSpec) -> Bool
     ) -> [PostSpec] {
@@ -425,14 +428,16 @@ public enum VisitOrder {
                 && heldAssets.isDisjoint(with: post.orderedAssetIDs)
         }
         let news = newAssetIDs.subtracting(shown)
+        let putBack = returned.intersection(newAssetIDs).intersection(shown)
+        func isBack(_ post: PostSpec) -> Bool { putBack.isSuperset(of: post.orderedAssetIDs) }
         let standIns = arriving.filter {
-            news.isDisjoint(with: $0.orderedAssetIDs)
+            news.isDisjoint(with: $0.orderedAssetIDs) && !isBack($0)
         }.prefix(max(0, others))
         let ordered = arriving.filter {
             !news.isDisjoint(with: $0.orderedAssetIDs)
         } + standIns.filter(isUnread)
         // What is left of a post somebody read is not news.
-        let readBefore = standIns.filter { !isUnread($0) }
+        let readBefore = standIns.filter { !isUnread($0) } + arriving.filter(isBack)
         guard !ordered.isEmpty else { return kept + readBefore }
 
         let visible = visibleID.flatMap { id in

@@ -128,6 +128,7 @@ extension AppModel {
         persisted.checkpoint.lastCompletedAt = nil
         persisted.checkpoint.hasDeferredLibraryChange = false
         persisted.checkpoint.unrankedAssetIDs = nil
+        persisted.checkpoint.returnedAssetIDs = nil
         persisted.checkpoint.arrangedInPartAssetIDs = nil
         persisted.checkpoint.shortened = nil
         persisted.checkpoint.metInPart = nil
@@ -259,6 +260,16 @@ extension AppModel {
         // None of them at all is a library that could not be read.
         guard !present.isEmpty else { return }
         takeOut(shown.subtracting(present))
+    }
+
+    /// Photographs that had been taken out of the library and are there again. What was on the
+    /// screen before is no news.
+    func noteReturned(_ back: Set<String>) {
+        let seen = back.isEmpty ? back
+            : back.intersection(VisitOrder.shown(in: persisted.feedState.tellingHistory))
+        guard !seen.isEmpty else { return }
+        persisted.checkpoint.returnedAssetIDs =
+            seen.union(persisted.checkpoint.returnedAssetIDs ?? [])
     }
 
     func takeOut(_ gone: Set<String>) {
@@ -505,6 +516,7 @@ extension AppModel {
             .filter { picturesInDoubt.holdsBack($0) })
         if !hasDeferredFetchWork { persisted.checkpoint.isAskedToFetch = nil }
         persisted.checkpoint.unrankedAssetIDs = heldBack.isEmpty ? nil : heldBack
+        if heldBack.isEmpty { persisted.checkpoint.returnedAssetIDs = nil }
         completePass()
         let values: [String: Double] = [
             "read": Double(pending.count),
@@ -721,6 +733,7 @@ extension AppModel {
                 visibleID: readerPlace(in: current),
                 newAssetIDs: newAssetIDs,
                 shown: VisitOrder.shown(in: persisted.feedState.tellingHistory),
+                returned: persisted.checkpoint.returnedAssetIDs ?? [],
                 // As many as have left. An empty feed takes what there is.
                 others: current.isEmpty
                     ? result.count
@@ -843,6 +856,8 @@ struct NewsFromPhotos: Sendable {
     /// Those with a heart now, and those that were cropped or turned.
     var marked: Set<String> = [], cropped: Set<String> = []
     var newDay: Set<String> = [], newPlace: Set<String> = []
+    /// Those that the list before did not have.
+    var arrived: Set<String> = []
 
     mutating func compare(_ now: AssetRecord, with known: AssetRecord) {
         let id = now.stableID

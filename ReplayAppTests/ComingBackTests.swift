@@ -797,6 +797,47 @@ final class ComingBackTests: XCTestCase {
         )
     }
 
+    /// Somebody deletes a post they have read, by mistake, and the app is started again with the
+    /// shorter feed. Then they recover it. It is there again, behind the rest, and takes
+    /// nobody's place.
+    @MainActor
+    func testAReadPostThatWasRecoveredComesBack() async {
+        let model = finishedModel()
+        model.didShowPost(id: "post-0")
+        model.didShowPost(id: "post-1", previousID: "post-0")
+        let all = model.persisted.assets, queue = model.persisted.feedState.queue
+        let its = Set(queue[0].orderedAssetIDs)
+        func place(_ arriving: [PostSpec], new: Set<String>) -> [String] {
+            let left = model.persisted.feedState.queue
+            return model.slippingIn(startingIDs: Set(left.map(\.id)), newAssetIDs: new)(
+                left + arriving, left
+            ).map(\.id)
+        }
+        let rest = ["post-1", "post-2", "post-3", "post-4", "post-5"]
+        await model.reconcile(with: all.filter { !its.contains($0.stableID) })
+        XCTAssertEqual(model.persisted.feedState.queue.map(\.id), rest)
+        model.feedLength = 5
+        // Nobody has taken these away and put them back. They are owed for another reason.
+        XCTAssertEqual(place([queue[0]], new: its), rest)
+
+        await model.reconcile(with: all)
+        XCTAssertEqual(place([queue[0]], new: its), rest + ["post-0"])
+        // A seat that is free is still free for another.
+        model.feedLength = 6
+        var spare = queue[0]
+        (spare.id, spare.seed, spare.orderedAssetIDs) = ("spare", 99, ["spare"])
+        XCTAssertEqual(
+            place([queue[0], spare], new: its),
+            ["post-1", "post-2", "spare", "post-3", "post-4", "post-5", "post-0"]
+        )
+        // What else was shown once and has no post stays out of it.
+        model.feedLength = 5
+        var mixed = queue[0]
+        (mixed.id, mixed.seed) = ("mixed", 98)
+        mixed.orderedAssetIDs[0] = "asset-1-0"
+        XCTAssertEqual(place([mixed], new: its.union(["asset-1-0"])), rest)
+    }
+
     func testAStoryArrivingUnderAParkedReaderIsTheirPage() {
         XCTAssertEqual(
             FeedPagerRules.arrival(atTheEndOf: ["a", "b"], in: ["a", "b", "c", "d"]),
