@@ -377,6 +377,28 @@ struct PictureLadderTests {
         #expect(knocks.withLock { $0 } <= 1)
     }
 
+    /// They all ask at the same moment, and the first of them may be the last in the line. So the
+    /// answer to any of them says to all that their turn comes. One who asks later is no sign.
+    @Test func whoAsksAtTheSameMomentStandsInTheSameLine() async {
+        let pulse = LibraryPulse(moment: .milliseconds(200))
+        let together = (0..<3).map { _ in pulse.asks() }
+        defer { together.forEach(pulse.ends) }
+        func signs() -> [Int] { together.map(pulse.signs(for:)) }
+        pulse.hears(together[2])
+        #expect(signs() == [1, 1, 0])
+        try? await Task.sleep(for: LibraryPulse.atOnce + .milliseconds(50))
+        let later = pulse.asks()
+        defer { pulse.ends(later) }
+        pulse.hears(later)
+        #expect(signs() == [1, 1, 0])
+        pulse.hears(together[0])
+        #expect(signs() == [1, 2, 1] && pulse.signs(for: later) == 1)
+        // Somebody who did not wait for it any more is answered after all.
+        pulse.ends(together[0])
+        pulse.hears(together[0])
+        #expect(signs() == [0, 3, 2])
+    }
+
     /// What is in iCloud has so much time and no more, though others are answered all the while.
     @Test(.timeLimit(.minutes(1))) func whatIsInICloudHasOneTimeForAll() async {
         let pulse = LibraryPulse(moment: .milliseconds(200), knock: Library().ask)

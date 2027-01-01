@@ -41,9 +41,9 @@ enum RunningTime {
 /// before is asked for once more. While that does not come either no time passes for those who
 /// wait (`LibraryRequest`), and the work goes on with the same photographs afterwards.
 ///
-/// On a busy phone Photos answers all of them, late. So an answer to somebody who asked earlier
-/// lets the time of the others begin again. One to somebody who asked later does not: it may be
-/// that the answer to this one got lost.
+/// On a busy phone Photos answers all of them, late. So an answer to somebody who asked earlier,
+/// or at the same moment, lets the time of the others begin again. One to somebody who asked later
+/// does not: it may be that the answer to this one got lost.
 ///
 /// Photos can say at once which photographs there are and hand out none of them, for minutes. So
 /// there is one of these for each.
@@ -97,6 +97,8 @@ final class LibraryPulse: Sendable {
     /// like any other that Photos said nothing about.
     let longest: Duration
     static let longest: Duration = .seconds(300)
+    /// Of those who ask within so short a time nobody knows who is first in the line of Photos.
+    static let atOnce: Duration = .milliseconds(250)
 
     private let state = OSAllocatedUnfairLock(initialState: State())
 
@@ -144,7 +146,9 @@ final class LibraryPulse: Sendable {
         state.withLock { state in
             (state.heard, state.silence) = (.now, nil)
             guard let ticket else { return }
-            for other in Array(state.asked.keys) where other > ticket {
+            let at = state.asked[ticket]?.at
+            for (other, question) in state.asked where other > ticket
+                || other < ticket && at.map({ $0 - question.at < Self.atOnce }) == true {
                 state.asked[other]?.signs += 1
             }
         }
