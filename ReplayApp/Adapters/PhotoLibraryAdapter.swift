@@ -569,8 +569,11 @@ final class PhotoLibraryAdapter: NSObject {
            ["png", "webp", "gif", "bmp"].contains(where: type.contains) {
             origin = .savedFromWeb
         }
-        guard readingHeader else { return (nil, origin, nil) }
         let name = file?.originalFilename ?? ""
+        if header == nil, ReplayMark.isDrawn(
+            named: name, width: asset.pixelWidth, height: asset.pixelHeight, isPlaced: asset.location != nil
+        ) { origin = .madeByReplay }
+        guard readingHeader else { return (nil, origin, nil) }
         if header?.madeByReplay == true
             || header?.hasMake == false && ReplayMark.isNamed(name) {
             origin = .madeByReplay

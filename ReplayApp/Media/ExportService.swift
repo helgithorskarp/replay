@@ -57,7 +57,8 @@ protocol ShareSource: Sendable {
     func sharedPicture(
         assetID: String, longestSide: Double, progress: @escaping Progress
     ) async throws -> CGImage
-    /// When a clip was filmed, and the time zone it was filmed in.
+    /// When it was taken, and the time zone it was taken in. Photos knows a date that
+    /// somebody put right, and the file does not.
     func sharedDay(assetID: String) async -> (date: Date, zone: TimeZone)?
 }
 
@@ -198,7 +199,8 @@ actor ExportService {
         case let .photo(id):
             let data = try await source.sharedPhoto(assetID: id) { progress($0 * 0.95) }
             try Task.checkCancellation()
-            guard let copy = SharedPhotoFile.make(from: data) else {
+            let day = await source.sharedDay(assetID: id)
+            guard let copy = SharedPhotoFile.make(from: data, taken: day) else {
                 throw ShareError.failed
             }
             let url = base.appendingPathExtension(for: copy.type)
@@ -302,11 +304,15 @@ actor ExportService {
             Date.ISO8601FormatStyle(timeZone: day?.zone ?? .current).year().month().day()
                 .time(includingFractionalSeconds: false).timeZone(separator: .omitted)
         )
-        // The camera's own words are better, if they have the hour and the zone.
+        // The camera's own words are better, if they have the hour and the zone, and if nobody
+        // has put the day right in Photos.
         for item in (try? await file.load(.metadata)) ?? []
         where item.commonKey == .commonKeyCreationDate {
-            if let words = try? await item.load(.stringValue),
-               words.contains(/T.+([+-]\d\d:?\d\d|Z)$/) { written = words }
+            guard let words = try? await item.load(.stringValue),
+                  words.contains(/T.+([+-]\d\d:?\d\d|Z)$/) else { continue }
+            if let day, let own = try? await item.load(.dateValue),
+               abs(own.timeIntervalSince(day.date)) >= 60 { continue }
+            written = words
         }
         let own = (try? await asset.load(.metadata)) ?? []
         let kept = AVMetadataItem.metadataItems(from: own, filteredBy: .forSharing())
@@ -381,6 +387,13 @@ actor ExportService {
         )
     }
 
+    /// Whether a page can be drawn as large as this: as wide as any, or so narrow and high
+    /// that the number of its pixels ends it. Either side is rounded.
+    static func isAsLargeAsAPage(width: Int, height: Int) -> Bool {
+        let over = Double(width * height) - pagePixels, rounding = Double(width + height)
+        return width == Int(pageWidth) ? over <= rounding : width < Int(pageWidth) && abs(over) <= rounding
+    }
+
     private func draw(
         _ page: SharedPage, from source: any ShareSource,
         progress: @escaping ShareSource.Progress
@@ -435,8 +448,10 @@ actor ExportService {
 
     static func write(_ image: CGImage, at base: URL) throws -> URL {
         let url = base.appendingPathExtension("jpg")
-        guard let destination = CGImageDestinationCreateWithURL(
-            url as CFURL, UTType.jpeg.identifier as CFString, 1, nil
+        // Not straight into the file: ImageIO does not say that there was no room for it.
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            data, UTType.jpeg.identifier as CFString, 1, nil
         ) else { throw ShareError.failed }
         var properties = ReplayMark.properties
         properties[kCGImageDestinationLossyCompressionQuality] = 0.93
@@ -444,6 +459,7 @@ actor ExportService {
         guard CGImageDestinationFinalize(destination) else {
             throw ShareError.failed
         }
+        try (data as Data).write(to: url)
         return url
     }
 }

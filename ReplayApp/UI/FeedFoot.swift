@@ -156,7 +156,7 @@ private struct ShareButton: View {
                 .transition(.opacity)
             } else if pages.indices.contains(page) {
                 ShareMenu(
-                    postID: post.id, page: page,
+                    post: post, page: page,
                     kind: model.sharePageKind(of: pages[page]), pages: pages.count,
                     everything: pages.count > 1 ? model.shareWords(for: pages) : nil
                 ) { model.share(post, page: page, scope: $0) }
@@ -173,8 +173,8 @@ private struct ShareButton: View {
 
 /// Compared by what it says and sends, because the feed redraws whenever the
 /// library behind it moves on, and a menu rebuilt under a finger loses the tap.
-private struct ShareMenu: View, Equatable {
-    let postID: String
+struct ShareMenu: View, Equatable {
+    let post: PostSpec
     let page: Int
     let kind: AppModel.SharePageKind
     let pages: Int
@@ -183,7 +183,10 @@ private struct ShareMenu: View, Equatable {
     let share: (AppModel.ShareScope) -> Void
 
     nonisolated static func == (a: Self, b: Self) -> Bool {
-        a.postID == b.postID && a.page == b.page && a.kind == b.kind
+        // Its song and its rank can change behind it, and neither is sent.
+        var post = b.post
+        (post.trackID, post.cohesionScore) = (a.post.trackID, a.post.cohesionScore)
+        return a.post == post && a.page == b.page && a.kind == b.kind
             && a.pages == b.pages && a.everything == b.everything
     }
 

@@ -59,6 +59,125 @@ final class ShareExportTests: XCTestCase {
         }
     }
 
+    private static func taken(
+        _ words: String?, offsets: [CFString: String] = [:]
+    ) -> [String: Any] {
+        var exif: [CFString: Any] = offsets
+        exif[kCGImagePropertyExifDateTimeOriginal] = words
+        return [
+            kCGImagePropertyExifDictionary as String: exif,
+            kCGImagePropertyTIFFDictionary as String: [kCGImagePropertyTIFFMake: "Maker"],
+        ]
+    }
+
+    private static func exif(_ data: Data) throws -> [CFString: Any] {
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+        XCTAssertTrue(SharedPhotoFile.isClean(source))
+        let all = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        return try XCTUnwrap(all?[kCGImagePropertyExifDictionary] as? [CFString: Any])
+    }
+
+    /// Without it Photos takes the hour for one of the zone the copy is saved in, and the
+    /// copy is another picture, hours away from the first.
+    func testAPhotographKeepsTheTimeZoneItWasTakenIn() throws {
+        let offsets = [
+            kCGImagePropertyExifOffsetTimeOriginal: "+09:00",
+            kCGImagePropertyExifOffsetTimeDigitized: "+05:30",
+            kCGImagePropertyExifOffsetTime: "-03:00",
+        ]
+        for type in [UTType.jpeg, .heic, .png, .tiff] {
+            let original = try Self.photograph(
+                type: type, properties: Self.taken("2025:07:04 10:00:00", offsets: offsets)
+            )
+            let sent = try Self.exif(try XCTUnwrap(SharedPhotoFile.make(from: original)).data)
+            XCTAssertEqual(
+                sent[kCGImagePropertyExifDateTimeOriginal] as? String, "2025:07:04 10:00:00",
+                type.identifier
+            )
+            for (key, words) in offsets {
+                XCTAssertEqual(sent[key] as? String, words, "\(type.identifier) \(key)")
+            }
+        }
+    }
+
+    private func sentPhotograph(
+        _ original: Data, library day: (date: Date, zone: TimeZone)?
+    ) async throws -> Data {
+        let files = try await ExportService().export(
+            [.photo(assetID: "a")], from: TestSource(photos: ["a": original], day: day),
+            named: UUID().uuidString, into: folder
+        )
+        return try Data(contentsOf: try XCTUnwrap(files.first))
+    }
+
+    /// Photos keeps a date that somebody put right beside the file and not in it. The sheet and
+    /// the name say that day, and so does what is sent.
+    func testADatePutRightInPhotosIsInTheFile() async throws {
+        let original = kCGImagePropertyExifOffsetTimeOriginal
+        let tokyo = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let london = try XCTUnwrap(TimeZone(identifier: "Europe/London"))
+        func date(_ words: String) throws -> Date { try Date(words, strategy: .iso8601) }
+        let cases: [(String, [CFString: String], String, TimeZone, String, String)] = [
+            ("years off", [:], "2019-08-03T09:30:00Z", london, "2019:08:03 10:30:00", "+01:00"),
+            ("years off, with its zone", [original: "+09:00", kCGImagePropertyExifOffsetTime: "-03:00"],
+             "2019-08-03T01:30:00Z", tokyo, "2019:08:03 10:30:00", "+09:00"),
+            // It has no place, so the library knows no zone but that of the phone.
+            ("far from home", [original: "+09:00"],
+             "2019-08-03T01:30:00Z", london, "2019:08:03 10:30:00", "+09:00"),
+            // January in the file, August in truth.
+            ("another time of the year", [original: "+00:00"],
+             "2019-08-03T09:30:00Z", london, "2019:08:03 10:30:00", "+01:00"),
+            ("an hour off, with its zone", [original: "+00:00"],
+             "2001-01-03T05:05:06Z", london, "2001:01:03 05:05:06", "+00:00"),
+            ("twenty minutes off", [:], "2001-01-03T04:25:06Z", london, "2001:01:03 04:25:06", "+00:00"),
+        ]
+        for type in [UTType.jpeg, .heic, .png, .tiff] {
+            for (name, offsets, library, zone, words, offset) in cases {
+                let photo = try Self.photograph(
+                    type: type, properties: Self.taken("2001:01:03 04:05:06", offsets: offsets)
+                )
+                let sent = try await sentPhotograph(photo, library: (try date(library), zone))
+                let exif = try Self.exif(sent), name = "\(type.identifier), \(name)"
+                XCTAssertEqual(exif[kCGImagePropertyExifDateTimeOriginal] as? String, words, name)
+                XCTAssertEqual(exif[original] as? String, offset, name)
+                // The zone of the wrong day is not left beside it.
+                XCTAssertNil(exif[kCGImagePropertyExifOffsetTime], name)
+                XCTAssertNil(sent.range(of: Data("2001:01:03 04:05:06".utf8)), name)
+                if type == .heic { XCTAssertEqual(try Self.pixels(of: photo), try Self.pixels(of: sent), name) }
+            }
+        }
+    }
+
+    func testAPhotographNobodyCorrectedGoesOutAsItWas() async throws {
+        let original = kCGImagePropertyExifOffsetTimeOriginal
+        let taken = Date(timeIntervalSince1970: 978_494_706) // 2001-01-03 04:05:06 in Greenwich
+        let paris = try XCTUnwrap(TimeZone(identifier: "Europe/Paris"))
+        let cases: [(String, String?, [CFString: String], Double)] = [
+            ("its zone is known", "2001:01:03 04:05:06", [original: "+09:00"], -9),
+            ("half a second later", "2001:01:03 04:05:06", [original: "+09:00"], -9 + 0.5 / 3_600),
+            // Photos took the hour for one of some zone, and nobody knows which.
+            ("Greenwich", "2001:01:03 04:05:06", [:], 0),
+            ("Nepal", "2001:01:03 04:05:06", [:], -5.75),
+            ("Kiribati", "2001:01:03 04:05:06", [:], -14),
+            ("Baker Island", "2001:01:03 04:05:06", [:], 12),
+            // That is where it was edited.
+            ("only the zone of the file", "2001:01:03 04:05:06", [kCGImagePropertyExifOffsetTime: "+02:00"], 8),
+            ("no date at all", nil, [:], 90_000),
+            ("a clock that was never set", "0000:00:00 00:00:00", [:], 90_000),
+        ]
+        for type in [UTType.jpeg, .heic] {
+            for (name, words, offsets, hours) in cases {
+                let photo = try Self.photograph(
+                    type: type, properties: Self.taken(words, offsets: offsets)
+                )
+                let sent = try await sentPhotograph(
+                    photo, library: (taken.addingTimeInterval(hours * 3_600), paris)
+                )
+                XCTAssertEqual(sent, SharedPhotoFile.make(from: photo)?.data, "\(type.identifier), \(name)")
+            }
+        }
+    }
+
     func testHeicIsNotCompressedAgain() throws {
         let original = try Self.photograph(type: .heic)
         let copy = try XCTUnwrap(SharedPhotoFile.make(from: original))
@@ -373,6 +492,9 @@ final class ShareExportTests: XCTestCase {
         try bytes.write(to: mp4)
         let zone = try XCTUnwrap(TimeZone(identifier: "Asia/Kolkata"))
         let library = (date: filmed, zone: zone)
+        // Somebody has put the day right in Photos.
+        let right = (date: filmed.addingTimeInterval(400 * 86_400), zone: zone)
+        let rightWords = "2002-03-10T09:35:06+0530"
 
         let cases: [(String, URL, Bool, (date: Date, zone: TimeZone)?, String?)] = [
             ("its own field", own, false, nil, written),
@@ -382,6 +504,9 @@ final class ShareExportTests: XCTestCase {
             ("the header, slow motion", plain, true, nil, nil),
             ("the header, known to the library", plain, false, library, written),
             ("an MP4", mp4, false, library, written),
+            ("its own field, known to the library", own, false, library, written),
+            ("its own field, put right", own, false, right, rightWords),
+            ("its own field, put right, slow motion", own, true, right, rightWords),
         ]
         for (name, url, isSlow, day, words) in cases {
             let files = try await ExportService().export(
@@ -391,7 +516,7 @@ final class ShareExportTests: XCTestCase {
             let file = try XCTUnwrap(files.first)
             let asset = AVURLAsset(url: file)
             let date = try await asset.load(.creationDate)?.load(.dateValue)
-            XCTAssertEqual(date, filmed, name)
+            XCTAssertEqual(date, day?.date ?? filmed, name)
             let sent = try Data(contentsOf: file)
             if let words { XCTAssertNotNil(sent.range(of: Data(words.utf8)), name) }
             let isPlaced = try await ExportService.namesAPlace(asset)
@@ -878,6 +1003,76 @@ final class ShareExportTests: XCTestCase {
         XCTAssertEqual(said(noNetwork, isInICloud: false), .inCloud)
         XCTAssertEqual(said(nil, isInICloud: false), .failed)
         XCTAssertEqual(said(CocoaError(.fileReadUnknown) as NSError, isInICloud: false), .failed)
+    }
+
+    /// A page that cannot be written says why, as a photograph does: on a full phone it is
+    /// no help to try again in a moment.
+    func testAPageThatCannotBeWrittenSaysWhy() throws {
+        let image = try XCTUnwrap(Self.context(width: 40, height: 40)?.makeImage())
+        let nowhere = folder.appending(path: "gone").appending(path: "page")
+        XCTAssertThrowsError(try ExportService.write(image, at: nowhere)) { error in
+            XCTAssertEqual((error as? CocoaError)?.code, .fileNoSuchFile, "\(error)")
+        }
+        let written = try ExportService.write(image, at: folder.appending(path: "page"))
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(written as CFURL, nil))
+        let all = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        XCTAssertTrue(ReplayMark.isPresent(in: all ?? [:]))
+    }
+
+    /// What is drawn is known by its name and its size, whatever its shape.
+    func testEveryDrawnFileIsKnownWithoutOpeningIt() async throws {
+        func picture(_ id: String, _ x: Double, _ y: Double, _ width: Double, _ height: Double) -> PagePicture {
+            PagePicture(assetID: id, x: x, y: y, width: width, height: height, crop: .full)
+        }
+        let pages = [
+            [picture("red", 0, 90, 402, 301), picture("green", 0, 393, 402, 268)],
+            [picture("red", 0, 0, 440, 477), picture("green", 0, 479, 440, 477)],
+            [picture("red", 13, 400, 187.3, 140.5), picture("green", 202.3, 400, 187.3, 140.5)],
+            // So narrow that it is the number of its pixels that ends it.
+            [picture("red", 110, 11, 171.7, 401), picture("green", 110, 414, 171.7, 433)],
+        ].map { ShareItem.page(SharedPage(pictures: $0, mount: PlateColor(red: 0, green: 0, blue: 0))) }
+        let post = ShareItem.post(Self.post([Self.filling("red")]))
+        for item in pages + [post] {
+            let files = try await ExportService().export(
+                [item], from: TestSource(), named: "Manstu 2001-02-03", into: folder
+            )
+            let file = try XCTUnwrap(files.first)
+            let source = try XCTUnwrap(CGImageSourceCreateWithURL(file as CFURL, nil))
+            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            XCTAssertTrue(ReplayMark.isDrawn(
+                named: file.lastPathComponent, width: image.width, height: image.height, isPlaced: false
+            ), "\(image.width) x \(image.height)")
+        }
+    }
+
+    /// The earth is as large as a post, and is known by that.
+    @MainActor
+    func testTheEarthIsAsLargeAsAPost() {
+        XCTAssertEqual(EarthPicture.size.width * EarthPicture.scale, SharedPost.glass.width * SharedPost.scale)
+        XCTAssertEqual(EarthPicture.size.height * EarthPicture.scale, SharedPost.glass.height * SharedPost.scale)
+    }
+
+    /// The menu is made anew when its post says or shows something else, and not because the
+    /// feed behind it was drawn again.
+    @MainActor
+    func testTheMenuSendsThePostAsItIsNow() {
+        let post = PostSpec(
+            id: "post", archetype: .heroShot, orderedAssetIDs: ["a", "b"], cropRects: [:],
+            headline: "Oslo", subhead: "", trackID: "", seed: 1,
+            provenance: PostProvenance(lens: .hero, clusterID: "", candidateID: ""), cohesionScore: 1
+        )
+        func menu(_ post: PostSpec, page: Int = 0) -> ShareMenu {
+            ShareMenu(post: post, page: page, kind: .page, pages: 1, everything: nil) { _ in }
+        }
+        XCTAssertTrue(menu(post) == menu(post))
+        XCTAssertFalse(menu(post) == menu(post, page: 1))
+        var words = post, pictures = post, song = post
+        words.headline = "Bergen"
+        pictures.orderedAssetIDs = ["a", "c"]
+        song.trackID = "another"
+        XCTAssertFalse(menu(post) == menu(words), "its words")
+        XCTAssertFalse(menu(post) == menu(pictures), "its pictures")
+        XCTAssertTrue(menu(post) == menu(song), "nothing that is sent")
     }
 
     func testProgressOnlyRises() async throws {

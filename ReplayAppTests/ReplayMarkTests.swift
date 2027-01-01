@@ -31,6 +31,34 @@ final class ReplayMarkTests: XCTestCase {
         }
     }
 
+    /// Where nobody opens the file, as with one that lies in iCloud, Photos still knows the
+    /// name and the size. Both together say that it is a page, and never the name alone.
+    func testAPageIsKnownWithoutOpeningItsFile() {
+        func isDrawn(_ name: String, _ width: Int, _ height: Int, isPlaced: Bool = false) -> Bool {
+            ReplayMark.isDrawn(named: name, width: width, height: height, isPlaced: isPlaced)
+        }
+        // A page of several photographs, in the sizes its shape can give it.
+        for height in [1_728, 4_608, 6_675, 7_812] {
+            XCTAssertTrue(isDrawn("Manstu 2025-07-04.jpg", 3_072, height), "\(height)")
+        }
+        XCTAssertTrue(isDrawn("Manstu 2025-07-04.jpg", 2_309, 10_394), "a narrow column")
+        XCTAssertTrue(isDrawn("Replay 2025-07-04 (1).jpg", 3_072, 6_675), "before the new name")
+        // A post and the earth.
+        XCTAssertTrue(isDrawn("Manstu 2025-07-04 03.jpg", 1_080, 1_920))
+        XCTAssertTrue(isDrawn("Manstu.jpg", 1_080, 1_920))
+        // Photographs that were shared have the name as well, and are somebody's own.
+        for (width, height) in [(4_032, 3_024), (3_024, 4_032), (5_712, 4_284), (4_000, 6_000),
+                                (6_000, 4_000), (2_048, 1_536), (1_920, 1_080), (3_072, 9_000)] {
+            XCTAssertFalse(isDrawn("Manstu 2025-07-04.jpg", width, height), "\(width) x \(height)")
+        }
+        // One taken upright by a phone whose pictures are as wide as a page: a shared
+        // photograph ends in jpeg, a drawn page in jpg.
+        XCTAssertFalse(isDrawn("Manstu 2025-07-04.jpeg", 3_072, 4_080))
+        XCTAssertFalse(isDrawn("IMG_0001.JPG", 3_072, 6_675))
+        XCTAssertFalse(isDrawn("", 1_080, 1_920))
+        XCTAssertFalse(isDrawn("Manstu 2025-07-04.jpg", 3_072, 6_675, isPlaced: true), "no drawn page has a place")
+    }
+
     /// Saves files to Photos under the name they are shared with, and asks the
     /// app where each came from. The files stay in that library, so it only
     /// runs when asked to, in a simulator that lets the app in:

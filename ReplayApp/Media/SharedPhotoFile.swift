@@ -1,12 +1,13 @@
 import CoreImage
 import Foundation
 import ImageIO
+import ReplayCore
 import UniformTypeIdentifiers
 
 /// A photograph's own file, with everything private taken out of it.
 ///
-/// What stays is a short list: the date it was taken, the camera, the exposure,
-/// which way up it is. Location, names, captions, keywords, face regions, serial
+/// What stays is a short list: the date it was taken and its time zone, the camera,
+/// the exposure, which way up it is. Location, names, captions, keywords, face regions, serial
 /// numbers and the camera's private notes are not on it, so a field nobody has
 /// heard of yet is dropped as well.
 enum SharedPhotoFile {
@@ -18,16 +19,21 @@ enum SharedPhotoFile {
     /// Without recompressing whenever the format allows it. The pixels are only
     /// encoded again when ImageIO cannot rewrite the file in place, or when
     /// doing so would lose the brightness of an HDR photograph.
-    static func make(from data: Data) -> Copy? {
+    ///
+    /// - Parameter day: when it was taken, as the library has it. Somebody may have put that
+    ///   right, and Photos does not write it into the file.
+    static func make(from data: Data, taken day: (date: Date, zone: TimeZone)? = nil) -> Copy? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let identifier = CGImageSourceGetType(source),
               let type = UTType(identifier as String),
               CGImageSourceGetCount(source) > 0
         else { return nil }
+        let date = day.flatMap { correctedDate(of: source, to: $0.date, in: $0.zone) }
         // Even a photograph that looks clean is rewritten: ImageIO does not
         // mention comments or a camera's own blocks, but it leaves them behind.
         // It also leaves the old words of a TIFF, inside the new file.
-        if type != .tiff, let copy = losslessCopy(of: source, data: data, type: type) {
+        // A PNG keeps its old date beside the new one.
+        if type != .tiff, type != .png || date == nil, let copy = losslessCopy(of: source, data: data, type: type, date: date) {
             let trimmed = type == .png ? withoutNotes([UInt8](copy)) : copy
             if headroom(of: trimmed) > headroom(of: data) * 0.98 {
                 return Copy(data: trimmed, type: type)
@@ -45,7 +51,7 @@ enum SharedPhotoFile {
         // file. Less bright is better than nothing.
         let maps = [kCGImageAuxiliaryDataTypeHDRGainMap, kCGImageAuxiliaryDataTypeISOGainMap]
         for kinds in [maps, [maps[0]], [maps[1]], []] {
-            if let copy = encodedCopy(of: source, type: type, gainMaps: kinds) {
+            if let copy = encodedCopy(of: source, type: type, gainMaps: kinds, date: date) {
                 return copy
             }
         }
@@ -54,8 +60,11 @@ enum SharedPhotoFile {
 
     // MARK: What may stay
 
-    private static let kept = [
-        "photoshop:DateCreated", "tiff:Make", "tiff:Model",
+    private static let taken = "photoshop:DateCreated", takenOffset = "exif:OffsetTimeOriginal"
+    /// Photos reads the hour in the zone beside it, or else in that of whoever saves the file.
+    private static let dates = [taken, takenOffset, "exif:OffsetTimeDigitized", "exif:OffsetTime"]
+    private static let kept = dates + [
+        "tiff:Make", "tiff:Model",
         "exif:ExposureTime", "exif:FNumber", "exif:ISOSpeedRatings",
         "exif:FocalLength", "exif:FocalLenIn35mmFilm", "exifEX:LensModel",
     ]
@@ -104,17 +113,55 @@ enum SharedPhotoFile {
         }
     }
 
+    /// What to write in place of the file's own date, if somebody put it right in Photos.
+    ///
+    /// Without a zone in the file Photos took its hour for one of some zone, and nobody knows
+    /// which. So a date that any zone explains is left as it is, and so is a file without one.
+    private static func correctedDate(
+        of source: CGImageSource, to date: Date, in zone: TimeZone
+    ) -> [String: String]? {
+        let properties = CGImageSourceCopyPropertiesAtIndex(
+            source, CGImageSourceGetPrimaryImageIndex(source), nil
+        ) as? [CFString: Any]
+        let clock = DateFormatter()
+        clock.locale = Locale(identifier: "en_US_POSIX")
+        clock.timeZone = .gmt
+        clock.dateFormat = "yyyy:MM:dd HH:mm:ss"
+        guard let exif = properties?[kCGImagePropertyExifDictionary] as? [CFString: Any],
+              let words = exif[kCGImagePropertyExifDateTimeOriginal] as? String,
+              let hour = clock.date(from: words) else { return nil }
+        let original = kCGImagePropertyExifOffsetTimeOriginal
+        let own = exif[original].flatMap { HeaderClock.minutes(exif: [original: $0]) }.map { $0 * 60 }
+        // How far ahead of Greenwich its clock was, if the library is right.
+        let ahead = hour.timeIntervalSince(date), quarter = (ahead / 900).rounded() * 900
+        let isExplained = own.map { abs(ahead - Double($0)) < 60 }
+            ?? (abs(ahead - quarter) < 60 && (-12 * 3_600...14 * 3_600).contains(quarter))
+        guard !isExplained else { return nil }
+        // The zone of its place, or that of the phone. Where that was not the one of the
+        // file, the file knows better where it was taken.
+        var seconds = zone.secondsFromGMT(for: date)
+        if let own, zone.secondsFromGMT(for: hour.addingTimeInterval(-Double(own))) != own { seconds = own }
+        clock.timeZone = TimeZone(secondsFromGMT: seconds / 60 * 60)
+        clock.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+        let written = clock.string(from: date)
+        clock.dateFormat = "xxx"
+        return [taken: written, takenOffset: clock.string(from: date)]
+    }
+
     private static func keptMetadata(
-        of source: CGImageSource, at index: Int
+        of source: CGImageSource, at index: Int, date: [String: String]?
     ) -> CGMutableImageMetadata {
         let metadata = CGImageMetadataCreateMutable()
         if let original = CGImageSourceCopyMetadataAtIndex(source, index, nil) {
-            for path in kept {
+            for path in kept where date == nil || !dates.contains(path) {
                 guard let tag = CGImageMetadataCopyTagWithPath(
                     original, nil, path as CFString
                 ) else { continue }
                 CGImageMetadataSetTagWithPath(metadata, nil, path as CFString, tag)
             }
+        }
+        for (path, words) in date ?? [:] {
+            CGImageMetadataSetValueWithPath(metadata, nil, path as CFString, words as CFString)
         }
         // Always there: ImageIO reads an empty set as "change nothing".
         CGImageMetadataSetValueWithPath(
@@ -262,7 +309,7 @@ enum SharedPhotoFile {
     // MARK: Two ways to write it
 
     private static func losslessCopy(
-        of source: CGImageSource, data: Data, type: UTType
+        of source: CGImageSource, data: Data, type: UTType, date: [String: String]?
     ) -> Data? {
         // The short list comes from the photograph as it was, all else from this one.
         guard let plain = type == .jpeg ? withoutPreviews(data) : data,
@@ -275,7 +322,7 @@ enum SharedPhotoFile {
         // excluded, and the short list is written instead of merged.
         let options: [CFString: Any] = [
             kCGImageDestinationMetadata: keptMetadata(
-                of: source, at: CGImageSourceGetPrimaryImageIndex(source)
+                of: source, at: CGImageSourceGetPrimaryImageIndex(source), date: date
             ),
             kCGImageDestinationMergeMetadata: false,
             kCGImageMetadataShouldExcludeXMP: true,
@@ -289,7 +336,7 @@ enum SharedPhotoFile {
     }
 
     private static func encodedCopy(
-        of source: CGImageSource, type: UTType, gainMaps: [CFString]
+        of source: CGImageSource, type: UTType, gainMaps: [CFString], date: [String: String]?
     ) -> Copy? {
         // Only these come out as they went in. Everything else, raw files
         // included, becomes a HEIC that every iPhone app can open.
@@ -334,7 +381,7 @@ enum SharedPhotoFile {
                 options[kCGImagePropertyMakerAppleDictionary] = brightness
             }
             CGImageDestinationAddImageAndMetadata(
-                destination, image, keptMetadata(of: source, at: index),
+                destination, image, keptMetadata(of: source, at: index, date: date),
                 options as CFDictionary
             )
             guard !animated else { continue }
