@@ -767,7 +767,7 @@ final class PassTests: XCTestCase {
     /// beside them.
     func testPicturesThatWaitForICloudLeaveALaneForThePhone() async throws {
         let away = Set((8..<12).map { "old\($0)" })
-        let (model, comes) = try growingFeed((0..<20).map { "old\($0)" }, slow: away)
+        let (model, comes) = try growingFeed((0..<40).map { "old\($0)" }, slow: away)
         model.persisted.checkpoint.copies = away
         DeferredFetchGate.shared.pretended = Self.home
         let thumb = Thumb(on: model, every: 0.2)
