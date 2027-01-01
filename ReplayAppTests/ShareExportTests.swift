@@ -2,6 +2,7 @@
 @preconcurrency import AVFoundation
 import CoreImage
 import ImageIO
+import Photos
 import ReplayCore
 import UniformTypeIdentifiers
 import XCTest
@@ -849,6 +850,34 @@ final class ShareExportTests: XCTestCase {
         XCTAssertEqual(ShareError(ending: CocoaError(.fileWriteOutOfSpace)), .noRoom)
         XCTAssertEqual(ShareError(ending: CocoaError(.fileReadUnknown)), .failed)
         XCTAssertEqual(ShareError(ending: ShareError.gone), .gone)
+    }
+
+    /// The phone is full, and the original is in iCloud. No internet helps with that.
+    func testAPhoneWithoutRoomForAnOriginalSaysSo() {
+        func said(_ error: NSError?, isInICloud: Bool) -> ShareError {
+            ShareError(nothingCame: error, isInICloud: isInICloud)
+        }
+        let noSpace = NSError(
+            domain: PHPhotosErrorDomain, code: PHPhotosError.notEnoughSpace.rawValue
+        )
+        let noNetwork = NSError(
+            domain: PHPhotosErrorDomain, code: PHPhotosError.networkAccessRequired.rawValue
+        )
+        let full = CocoaError(.fileWriteOutOfSpace) as NSError
+        for error in [noSpace, full] {
+            let around = NSError(
+                domain: "CKErrorDomain", code: 1, userInfo: [NSUnderlyingErrorKey: error]
+            )
+            for isInICloud in [true, false] {
+                XCTAssertEqual(said(error, isInICloud: isInICloud), .noRoom)
+                XCTAssertEqual(said(around, isInICloud: isInICloud), .noRoom)
+            }
+        }
+        // And all else is said as before.
+        XCTAssertEqual(said(nil, isInICloud: true), .inCloud)
+        XCTAssertEqual(said(noNetwork, isInICloud: false), .inCloud)
+        XCTAssertEqual(said(nil, isInICloud: false), .failed)
+        XCTAssertEqual(said(CocoaError(.fileReadUnknown) as NSError, isInICloud: false), .failed)
     }
 
     func testProgressOnlyRises() async throws {

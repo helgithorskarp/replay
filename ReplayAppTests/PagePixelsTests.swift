@@ -174,8 +174,8 @@ final class PagePixelsTests: XCTestCase {
 
     private enum Colour { case red, green, blue, none }
 
-    private func colour(_ snapshot: PageSnapshot) -> Colour {
-        let seen = snapshot.colour(x: 100, y: 150)
+    private func colour(_ snapshot: PageSnapshot, at point: CGFloat? = nil) -> Colour {
+        let seen = snapshot.colour(x: point ?? 100, y: point ?? 150)
         let most = max(seen.red, seen.green, seen.blue)
         guard most > 0.3 else { return .none }
         return most == seen.red ? .red : most == seen.green ? .green : .blue
@@ -200,6 +200,49 @@ final class PagePixelsTests: XCTestCase {
             return false
         }
         return seen
+    }
+
+    // MARK: A tile of the wall
+
+    /// The phone keeps 360 by 480 pixels of a photograph that is in iCloud. That does for a
+    /// tile a third of the glass wide, and nobody pays for more of it on a train.
+    func testATileAsksForNoMoreThanTheCopyThePhoneKeeps() async throws {
+        let id = try photograph(.blue)
+        let model = model([[id]])
+        let post = try XCTUnwrap(model.persisted.feedState.queue.first)
+        let scale = UITraitCollection.current.displayScale
+        // Of the largest phone, three across.
+        let tile = CGSize(width: 438 / scale, height: 584 / scale)
+        func isThere(_ width: CGFloat, _ height: CGFloat) -> Bool {
+            DisplayImageCache.shared.entry(
+                assetID: id, targetSize: CGSize(width: width, height: height),
+                contentMode: .aspectFit
+            ) != nil
+        }
+        DisplayImageCache.shared.purge()
+        let seen = try await PageSnapshot.of(
+            WallTile(post: post, size: tile).environment(model), size: tile
+        ) { self.colour($0, at: 20) == .blue }
+        XCTAssertEqual(colour(seen, at: 20), .blue)
+        XCTAssertTrue(isThere(360, 480))
+        XCTAssertFalse(isThere(438, 584))
+    }
+
+    /// Two across, for whoever reads the largest letters, or a single one: the copy would be
+    /// drawn twice as large as it is.
+    func testALargeTileIsAsSharpAsBefore() async throws {
+        let id = try photograph(.blue)
+        let model = model([[id]])
+        let post = try XCTUnwrap(model.persisted.feedState.queue.first)
+        let scale = UITraitCollection.current.displayScale
+        let tile = CGSize(width: 660 / scale, height: 880 / scale)
+        DisplayImageCache.shared.purge()
+        _ = try await PageSnapshot.of(
+            WallTile(post: post, size: tile).environment(model), size: tile
+        ) { self.colour($0, at: 20) == .blue }
+        XCTAssertNotNil(DisplayImageCache.shared.entry(
+            assetID: id, targetSize: CGSize(width: 660, height: 880), contentMode: .aspectFit
+        ))
     }
 
     // MARK: What changed in the library

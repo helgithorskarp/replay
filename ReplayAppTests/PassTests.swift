@@ -2071,6 +2071,38 @@ final class PassTests: XCTestCase {
         XCTAssertTrue(ids.allSatisfy(model.isAwaited))
     }
 
+    /// Hotel Wi-Fi, and somebody taps "Fetch over Wi-Fi" there. Nothing comes, and they are told,
+    /// until it does.
+    func testATapThatBringsNothingSaysThatICloudDidNotAnswer() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, _, ids) = try await libraryModel(6, read: false)
+        // With their prints, or they would be looked at again for them.
+        for id in ids { try? await model.persistence.appendEmbedding(assetID: id, vector: [1, 0]) }
+        model.persisted.checkpoint.copies = Set(ids)
+        model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+        let isDead = OSAllocatedUnfairLock(initialState: true)
+        let pictures = Self.pictures(away: Set(ids))
+        model.picturesToRead.photograph = { id, mayFetch in
+            isDead.withLock { $0 } ? nil : await pictures.photograph(id, mayFetch)
+        }
+        XCTAssertFalse(model.whenTheRestJoins.contains("iCloud didn’t answer"))
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertEqual(model.deferredAssetCount, ids.count)
+        for _ in 0..<2 {
+            let answer = await model.fetchWaitingPhotos()
+            XCTAssertEqual(answer, .started)
+            await ended(model)
+            XCTAssertEqual(model.deferredAssetCount, ids.count)
+            XCTAssertTrue(model.whenTheRestJoins.contains("iCloud didn’t answer"), model.whenTheRestJoins)
+        }
+        isDead.withLock { $0 = false }
+        _ = await model.fetchWaitingPhotos()
+        await ended(model)
+        XCTAssertEqual(model.deferredAssetCount, 0)
+        XCTAssertFalse(model.whenTheRestJoins.contains("iCloud didn’t answer"))
+    }
+
     /// The same Wi-Fi, and its internet is back, which nobody can see. Plugging in the charger is
     /// reason enough to ask again, and all of them come.
     func testTheChargerBringsWhatTheSameWiFiDidNot() async throws {

@@ -163,15 +163,9 @@ struct EmptyFeedView: View {
             )
         case let .inICloud(most):
             guard let hasWiFi else { return nil }
-            let found = most ? "" : "There is no post to show from the ones already here. "
-            // Films of more than ten minutes are not among them, so it is never all the rest.
-            let them = most ? "them" : "more of them"
             return .init(
                 title: most ? "Your photos are in iCloud" : "Some of your photos are in iCloud",
-                detail: found + (hasWiFi
-                    ? "Manstu can fetch \(them) over Wi‑Fi to build your feed. This can take a while."
-                    : "Connect to Wi‑Fi and Manstu can fetch \(them) to build your feed. "
-                        + "A hotspot or Low Data Mode doesn’t count."),
+                detail: model.whatICloudHasForAFeed(most: most, hasWiFi: hasWiFi),
                 action: hasWiFi
                     ? .init("Fetch over Wi‑Fi") { Task { await model.fetchWaitingPhotos() } }
                     : nil,

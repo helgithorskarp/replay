@@ -54,6 +54,9 @@ struct PagePictureView: View {
     /// Whether a hold shows it whole: only a picture with the page to itself.
     var opens = false
     var shade = PageShade.full
+    /// Whether it is a tile of a wall. The copy that the phone keeps of a photograph in iCloud
+    /// does for a small one, and nobody downloads a screenful of them for a few pixels more.
+    var isTile = false
 
     @State private var image: UIImage?
     /// The same with more of its pixels, while two fingers have it larger.
@@ -205,14 +208,23 @@ struct PagePictureView: View {
         model.photoLibrary.liveStage.note(picture.assetID, on: name, isTall: isTall)
     }
 
+    /// So many pixels has the shorter side of the copy (`PictureWay`).
+    private static let copySide: CGFloat = 360
+
     private var wanted: Wanted {
         let size = picture.fetchedSize(on: PageSize(page))
-        return Wanted(
-            assetID: picture.assetID,
-            pixels: CGSize(
-                width: size.width * displayScale, height: size.height * displayScale
-            )
+        var pixels = CGSize(
+            width: size.width * displayScale, height: size.height * displayScale
         )
+        let shorter = min(pixels.width, pixels.height)
+        // One much larger than the copy would be soft.
+        if isTile, shorter > Self.copySide, shorter <= Self.copySide * 1.5 {
+            let scale = Self.copySide / shorter
+            pixels = CGSize(
+                width: (pixels.width * scale).rounded(), height: (pixels.height * scale).rounded()
+            )
+        }
+        return Wanted(assetID: picture.assetID, pixels: pixels)
     }
 
     /// When more pixels are worth a question.

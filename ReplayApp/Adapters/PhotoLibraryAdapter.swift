@@ -1112,25 +1112,10 @@ extension PhotoLibraryAdapter: ShareSource {
         }
         let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
         if let value, !isDegraded { return .success(value) }
-        let error = info?[PHImageErrorKey] as? NSError
-        let isRemote = (info?[PHImageResultIsInCloudKey] as? Bool) ?? false
-        return .failure(
-            isRemote || error.map(Self.isAboutTheNetwork) == true
-                ? ShareError.inCloud : ShareError.failed
-        )
-    }
-
-    nonisolated private static func isAboutTheNetwork(_ error: NSError) -> Bool {
-        if error.domain == PHPhotosErrorDomain {
-            return [
-                PHPhotosError.networkAccessRequired.rawValue,
-                PHPhotosError.networkError.rawValue,
-            ].contains(error.code)
-        }
-        if error.domain == NSURLErrorDomain || error.domain.contains("Cloud")
-            || error.domain.hasPrefix("CK") { return true }
-        return (error.userInfo[NSUnderlyingErrorKey] as? NSError)
-            .map(isAboutTheNetwork) ?? false
+        return .failure(ShareError(
+            nothingCame: info?[PHImageErrorKey] as? NSError,
+            isInICloud: (info?[PHImageResultIsInCloudKey] as? Bool) ?? false
+        ))
     }
 }
 

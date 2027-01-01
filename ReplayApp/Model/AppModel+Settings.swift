@@ -50,14 +50,31 @@ extension AppModel {
         return Self.counted(deferredAssetCount, photos: kinds.photos, videos: kinds.videos)
     }
 
+    private static let iCloudIsSilent = "iCloud didn’t answer. Check your Wi‑Fi, or try again later."
+
     /// "1,109 photos are only in iCloud", and when that will change.
     var whenTheRestJoins: String {
         let isOne = deferredAssetCount == 1
+        if iCloudDidNotAnswer {
+            return "\(waitingInICloud) \(isOne ? "is" : "are") only in iCloud, and \(Self.iCloudIsSilent)"
+        }
         let when = joinByThemselves
             ? "when you’re on Wi‑Fi"
             : storageIsFull ? "when you ask" : "on Wi‑Fi while your iPhone charges, or when you ask"
         return "\(waitingInICloud) \(isOne ? "is" : "are") only in iCloud. "
             + "Manstu looks through \(isOne ? "it" : "them") \(when)."
+    }
+
+    /// Under the title of the page without a post, while photographs are in iCloud.
+    func whatICloudHasForAFeed(most: Bool, hasWiFi: Bool) -> String {
+        let found = most ? "" : "There is no post to show from the ones already here. "
+        // Films of more than ten minutes are not among them, so it is never all the rest.
+        let them = most ? "them" : "more of them"
+        if hasWiFi, iCloudDidNotAnswer { return found + Self.iCloudIsSilent }
+        return found + (hasWiFi
+            ? "Manstu can fetch \(them) over Wi‑Fi to build your feed. This can take a while."
+            : "Connect to Wi‑Fi and Manstu can fetch \(them) to build your feed. "
+                + "A hotspot or Low Data Mode doesn’t count.")
     }
 
     /// The last line of the feed. One photograph in ten is worth a word there; fewer

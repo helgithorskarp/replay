@@ -1386,6 +1386,47 @@ final class ReachTests: XCTestCase {
 
     // MARK: What is said
 
+    /// Hotel Wi-Fi. Somebody taps "Fetch over Wi-Fi", waits, and nothing has come: the same
+    /// button with the same promise would have them tap again and again.
+    @MainActor
+    func testSomebodyIsToldThatICloudDidNotAnswer() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = makeWaitingModel()
+        let promise = model.whenTheRestJoins
+        let offer = model.whatICloudHasForAFeed(most: true, hasWiFi: true)
+        func isTold() -> Bool {
+            model.whenTheRestJoins.contains("iCloud didn’t answer")
+                && model.whatICloudHasForAFeed(most: true, hasWiFi: true).contains("iCloud didn’t answer")
+        }
+        XCTAssertFalse(isTold())
+        model.askedICloudAtChange = DeferredFetchGate.shared.changes
+        for at in 0..<AppModel.failedFetchesInARow { model.noteFetch(of: "\(at)", came: false) }
+        XCTAssertTrue(isTold(), model.whenTheRestJoins)
+        XCTAssertTrue(model.whenTheRestJoins.hasPrefix("1 photo is only in iCloud"))
+        XCTAssertTrue(
+            model.whatICloudHasForAFeed(most: true, hasWiFi: false).contains("Connect to Wi‑Fi"),
+            "without Wi-Fi that comes first"
+        )
+        // Another network, and what was said of the last one is over.
+        DeferredFetchGate.shared.pretended = Self.underground
+        DeferredFetchGate.shared.pretended = Self.home
+        XCTAssertEqual(model.whenTheRestJoins, promise)
+        XCTAssertEqual(model.whatICloudHasForAFeed(most: true, hasWiFi: true), offer)
+    }
+
+    /// Some came and a few did not: that is those photographs' fault.
+    @MainActor
+    func testICloudIsNotBlamedForAFewThatDidNotCome() {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = makeWaitingModel()
+        let promise = model.whenTheRestJoins
+        model.askedICloudAtChange = DeferredFetchGate.shared.changes
+        model.noteFetch(of: "came", came: true)
+        model.askedICloudAtChange = DeferredFetchGate.shared.changes
+        for id in ["a", "b", "c"] { model.noteFetch(of: id, came: false) }
+        XCTAssertEqual(model.whenTheRestJoins, promise)
+    }
+
     @MainActor
     func testWhatIsSaidAboutTheRestIsTrueNow() {
         let model = makeModel((0..<20).map(String.init), copies: [], cloud: Cloud())

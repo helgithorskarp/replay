@@ -89,6 +89,34 @@ enum ShareError: Error, Equatable {
             ?? (AppModel.isOutOfRoom(error) ? .noRoom : .failed)
     }
 
+    /// Photos handed nothing over, and this is all it said. An original that has no room on a
+    /// full phone is in iCloud as well, and no internet helps with that.
+    init(nothingCame error: NSError?, isInICloud: Bool) {
+        self = if error.map(Self.isAboutRoom) == true { .noRoom } else {
+            isInICloud || error.map(Self.isAboutTheNetwork) == true ? .inCloud : .failed
+        }
+    }
+
+    private static func isAboutRoom(_ error: NSError) -> Bool {
+        error.domain == PHPhotosErrorDomain
+            && error.code == PHPhotosError.notEnoughSpace.rawValue
+            || AppModel.isOutOfRoom(error)
+            || (error.userInfo[NSUnderlyingErrorKey] as? NSError).map(isAboutRoom) == true
+    }
+
+    private static func isAboutTheNetwork(_ error: NSError) -> Bool {
+        if error.domain == PHPhotosErrorDomain {
+            return [
+                PHPhotosError.networkAccessRequired.rawValue,
+                PHPhotosError.networkError.rawValue,
+            ].contains(error.code)
+        }
+        if error.domain == NSURLErrorDomain || error.domain.contains("Cloud")
+            || error.domain.hasPrefix("CK") { return true }
+        return (error.userInfo[NSUnderlyingErrorKey] as? NSError)
+            .map(isAboutTheNetwork) ?? false
+    }
+
     /// Said only when it can help: nobody is told to try again for a photo
     /// that is not there.
     func words(isOne: Bool) -> (title: String, message: String) {

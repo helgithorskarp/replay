@@ -212,6 +212,15 @@ extension AppModel {
         if fetchesFailedInARow >= Self.failedFetchesInARow { indexingAllowsNetworkFetch = false }
     }
 
+    /// Nothing came when iCloud was asked the last time, or nothing any more, and it is still
+    /// the same network. The next try starts from the beginning, and another network has one.
+    var iCloudDidNotAnswer: Bool {
+        guard !isIndexing, askedICloudAtChange == DeferredFetchGate.shared.changes else { return false }
+        return fetchesFailedInARow >= Self.failedFetchesInARow || fetchesToRead.connectionIsDead
+            || !picturesNobodyGot.isAnswered
+                && (fetchesFailedInARow > 0 || !picturesNobodyGot.ids.isEmpty)
+    }
+
     /// Behind the lock screen iCloud answers nobody, and when the app wakes up all the
     /// answers are late at once. That is no photograph's fault, and it says nothing about
     /// the connection.

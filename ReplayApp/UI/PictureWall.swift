@@ -49,7 +49,8 @@ struct WallTile: View {
         Group {
             if let picture = model.tilePicture(of: post, size: size) {
                 PagePictureView(
-                    picture: picture, page: size, shade: PageShade(top: 0, bottom: 0)
+                    picture: picture, page: size, shade: PageShade(top: 0, bottom: 0),
+                    isTile: true
                 )
             } else {
                 Color.clear
