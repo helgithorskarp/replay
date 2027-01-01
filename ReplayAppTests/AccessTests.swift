@@ -6,6 +6,9 @@ import XCTest
 /// Somebody lets the app see a few photographs first, and later all of them.
 @MainActor
 final class AccessTests: XCTestCase {
+    /// A run that was stopped halfway leaves its library behind.
+    override func setUp() async throws { try await tearDown() }
+
     override func tearDown() async throws {
         DeferredFetchGate.shared.pretended = nil
         PretendPhone.removeLibraryFile()

@@ -22,6 +22,7 @@ final class SmallStepsTests: XCTestCase {
         ]
 
     override func setUp() async throws {
+        PretendPhone.removeLibraryFile()
         for key in Self.keys { before[key] = UserDefaults.standard.object(forKey: key) }
         for key in Self.lessons { FeedLesson.learnt(key) }
         UserDefaults.standard.set("", forKey: AppModel.resumePostIDDefaultsKey)

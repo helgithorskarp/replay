@@ -9,6 +9,8 @@ import XCTest
 /// of the environment (`PhoneState`), and most of them change while the app is at work.
 @MainActor
 final class PhoneStateTests: XCTestCase {
+    override func setUp() async throws { try await tearDown() }
+
     override func tearDown() async throws {
         PhoneState.tell()
         DeferredFetchGate.shared.pretended = nil

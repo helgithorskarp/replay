@@ -17,6 +17,8 @@ final class PassTests: XCTestCase {
         hasUnmeteredNetwork: false, hasExternalPower: false, hasEnoughBattery: true
     )
 
+    override func setUp() async throws { try await tearDown() }
+
     override func tearDown() async throws {
         DeferredFetchGate.shared.pretended = nil
         PretendPhone.removeLibraryFile()
