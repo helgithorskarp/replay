@@ -126,12 +126,17 @@ struct Life {
         let output = run(whole)
         let feed = output.state.queue
         let loved = Set(library.assets.filter(\.isFavorite).map(\.stableID))
+        let junk = Set(output.decisions.filter {
+            if case .junk = $0.disposition { true } else { false }
+        }.map(\.assetID))
         for (place, post) in kept.enumerated() {
             let now = feed.indices.contains(place) && feed[place].id == post.id ? feed[place].orderedAssetIDs : []
             let isShown = reveal.revealedPostIDs.contains(post.id)
             let more = Set(now).subtracting(post.orderedAssetIDs)
-            // One that nobody has read may take in more of its day, or a take with a heart.
-            if now == post.orderedAssetIDs || !isShown && (Set(now).isSuperset(of: post.orderedAssetIDs)
+            // One that nobody has read may take in more of its day, or a take with a heart, and
+            // it loses what only the whole library shows to be junk.
+            let good = post.orderedAssetIDs.filter { !junk.contains($0) }
+            if now == post.orderedAssetIDs || !isShown && (Set(now).isSuperset(of: good)
                 || !loved.isDisjoint(with: more)) { continue }
             let said = output.decisions.filter { post.orderedAssetIDs.contains($0.assetID) }
                 .map { "\($0.assetID) \($0.disposition)" }
