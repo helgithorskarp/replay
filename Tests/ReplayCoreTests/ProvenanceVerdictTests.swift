@@ -287,6 +287,40 @@ struct ProvenanceVerdictTests {
         #expect(ask(.photo, placed: false, of: live) == nil)
     }
 
+    /// What a messenger sends is small and knows no place, and those files are opened first.
+    @Test("Small pictures without a place say nothing about the others")
+    func openedForTheirSize() {
+        func pictures(
+            _ count: Int, _ media: MediaType = .photo, isSmall: Bool = false, signed: Bool? = nil
+        ) -> [AssetRecord] {
+            (0..<count).map {
+                var asset = Self.asset("\(media)-\(isSmall)-\($0)", media: media, hasCameraMetadata: signed)
+                if isSmall { (asset.pixelWidth, asset.pixelHeight) = (1_200, 1_600) }
+                return asset
+            }
+        }
+        func thought(of picture: [AssetRecord], after opened: [AssetRecord]) -> Double? {
+            CameraHeaderPrior(assets: opened + picture)?.applied(to: picture)[0].cameraHeaderLikelihood
+        }
+        let sent = pictures(200, isSmall: true, signed: false)
+        let small = pictures(1, isSmall: true), large = pictures(1), clip = pictures(1, .video)
+        var placed = clip
+        placed[0].coordinate = Coordinate(latitude: 10, longitude: 20)
+        #expect(thought(of: small, after: sent) ?? 1 < 0.1)
+        #expect(thought(of: large, after: sent) == nil)
+        #expect(thought(of: clip, after: sent) == nil)
+        #expect(thought(of: placed, after: sent) == CameraHeaderPrior.witnessed)
+        // Once enough others were opened, a clip is thought of as the clips, and a large still as the
+        // large ones.
+        let clips = pictures(60, .video, signed: true)
+        #expect(thought(of: clip, after: sent + pictures(20, signed: true) + clips) ?? 0 > 0.9)
+        #expect(thought(of: large, after: sent + pictures(20, signed: true) + clips) == nil)
+        #expect(thought(of: large, after: sent + pictures(40, signed: true) + clips) ?? 0 > 0.9)
+        #expect(thought(of: large, after: sent + pictures(40, signed: false) + clips) ?? 1 < 0.1)
+        // Those say something about the small ones too.
+        #expect(thought(of: small, after: sent + pictures(200, signed: true)).map { abs($0 - 0.5) < 0.01 } == true)
+    }
+
     // MARK: - the grep acceptance
 
     /// The tri-state is unpacked in one place, and this check keeps it there.

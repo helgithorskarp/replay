@@ -106,7 +106,7 @@ public struct ProvenanceVerdict: Hashable, Sendable {
     /// More pixels than any phone's screen has, and fewer than its cameras make.
     private static let largerThanAScreen = 4_500_000
     /// As many as nearly nothing has but what a camera took.
-    private static let asLargeAsACamera = 8_000_000
+    public static let asLargeAsACamera = 8_000_000
 
     /// A still that a camera took by all that is known without opening its file. Where the
     /// originals lie in iCloud that is most of a library, and the files that do get opened

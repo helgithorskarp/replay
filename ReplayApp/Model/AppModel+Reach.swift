@@ -227,7 +227,7 @@ extension AppModel {
         let origin = record.provenance
         return record.mediaType != .video && !origin.headerWasRead
             && !origin.hasCaptureCoordinate && !origin.statesAcquisition
-            && record.pixelWidth * record.pixelHeight < 8_000_000
+            && record.pixelWidth * record.pixelHeight < ProvenanceVerdict.asLargeAsACamera
     }
 
     /// Whether its file may come out of iCloud now.

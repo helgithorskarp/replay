@@ -33,6 +33,11 @@ import Foundation
 ///    pictures somebody saved, and they say nothing about one that knows where it was
 ///    taken. A library that has not answered yet, as every one on its first evening, says
 ///    nothing about the others either.
+/// 4. The files of small stills without a place are opened first, and where the originals
+///    lie in iCloud hardly any others: a messenger sends what is like that
+///    (`AppModel.wantsItsCamera`). They answer for each other. With nothing but those
+///    opened the library has not answered for the rest, and a large still without a place
+///    is thought of as the other large ones, or not at all.
 public struct CameraHeaderPrior: Hashable, Sendable {
     /// The provenance cell an asset falls in. Both coordinates are facts about
     /// how the file arrived, never about what it depicts — the junk doctrine
@@ -45,6 +50,9 @@ public struct CameraHeaderPrior: Hashable, Sendable {
         public var media: Media
         /// Does the Photos database hold a capture location for this asset.
         public var hasCoordinate: Bool
+        /// A still without a place that is smaller than what a camera writes, or as large.
+        var isSmall: Bool
+        var isLarge: Bool { media != .video && !hasCoordinate && !isSmall }
         /// Nothing taken off a page says where it was taken, and messengers take the
         /// place out of what they send.
         var isWitnessed: Bool { hasCoordinate || media == .livePhoto }
@@ -56,6 +64,8 @@ public struct CameraHeaderPrior: Hashable, Sendable {
             case .photo: media = .photo
             }
             hasCoordinate = asset.coordinate != nil
+            isSmall = media != .video && !hasCoordinate
+                && asset.pixelWidth * asset.pixelHeight < ProvenanceVerdict.asLargeAsACamera
         }
     }
 
@@ -68,6 +78,8 @@ public struct CameraHeaderPrior: Hashable, Sendable {
     /// The library's overall attested rate, used for a thin cell. `nil` when too few
     /// assets are attested to say anything.
     private let overall: Double?
+    /// Whether enough were opened that are no small stills without a place.
+    private let isAnswered: Bool
     /// How many assets the estimate was fitted on, carried so a feed can be
     /// traced back to the evidence that shaped it.
     public let attestedCount: Int
@@ -83,6 +95,7 @@ public struct CameraHeaderPrior: Hashable, Sendable {
         var attested: [Cell: (n: Int, camera: Int)] = [:]
         var total = 0
         var totalCamera = 0
+        var others = 0
         for asset in assets {
             // Fitted on read headers alone (the answers, never the
             // questions). `ProvenanceVerdict` is the one place the tri-state is
@@ -91,23 +104,32 @@ public struct CameraHeaderPrior: Hashable, Sendable {
             guard provenance.fileWasOpened else { continue }
             let known = provenance.headerAttested
             let cell = Cell(asset)
-            var bucket = attested[cell] ?? (0, 0)
-            bucket.n += 1
-            bucket.camera += known ? 1 : 0
-            attested[cell] = bucket
+            // The large ones say something about the small ones as well.
+            var small = cell
+            small.isSmall = cell.isSmall || cell.isLarge
+            for cell in Set([cell, small]) {
+                var bucket = attested[cell] ?? (0, 0)
+                bucket.n += 1
+                bucket.camera += known ? 1 : 0
+                attested[cell] = bucket
+            }
             total += 1
             totalCamera += known ? 1 : 0
+            others += cell.isSmall ? 0 : 1
         }
-        let isKnown = total >= max(1, configuration.cameraHeaderPriorMinimumSample)
+        let enough = max(1, configuration.cameraHeaderPriorMinimumSample)
+        let isKnown = total >= enough, isAnswered = others >= enough
         // Laplace, so a cell that happens to be unanimous does not claim
         // certainty it has not earned.
         self.overall = isKnown ? (Double(totalCamera) + 0.5) / (Double(total) + 1) : nil
         var table: [Cell: Double] = [:]
         let floor = max(1, configuration.cameraHeaderPriorMinimumCell)
-        for (cell, bucket) in attested where isKnown && bucket.n >= floor {
+        for (cell, bucket) in attested
+        where (cell.isSmall ? isKnown : isAnswered) && bucket.n >= floor {
             table[cell] = (Double(bucket.camera) + 0.5) / (Double(bucket.n) + 1)
         }
         self.cells = table
+        self.isAnswered = isAnswered
         self.attestedCount = total
     }
 
@@ -117,6 +139,7 @@ public struct CameraHeaderPrior: Hashable, Sendable {
         let provenance = asset.provenance
         if provenance.headerWasRead { return provenance.headerAttested ? 1 : 0 }
         let cell = Cell(asset)
+        let overall = cell.isSmall || isAnswered && !cell.isLarge ? overall : nil
         let isWitnessed = cell.isWitnessed && (overall == nil || cell.media != .video
             && !RuleSwitches.isDisabled("provenance.placeIsWitness"))
         guard let guess = cells[cell] ?? (isWitnessed ? Self.witnessed : overall)
