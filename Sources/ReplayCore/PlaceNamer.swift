@@ -82,6 +82,7 @@ public final class PlaceNamer: @unchecked Sendable {
     private var venuesOfSpot: [SpotInAYear: [PlaceNameResolver.Venue]] = [:]
     private var settledTowns: [SpotOnADay: String?] = [:]
     private var townReachesSpot: [SpotAndTown: Bool] = [:]
+    private var daysOfLand: [String: (there: [Int], elsewhere: [Int])] = [:]
 
     /// `assets` is the whole eligible roll, never one post's frames.
     /// `pinnedNames` are the owner's own words for places; a re-ask leaves
@@ -728,7 +729,11 @@ public final class PlaceNamer: @unchecked Sendable {
 
     /// What a finished post that would say only its date can still say: from where to where, or
     /// the city, or the land it was taken in. As above, nothing was worked out with it.
-    func withItsJourney(_ post: PostSpec, of members: [AssetRecord]) -> PostSpec {
+    ///
+    /// Two days in one state are no stay in one place, so what joins posts asks without them.
+    func withItsJourney(
+        _ post: PostSpec, of members: [AssetRecord], sayingStates: Bool = true
+    ) -> PostSpec {
         let post = onItsWay(withoutItsLand(post, of: members), of: members)
         guard var inputs = post.captionInputs, inputs.savedIn == nil,
               TimePlaceCaption.heading(inputs: inputs) == nil else { return post }
@@ -746,7 +751,9 @@ public final class PlaceNamer: @unchecked Sendable {
         let areFarApart = days ?? 0 >= Double(TimePlaceCaption.dayRangeLongest)
         if let city = cityOfTheQuarters(of: members, everyOne: areLone || areFarApart) {
             inputs.placeName = city
-        } else if let land = land(of: members, everyOne: areLone || areFarApart) {
+        } else if let land = land(
+            of: members, everyOne: areLone || areFarApart, sayingStates: sayingStates
+        ) {
             // As wide a name as a ground's, and no town.
             inputs.venueName = land
         } else {
@@ -795,27 +802,113 @@ public final class PlaceNamer: @unchecked Sendable {
     /// The smallest land that every picture was taken in.
     ///
     /// Nobody wants the name of the island they live on over every picnic, nor that of a park
-    /// 15 km from their house. In any land more than 25 km across somebody may live too, for a
-    /// season or as long as nobody knows where their home is, so its name is only for a stay:
-    /// 30 days in the year around the post.
-    private func land(of members: [AssetRecord], everyOne: Bool) -> String? {
+    /// 15 km from their house. The larger a state, the farther inside of its border it is drawn,
+    /// and the farther from it somebody who lives there may be. In any land more than 25 km
+    /// across somebody may live too, for a season or as long as nobody knows where their home
+    /// is, so its name is only for a stay: 30 days in the year around the post.
+    private func land(of members: [AssetRecord], everyOne: Bool, sayingStates: Bool) -> String? {
         let located = members.filter { Self.position(of: $0) != nil }
         guard located.count * 2 >= members.count, let first = located.first.flatMap(Self.position),
               !isAroundHome(located),
               let land = resolver.lands?.all.first(where: { land in
-                  land.holds(first) && isTrue(of: members, everyOne: everyOne) { spot, _ in land.holds(spot) }
+                  land.holds(first) && (sayingStates || !isAState(land.name))
+                      && isTrue(of: members, everyOne: everyOne) { spot, _ in land.holds(spot) }
               }),
               !placeIdentity.places.contains(where: { $0.isRegular && land.holds($0.centre) })
         else { return nil }
-        if let home, land.reaches(home, within: 15) { return nil }
+        let isState = isAState(land.name)
+        if let home, land.reaches(home, within: isState ? min(40, max(15, land.kilometres / 5)) : 15) {
+            return nil
+        }
         guard ["island", "region", "coast"].contains(land.kind), 2 * land.kilometres > 25
         else { return land.name }
+        if isState, !isAVisit(to: land, on: Set(members.compactMap(day(of:)))) { return nil }
         let isAStay = Set(members.compactMap(day(of:))).allSatisfy { day in
             fixesOfDay.count { other, fixes in
                 abs(other - day) <= 182 && fixes.contains { land.holds($0.coordinate) }
             } <= 30
         }
         return isAStay ? land.name : nil
+    }
+
+    /// The lands of the list that people live in without being in any one place of it often, and
+    /// that are as large as a state. An island or a coast that people travel to is none of them,
+    /// however large it is.
+    static let states = Set("""
+        Abruzzo, Alabama, Alaska, Alberta, Alentejo, Alsace, Andalusia, Aosta Valley, Arizona, \
+        Arkansas, Asturias, Baden-Württemberg, Baja California, Baja California Sur, \
+        Basque Country, Bavaria, Borneo, British Columbia, Brittany, Burgundy, Calabria, \
+        California, Campania, Cantabria, Carinthia, Catalonia, Chiapas, Colorado, Connecticut, \
+        Cuba, Cyprus, Delaware, Dordogne, Emilia-Romagna, England, Florida, Galicia, Georgia, \
+        Graubünden, Hawaii, Himachal Pradesh, Hokkaido, Iceland, Idaho, Illinois, Indiana, Iowa, \
+        Ireland, Java, Kansas, Kentucky, Kerala, KwaZulu-Natal, Kyushu, Labrador, Liguria, \
+        Lombardy, Long Island, Louisiana, Luzon, Madagascar, Maine, Manitoba, Marche, Maryland, \
+        Massachusetts, Michigan, Mindanao, Minnesota, Mississippi, Missouri, Montana, Navarre, \
+        Nebraska, Nevada, New Brunswick, New Caledonia, New Guinea, New Hampshire, New Jersey, \
+        New Mexico, New South Wales, New York, Normandy, North Carolina, North Dakota, \
+        North Island, Northern Ireland, Northern Territory, Nova Scotia, Oaxaca, Ohio, Oklahoma, \
+        Ontario, Oregon, Patagonia, Peloponnese, Pennsylvania, Piedmont, Provence, Puglia, \
+        Quebec, Queensland, Quintana Roo, Rajasthan, Rhode Island, Saskatchewan, Saxony, \
+        Scotland, Shikoku, Sikkim, Skåne, South Australia, South Carolina, South Dakota, \
+        South Island, South Tyrol, Sri Lanka, Styria, Sulawesi, Sumatra, Sumba, Sumbawa, Taiwan, \
+        Tasmania, Tennessee, Texas, Transylvania, Tuscany, Tyrol, Umbria, Utah, Uttarakhand, \
+        Veneto, Vermont, Victoria, Virginia, Wales, Washington, West Virginia, Western Australia, \
+        Western Cape, Wisconsin, Wyoming, Yucatán, Yunnan
+        """.components(separatedBy: ", "))
+
+    func isAState(_ name: String?) -> Bool { name.map(Self.states.contains) ?? false }
+
+    /// Whether they came to this state from elsewhere and left again, as far as the pictures
+    /// tell.
+    ///
+    /// Thirty days with pictures are no life, but who takes few has no more of their own state,
+    /// and who moved there last month has none of it from before. So no visit is longer than
+    /// 30 days from its first to its last, there are at most three in the year around the post,
+    /// and one that nobody has come home from yet is no longer than two weeks. A trip to
+    /// somewhere else of less than two weeks does not end one. While nobody knows where their
+    /// home is it may be here, unless they came from elsewhere, were here once, and most of
+    /// their days are elsewhere.
+    private func isAVisit(to land: Land, on days: Set<Int>) -> Bool {
+        let (there, elsewhere) = daysIn(land)
+        let isHomeKnown = home != nil
+        guard isHomeKnown || there.count <= Set(elsewhere).subtracting(there).count else { return false }
+        var visits: [ClosedRange<Int>] = []
+        for day in there where !isHomeKnown || days.contains(where: { abs($0 - day) <= 182 }) {
+            if let visit = visits.last, day - visit.upperBound <= 14
+                || !elsewhere.contains(where: (visit.upperBound...day).contains) {
+                visits[visits.count - 1] = visit.lowerBound...day
+            } else {
+                visits.append(day...day)
+            }
+        }
+        return visits.count <= (isHomeKnown ? 3 : 1) && visits.allSatisfy { visit in
+            guard isHomeKnown || elsewhere.contains(where: { $0 < visit.lowerBound }) else { return false }
+            return visit.count <= 14 || visit.count <= 30
+                && (elsewhere.contains { $0 > visit.upperBound + 14 } || wereHome(since: visit.upperBound))
+        }
+    }
+
+    private func wereHome(since first: Int) -> Bool {
+        guard let home else { return false }
+        return fixesOfDay.contains { day, fixes in
+            day >= first && fixes.contains {
+                ReplayGeography.distanceKilometers(from: $0.coordinate, to: home) <= 15
+            }
+        }
+    }
+
+    /// The days with a picture taken in this state, and those with one taken elsewhere, in order.
+    /// Its outline stops inside of its border, so what is just outside of that is no elsewhere.
+    private func daysIn(_ land: Land) -> (there: [Int], elsewhere: [Int]) {
+        if let known = lock.withLock({ daysOfLand[land.name] }) { return known }
+        var days = (there: [Int](), elsewhere: [Int]())
+        for (day, fixes) in fixesOfDay.sorted(by: { $0.key < $1.key }) {
+            let count = fixes.count { land.reaches($0.coordinate, within: 15) }
+            if count > 0 { days.there.append(day) }
+            if count < fixes.count { days.elsewhere.append(day) }
+        }
+        lock.withLock { daysOfLand[land.name] = days }
+        return days
     }
 
     /// Where somebody lives, also when they have few pictures.

@@ -93,7 +93,7 @@ struct WholeDayTests {
         liked: Set<String> = [], gone: Set<String> = [], hidden: [Shot] = [], first: Bool = false,
         places: [Int: String] = [:], towns: PlaceNameResolver? = nil, holidays: [Int: String] = [:],
         promised: [Shot] = [], standing: [Shot] = [], met: [[Shot]] = [], now: Double = 60 * 24 * 60,
-        venues: [Int: String] = [:], otherPhones: Set<Int> = []
+        venues: [Int: String] = [:], otherPhones: Set<Int> = [], metVenue: String? = nil
     ) -> (before: [PostSpec], after: [PostSpec]) {
         // Somebody lives at one place and has been taking a picture a week there.
         var assets = (1...40).map { week in
@@ -140,6 +140,7 @@ struct WholeDayTests {
         if !standing.isEmpty { state.queue = [Self.post("standing", standing, place: nil).spec] }
         // Or they met these half told, and this is the run that tells their days whole.
         if !met.isEmpty { state.queue = met.enumerated().map { Self.post("met\($0)", $1, place: nil).spec } }
+        for at in state.queue.indices where metVenue != nil { state.queue[at].captionInputs?.venueName = metVenue }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         let identity = PlaceIdentity.build(assets: assets, deviceTimeZone: .gmt)
         var context = RankingContext(
@@ -407,6 +408,29 @@ struct WholeDayTests {
         #expect(told(north, in: "North Haven") == [4, 2])
         let home = second.map { shot in var shot = shot; shot.isOut = false; return shot }
         #expect(told(home) == [4, 2])
+    }
+
+    /// Two days in one state are not two days in one town: its name is said over the posts, and
+    /// joins none of them.
+    @Test func theNameOfAStateJoinsNothing() throws {
+        let others = (0..<10).map {
+            [Shot(id: "o\($0)", minute: -Double(100 + 9 * $0) * 24 * 60, axis: 20 + $0, isOut: false)]
+        }
+        let first = Self.shots(4, "a", from: 0, axis: 0), second = Self.shots(2, "b", from: 2 * 24 * 60, axis: 5)
+        func told(_ list: String) throws -> [Int] {
+            let towns = try GazetteerFixture.resolver(
+                [GazetteerFixture.town("North Haven", 14, 20, population: 3_300)], lands: Lands(list)
+            )
+            return pictures(feed(others + [first, second], towns: towns, now: 40 * 24 * 60).after)
+                .dropFirst(10).map(\.count)
+        }
+        let corners = "|XX|11 18,11 22,14 22,14 18||"
+        #expect(try told("") == [4, 2])
+        #expect(try told("Small Island|island|XX|12 20 10||") == [6])
+        #expect(try told("Crete|island" + corners) == [6])
+        #expect(try told("Utah|region" + corners) == [4, 2])
+        // What joined them without the states in the list still does.
+        #expect(try told("Utah|region|XX|12 20 10||\nLong Coast|coast|XX|12 20 100||") == [6])
     }
 
     /// A post that said where it was goes on saying it.
@@ -949,6 +973,23 @@ struct WholeDayTests {
         let other = Self.shots(2, "other", from: -9_000, axis: 27)
         let all = feed([other], met: [day.dressing + every(0), every(1) + day.dancing]).after
         #expect(Set(pictures(all).map(Set.init)) == parts.union([Set(other.map(\.id))]))
+    }
+
+    /// A state is no one ground: a day that says it is cut like one that says only its date.
+    @Test func aDayMetUnderAStateIsCut() throws {
+        let day = Self.wedding, other = Self.shots(2, "other", from: -9_000, axis: 27)
+        let towns = try GazetteerFixture.resolver(
+            [GazetteerFixture.town("North Haven", 14, 20, population: 3_300)],
+            lands: Lands("Utah|region|XX|11 18,11 22,14 22,14 18||\nSmall Island|island|XX|12 20 10||")
+        )
+        func told(_ name: String?, _ met: [[Shot]]) -> [Int] {
+            pictures(feed([other], towns: towns, met: met, metVenue: name).after).map(\.count)
+        }
+        for met in [[day.dressing + day.church], [day.dressing + day.church, day.dancing]] {
+            #expect(told("Utah", met) == told(nil, met))
+        }
+        #expect(told("Utah", [day.dressing + day.church]) == [8, 2, 7])
+        #expect(told("Small Island", [day.dressing + day.church]) == [15, 2])
     }
 
     /// Posts that were met stay as they are where none tells the hours of another, where one post

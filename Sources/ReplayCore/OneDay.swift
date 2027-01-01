@@ -261,7 +261,7 @@ extension FeedRanker {
     ) -> String? {
         let members = spec.orderedAssetIDs.compactMap { assetsByID[$0] }
         let said = context.placeNamer.map {
-            $0.withItsJourney($0.withoutHome(spec, of: members), of: members)
+            $0.withItsJourney($0.withoutHome(spec, of: members), of: members, sayingStates: false)
         } ?? spec
         return said.captionInputs?.venueName ?? said.captionInputs?.placeName
     }

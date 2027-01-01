@@ -38,7 +38,7 @@ struct LandsTests {
         Lone Rock|mountain|XX|-42 -12 3||
         Bare Rock|mountain|XX|-42 -12 3||
         Date Island|island|XX|35.2 179.8,35.2 -179.8,34.8 -179.8,34.8 179.8||
-        North Island|island|XX|78.5 -2 30||
+        Cold Island|island|XX|78.5 -2 30||
         Small Island|island|XX|-44 -12 10||
 
         """
@@ -158,7 +158,7 @@ struct LandsTests {
 
     /// A degree of longitude is 22 kilometres there.
     @Test func farNorthACircleIsStillRound() throws {
-        #expect(try said([Self.spot(78.5, -0.8), Self.spot(78.5, -3.2)]) == "North Island")
+        #expect(try said([Self.spot(78.5, -0.8), Self.spot(78.5, -3.2)]) == "Cold Island")
         #expect(try said([Self.spot(78.5, -0.6)]) == nil)
         #expect(try said([Self.spot(78.8, -2)]) == nil)
     }
@@ -380,14 +380,126 @@ struct LandsTests {
             (0..<count).map { Shot(at: Self.spot(spot.latitude + 0.02 * Double($0 % 15), spot.longitude), day: -1 - Double($0)) }
         }
         let north = Self.spot(78.35, -2), park = Self.spot(-40.45, -11.95)
-        #expect(try said([north], elsewhere: days(29, north)) == "North Island")
+        #expect(try said([north], elsewhere: days(29, north)) == "Cold Island")
         #expect(try said([north], elsewhere: days(30, north)) == nil)
         #expect(try said([park], elsewhere: days(30, park)) == "Bent Park")
         // A season of work there, with a house elsewhere.
         let house = (0..<220).map { Shot(at: Self.home, day: -300 - Double($0)) }
-        #expect(try said([north], elsewhere: house + days(29, north)) == "North Island")
+        #expect(try said([north], elsewhere: house + days(29, north)) == "Cold Island")
         #expect(try said([north], elsewhere: house + days(30, north)) == nil)
         #expect(try said([park], elsewhere: house + days(30, park)) == "Bent Park")
+    }
+
+    // MARK: - A land as large as a state
+
+    /// 340 kilometres from north to south, with the three landings in it.
+    private static let state = "Utah|region|XX|-35 -13.5,-35 -10.5,-38 -10.5,-38 -13.5||"
+    private static let hills = spot(-37.5, -11)
+
+    /// Three towns of one state in one day, and no one of them is true of it.
+    @Test func whoVisitsSaysTheState() throws {
+        let day = [Self.spot(-36, -12.2), Self.spot(-36, -11.8), Self.spot(-36.2, -12), Self.hills]
+        #expect(try said(day, list: Self.state) == "Utah")
+        #expect(try said(day, list: "") == nil)
+        // The island is the smaller one, and the hills are not on it.
+        #expect(try said(Array(day.prefix(3)), list: Self.list + Self.state) == "Three Landings")
+        #expect(try said(day, list: Self.list + Self.state) == "Utah")
+    }
+
+    /// The days of a camera roll beside one post of the second day, as (day, where).
+    private func saidInTheHills(_ days: [(Double, Coordinate)]) throws -> String? {
+        try said([Self.hills, Self.hills], elsewhere: days.map { Shot(at: $1, day: $0) }, list: Self.state)
+    }
+
+    /// Always somewhere else, so that none of it looks like a home.
+    private static func around(_ middle: Coordinate, _ days: some Sequence<Int>) -> [(Double, Coordinate)] {
+        days.map { (Double($0), spot(middle.latitude + 0.1 * Double(abs($0) % 9), middle.longitude)) }
+    }
+
+    @Test func aVisitFromElsewhereSaysTheState() throws {
+        let home = (40..<240).map { (-Double($0), Self.home) }, back = [(20.0, Self.home), (21, Self.home)]
+        let middle = Self.spot(-37, -12)
+        #expect(try saidInTheHills(home + back) == "Utah")
+        #expect(try saidInTheHills(home + Self.around(middle, -10...12) + back) == "Utah")
+        // They are still there.
+        #expect(try saidInTheHills(home + Self.around(middle, -8...4)) == "Utah")
+        // They were there in spring too.
+        #expect(try saidInTheHills(home + Self.around(middle, -100 ... -95) + back) == "Utah")
+        // Nobody knows where they live, but it does not look like here.
+        #expect(try saidInTheHills([(-900, Self.home), (-400, Self.spot(-30, -25)), (300, Self.home)]) == "Utah")
+    }
+
+    /// The pictures of a new phone begin at home, and the next ones are from a holiday. Then
+    /// most of its days are elsewhere.
+    @Test(arguments: [14, 28])
+    func aHolidayAwayMakesNoVisitOfTheirOwnState(_ length: Int) throws {
+        let own = Self.around(Self.spot(-37, -12), stride(from: -5, through: 8, by: 2))
+        #expect(try saidInTheHills(own + (10..<(10 + length)).map { (Double($0), Self.spot(10, 60)) }) == nil)
+    }
+
+    /// Whoever moved there some weeks ago has not gone home because they were across the border
+    /// once, nor because their house stands between the border and the outline.
+    @Test(arguments: [16, 20, 25, 28])
+    func aDayAcrossTheBorderIsNoWayHome(_ since: Int) throws {
+        let old = (40..<240).map { (-Double($0), Self.home) }
+        let here = old + Self.around(Self.spot(-37, -12), stride(from: -since, to: 2, by: 2))
+        #expect(try saidInTheHills(here) == nil)
+        for spot in [Self.spot(-31, -19), Self.spot(-34.95, -12)] {
+            #expect(try saidInTheHills(here + [(2, spot)]) == nil)
+        }
+        let atTheBorder = (0..<since).map { (-Double($0), Self.spot(-34.95, -12)) }
+        #expect(try saidInTheHills(old + atTheBorder) == nil)
+        // They are home again, or have been elsewhere for longer than any trip.
+        #expect(try saidInTheHills(here + [(3, Self.spot(-30.1, -20))]) == "Utah")
+        #expect(try saidInTheHills(here + [(3, Self.spot(-31, -19)), (17, Self.spot(-31, -19))]) == "Utah")
+    }
+
+    /// What is asked of a state is not asked of an island that people travel to, however large:
+    /// there it is thirty days, as it was.
+    @Test func aLargeIslandIsSaidAsEver() throws {
+        func said(_ days: [(Double, Coordinate)], on list: String = "Crete|island|XX|-35 -13.5,-35 -10.5,-38 -10.5,-38 -13.5||") throws -> String? {
+            try self.said([Self.hills, Self.hills], elsewhere: days.map { Shot(at: $1, day: $0) }, list: list)
+        }
+        let middle = Self.spot(-37, -12), old = (40..<240).map { (-Double($0), Self.home) }
+        // A long holiday that goes on.
+        for length in [12, 15, 22, 28] {
+            let days = old + Self.around(middle, (1 - length)...1)
+            #expect(try said(days) == "Crete", "\(length) days")
+            #expect(try said(days, on: Self.state) == (length > 14 ? nil : "Utah"), "\(length) days")
+        }
+        #expect(try said(old + Self.around(middle, stride(from: -35, to: 2, by: 2)) + [(4, Self.home)]) == "Crete")
+        // Nobody knows where they live, and they were there the year before.
+        let trips = (0..<12).map(Double.init).map { trip -> (Double, Coordinate) in
+            (-30 - 31 * trip, Self.spot(-30 + 0.9 * trip, -25 - trip))
+        }
+        #expect(try said(trips + Self.around(middle, -400 ... -395)) == "Crete")
+        // They live 25 kilometres from it.
+        #expect(try said((3..<60).map { (-Double($0), Self.spot(-34.775, -13)) }) == "Crete")
+    }
+
+    @Test func whoLivesInAStateDoesNotSayIt() throws {
+        let town = Self.spot(-35.5, -13), middle = Self.spot(-37, -12), away = Self.spot(-31, -19)
+        let old = (40..<240).map { (-Double($0), Self.home) }
+        // A house 220 kilometres from the hills, and one across the border.
+        #expect(try saidInTheHills((3..<60).map { (-Double($0), town) }) == nil)
+        #expect(try saidInTheHills((3..<60).map { (-Double($0), Self.spot(-34.75, -13)) }) == nil)
+        // Few pictures, in seven months.
+        #expect(try saidInTheHills((1...7).map { (-31 * Double($0), town) }) == nil)
+        // So few that nobody knows where they live: all of them here, or most.
+        let few = Self.around(middle, stride(from: -300, to: -20, by: 31))
+        #expect(try saidInTheHills(few) == nil)
+        #expect(try saidInTheHills(few + [(-200, away), (-100, away)]) == nil)
+        #expect(try saidInTheHills(few + Self.around(away, -250 ... -225)) == nil)
+        // They moved there a month ago, and most of their pictures are of the town before.
+        #expect(try saidInTheHills(old + Self.around(middle, stride(from: -26, to: 1, by: 3))) == nil)
+        #expect(try saidInTheHills(old + stride(from: -26.0, to: 1, by: 2).map { ($0, town) }) == nil)
+        // Half a year ago, with few pictures since and a weekend elsewhere now and then.
+        let since = (240..<440).map { (-Double($0), Self.home) } + Self.around(middle, stride(from: -180, to: 0, by: 12))
+        #expect(try saidInTheHills(since) == nil)
+        #expect(try saidInTheHills(since + [-130, -90, -50, -10].map { ($0, away) }) == nil)
+        // Every other month for a day.
+        let back = [-25.0, -85, -145, -205, 10].map { ($0, Self.home) }
+        #expect(try saidInTheHills(old + back + Self.around(middle, [-50, -110, -170])) == nil)
     }
 
     // MARK: - The city first
@@ -448,15 +560,103 @@ struct LandsTests {
         #expect(throws: (any Error).self) { try Lands(line) }
     }
 
-    @Test func theShippedListCanBeRead() throws {
-        let lands = try Lands(contentsOf: URL(filePath: #filePath)
+    private static func shipped() throws -> Lands {
+        try Lands(contentsOf: URL(filePath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appending(path: "ReplayApp/Resources/Lands.txt"))
-        #expect(lands.all.count == 2_709)
+    }
+
+    @Test func theShippedListCanBeRead() throws {
+        let lands = try Self.shipped()
+        #expect(lands.all.count == 2_855)
         #expect(lands.all.allSatisfy { (0.1...2_000).contains($0.kilometres) })
         #expect(Set(lands.all.map(\.kind)) == [
             "coast", "falls", "island", "lake", "mountain", "park", "region", "site", "valley", "village",
         ])
+    }
+
+    /// The smallest land of the list that holds a place, as a picture taken there would say it.
+    @Test(arguments: [
+        ("Galway", 53.27, -9.05, "Ireland"),
+        ("Belfast", 54.6, -5.93, "Northern Ireland"),
+        ("Inverness", 57.48, -4.22, "Scotland"),
+        ("Bala", 52.91, -3.6, "Wales"),
+        ("Trinidad", 21.8, -79.98, "Cuba"),
+        ("Paphos", 34.77, 32.42, "Cyprus"),
+        ("Kandy", 7.29, 80.63, "Sri Lanka"),
+        ("Hualien", 23.98, 121.6, "Taiwan"),
+        ("Launceston", -41.44, 147.14, "Tasmania"),
+        ("Antsirabe", -19.87, 47.03, "Madagascar"),
+        ("Napier", -39.49, 176.92, "North Island"),
+        ("Christchurch", -43.53, 172.63, "South Island"),
+        ("Furano", 43.34, 142.38, "Hokkaido"),
+        ("Kumamoto", 32.8, 130.71, "Kyushu"),
+        ("Kochi", 33.56, 133.53, "Shikoku"),
+        ("Moab", 38.57, -109.55, "Utah"),
+        ("Richfield", 38.77, -112.08, "Utah"),
+        ("Sedona", 34.87, -111.76, "Arizona"),
+        ("Santa Fe", 35.69, -105.94, "New Mexico"),
+        ("Montpelier", 44.26, -72.58, "Vermont"),
+        ("Port Jefferson", 40.95, -73.06, "Long Island"),
+        ("Calgary", 51.05, -114.07, "Alberta"),
+        ("Lunenburg", 44.38, -64.31, "Nova Scotia"),
+        ("Alice Springs", -23.7, 133.88, "Northern Territory"),
+        ("Broome", -17.96, 122.24, "Western Australia"),
+        ("Ballarat", -37.56, 143.85, "Victoria"),
+        ("Siena", 43.32, 11.33, "Tuscany"),
+        ("Assisi", 43.07, 12.61, "Umbria"),
+        ("Aix-en-Provence", 43.53, 5.45, "Provence"),
+        ("Quimper", 48, -4.1, "Brittany"),
+        ("Rouen", 49.44, 1.1, "Normandy"),
+        ("Ronda", 36.74, -5.17, "Andalusia"),
+        ("Regensburg", 49.02, 12.1, "Bavaria"),
+        ("Sibiu", 45.79, 24.15, "Transylvania"),
+        ("Jaisalmer", 26.91, 70.91, "Rajasthan"),
+        ("Oaxaca", 17.07, -96.72, "Oaxaca"),
+        ("Esquel", -42.91, -71.32, "Patagonia"),
+        // Across the border, or too near to it for anybody to say.
+        ("Page", 36.92, -111.46, "Arizona"),
+        ("Kansas City", 39.1, -94.58, nil),
+        ("Cincinnati", 39.1, -84.51, nil),
+        ("Detroit", 42.33, -83.05, nil),
+        ("El Paso", 31.76, -106.49, nil),
+        ("Chester", 53.19, -2.89, nil),
+        ("Dundalk", 54, -6.4, "Ireland"),
+        ("Salzburg", 47.8, 13.04, nil),
+        ("Strasbourg", 48.58, 7.75, nil),
+        ("San Marino", 43.94, 12.45, nil),
+        ("Monaco", 43.74, 7.42, nil),
+        ("Gibraltar", 36.14, -5.35, nil),
+        ("Canberra", -35.28, 149.13, nil),
+        ("Trevino", 42.73, -2.75, nil),
+        ("La Puebla de Arganzon", 42.78, -2.79, nil),
+        ("Cave-in-Rock", 37.5, -88.11, nil),
+    ] as [(String, Double, Double, String?)])
+    func aKnownPlaceIsInItsLand(_ town: String, _ latitude: Double, _ longitude: Double, _ land: String?) throws {
+        let spot = Coordinate(latitude: latitude, longitude: longitude)
+        #expect(try Self.shipped().all.first { $0.holds(spot) }?.name == land, "\(town)")
+    }
+
+    /// The names of the states are those of the list, and no land that was there before is one.
+    @Test func theStatesAreInTheList() throws {
+        let lands = try Self.shipped().all
+        #expect(PlaceNamer.states.count == 146)
+        for name in PlaceNamer.states {
+            let its = lands.filter { $0.name == name }
+            #expect(its.count == 1 && its.allSatisfy { ["island", "region"].contains($0.kind) && $0.kilometres > 30 }, "\(name)")
+        }
+        #expect(PlaceNamer.states.isDisjoint(with: ["Crete", "Sicily", "Bali", "Corsica", "Greenland"]))
+    }
+
+    /// What is asked about a wide land is kept by its name, and a smaller one in it wins.
+    @Test func theWideLandsOfTheListAreTheirOwn() throws {
+        let lands = try Self.shipped().all, wide = lands.filter { $0.kilometres > 30 }
+        let states = ["Utah", "Ireland", "Scotland", "Tuscany", "Kyushu"]
+        #expect(Set(states).isSubset(of: wide.map(\.name)))
+        for name in states { #expect(lands.count { $0.name == name } == 1, "\(name)") }
+        // Of the twins in the list no two lie so close that somebody could mean either.
+        let twins = Dictionary(grouping: wide, by: \.name).filter { $0.value.count > 1 }
+        #expect(twins.isEmpty, "\(twins.keys.sorted())")
     }
 
     /// The whole way: thirty-two days at home and four on the island, with the list and

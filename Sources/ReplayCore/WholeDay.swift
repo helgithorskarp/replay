@@ -706,8 +706,11 @@ extension FeedRanker {
             let day = all.flatMap(\.post.spec.orderedAssetIDs)
             let its = all.filter { book.keepsItsWords($0.post.spec, showing: day) }, isBraided = isBraided(its)
             guard its.contains(where: isTooFull) || isBraided else { continue }
-            // A day at one ground with a name is one, however long the queues there were.
-            let grounds = Set(its.map(\.post.spec.captionInputs?.venueName))
+            // A day at one ground with a name is one, however long the queues there were. A state
+            // is no ground.
+            let grounds = Set(its.map(\.post.spec.captionInputs?.venueName).map { name in
+                context.placeNamer?.isAState(name) == true ? nil : name
+            })
             let ids = Set(its.flatMap(\.post.spec.orderedAssetIDs))
                 .sorted { (book.date($0), $0) < (book.date($1), $1) }
             let old = its.map(\.post), told = old.map { Set($0.spec.orderedAssetIDs) }
