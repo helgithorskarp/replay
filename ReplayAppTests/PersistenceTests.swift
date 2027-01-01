@@ -426,11 +426,12 @@ final class PersistenceTests: XCTestCase {
         try await persistence.save(state)
         try await persistence.appendVisionCheckpoint(
             assetID: "a", signal: nil, cropHint: nil, failureReason: nil,
-            hasCameraMake: true, clock: 540
+            hasCameraMake: true, origin: .scanned, clock: 540
         )
         try await persistence.saveReader(ReaderPart(of: state))
         let next = try await AppPersistence(root: root).load()
         XCTAssertEqual(next.assets.first?.headerClock, 540)
+        XCTAssertEqual(next.assets.first?.sourceHints, [.scanned], "nor that a scanner signed it")
     }
 
     /// That a chat app edited it came with the library, that no camera signed it with the

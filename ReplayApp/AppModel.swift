@@ -2317,7 +2317,7 @@ final class AppModel {
                     records[at].hasCameraMetadata = earlier.hasCameraMetadata
                 }
                 records[at].hear(clock: earlier.headerClock)
-                for origin in [SourceHint.savedFromWeb, .madeByReplay]
+                for origin in [SourceHint.savedFromWeb, .madeByReplay, .scanned]
                 where earlier.sourceHints.contains(origin) {
                     records[at].sourceHints.insert(origin)
                 }

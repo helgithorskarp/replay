@@ -32,6 +32,10 @@ public enum SourceHint: String, Codable, CaseIterable, Sendable {
     case imported
     /// A page Replay drew and the reader saved back to Photos.
     case madeByReplay
+    /// Its file names a maker and holds nothing of a shot (`FileHead`): a scanner or the
+    /// machine of a photo lab, or a very old phone. By itself it says nothing about a
+    /// picture, and only `SavingSession` asks for it.
+    case scanned
 }
 
 public struct AssetRecord: Codable, Hashable, Identifiable, Sendable {

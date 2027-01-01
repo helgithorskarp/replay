@@ -269,6 +269,66 @@ struct SavingSessionTests {
         #expect(bothWays(evenings(2) + days + phone(120)) == [2, 2, 2])
     }
 
+    // MARK: - Scanners that sign
+
+    /// Prints whose scanner wrote its own name into each of them.
+    private func signedByTheScanner(_ prints: [AssetRecord]) -> [AssetRecord] {
+        prints.map { print in
+            var print = print
+            print.hasCameraMetadata = true
+            print.sourceHints.insert(.scanned)
+            return print
+        }
+    }
+
+    @Test("A box of prints that its scanner signed is a box of prints")
+    func aScannerThatSigns() throws {
+        let forty = Box.box(occasions: 4, each: 10).map(\.0)
+        let box = signedByTheScanner(forty)
+        #expect(bothWays(box) == [1, 1, 1])
+        #expect(SavingSession.areAll(box, in: SavingSession.all(in: box)))
+        // The phone signs its own, and on many days somebody saved a picture of another size.
+        let saved = phone(30, long: 1_600, signed: false)
+        #expect(bothWays(box + phone(120) + saved) == [1, 1, 1])
+        #expect(bothWays(forty + phone(120) + saved) == [1, 1, 1])
+        // A camera wrote how long it looked, and its afternoon is one.
+        #expect(bothWays(forty.map { var own = $0; own.hasCameraMetadata = true; return own }
+            + phone(120)) == [0, 0, 0])
+        // Nobody knows yet what the file says.
+        #expect(bothWays(box.map { var own = $0; own.hasCameraMetadata = nil; return own }
+            + phone(120)) == [0, 0, 0])
+
+        var said = try sheet([202_603])
+        said.savedIn = SavingSession.all(in: box)
+        let line = TimePlaceCaption.display(inputs: said, locale: Locale(identifier: "en_US"))
+        #expect(line.date == "Saved in March 2026")
+    }
+
+    @Test("An old phone that wrote its name and nothing else took its pictures itself")
+    func anOldPhoneThatWroteLittle() {
+        // Twelve pictures on six days, and an evening of sixteen among forty other days.
+        #expect(bothWays(signedByTheScanner(phone(6, long: 2_592)) + phone(120)) == [0, 0, 0])
+        let evening = evenings(1, long: 2_592)
+        #expect(bothWays(
+            signedByTheScanner(evening + phone(40, long: 2_592)) + phone(120)
+        ) == [0, 0, 0])
+        for one in signedByTheScanner(evening) {
+            #expect(one.provenance.attestsCapture && !one.provenance.statesAcquisition)
+        }
+    }
+
+    @Test("What a file said of its scanner is kept, and a record from before decodes as it was")
+    func theScannersNameIsStored() throws {
+        let print = signedByTheScanner(prints)[0]
+        let data = try JSONEncoder().encode(print)
+        #expect(try JSONDecoder().decode(AssetRecord.self, from: data) == print)
+        let old = Data("""
+        {"stableID":"old","creationDate":0,"hasCameraMetadata":true,"sourceHints":["shared"]}
+        """.utf8)
+        let read = try JSONDecoder().decode(AssetRecord.self, from: old)
+        #expect(read.hasCameraMetadata == true && read.sourceHints == [.shared])
+    }
+
     // MARK: - Words written again
 
     @Test("Given their true date in Photos, prints were not saved in the year they show")

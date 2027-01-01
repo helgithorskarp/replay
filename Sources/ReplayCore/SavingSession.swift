@@ -122,7 +122,7 @@ public struct SavingSession: Codable, Hashable, Sendable {
     /// enough. A wrong "Saved in" on somebody's own evening is worse than the day of the
     /// scanning on a print, so whatever is less keeps its day.
     private static func isOwnLife(_ own: [AssetRecord], of unsigned: Int, on days: Int) -> Bool {
-        own.contains { !$0.provenance.headerProvenAbsent }
+        own.contains { !$0.provenance.headerProvenAbsent && !isSignedByAScanner($0) }
             && (days >= daysOfOnesOwn || own.count * 20 < unsigned * 9)
     }
 
@@ -198,9 +198,15 @@ public struct SavingSession: Codable, Hashable, Sendable {
     /// midpoint in the place of the answer. One that nobody has read yet looks different.
     private static func cameWithoutCamera(_ asset: AssetRecord) -> Bool {
         let origin = asset.asFound.provenance
-        return origin.headerProvenAbsent
+        return origin.headerProvenAbsent || isSignedByAScanner(asset)
             || origin.evidence.contains(.rollHeaderPrior)
             && origin.cameraConfidence == JunkProbe.headerWithheldValue
+    }
+
+    /// Its maker's name is the scanner's. An old phone that wrote its name and nothing else
+    /// looks the same, so this counts for a sitting and never for one picture.
+    private static func isSignedByAScanner(_ asset: AssetRecord) -> Bool {
+        asset.sourceHints.contains(.scanned) && asset.provenance.headerAttested
     }
 
     private static func length(_ asset: AssetRecord) -> Int {

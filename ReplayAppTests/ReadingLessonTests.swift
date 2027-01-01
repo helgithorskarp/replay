@@ -60,6 +60,35 @@ final class ReadingLessonTests: XCTestCase {
         XCTAssertTrue(model.isCleared(post(of: "greeting"), isNew: true))
     }
 
+    /// The name in a print is the scanner's. The day it stands under may be wrong, so it is
+    /// arranged again first, and nothing keeps it out.
+    @MainActor
+    func testAPrintItsScannerSignedIsArrangedAgainAndShown() async {
+        let model = makeModel(["print"])
+        XCTAssertTrue(model.isCleared(post(of: "print")))
+        var headers: [String: Bool] = [:]
+        let lesson = await model.keep(AppModel.ReadPhotograph(
+            assetID: "print",
+            asked: .init(
+                words: true, rest: false, framing: false, still: nil, labels: [],
+                header: true, smile: false
+            ),
+            words: ([], 1_024), whole: nil, framing: nil, expression: nil,
+            hasCameraMake: true, origin: .scanned, clock: nil, wasRefused: false
+        ), headers: &headers)
+        XCTAssertEqual(lesson, .doubted)
+        model.picturesInDoubt.arrangementBegins()
+        XCTAssertTrue(model.isCleared(post(of: "print"), isNew: true))
+        // And it stays known when Photos gives its list anew.
+        let list = model.persisted.assets
+        model.applyCameraMetadataUpdates(&headers)
+        for _ in 0..<2 {
+            XCTAssertEqual(model.assetsByStableID["print"]?.sourceHints, [.scanned])
+            XCTAssertEqual(model.assetsByStableID["print"]?.hasCameraMetadata, true)
+            await model.reconcile(with: list)
+        }
+    }
+
     /// A page is cut by what may not be lost of its photographs, so it waits until
     /// that is known. One that was on show before anybody measured it stays.
     @MainActor

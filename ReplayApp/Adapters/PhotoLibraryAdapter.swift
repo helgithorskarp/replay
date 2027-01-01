@@ -530,16 +530,10 @@ final class PhotoLibraryAdapter: NSObject {
         if header?.madeByReplay == true
             || header?.hasMake == false && ReplayMark.isNamed(name) {
             origin = .madeByReplay
+        } else if header?.isScanned == true, origin == nil {
+            origin = .scanned
         }
         return (header?.hasMake, origin, header?.clock)
-    }
-
-    /// What the head of a still's file says about who made it.
-    struct StillHeader: Sendable {
-        var hasMake = false
-        var madeByReplay = false
-        /// The clock it was taken by, which a camera without a place writes too.
-        var clock: Int?
     }
 
     /// Out of iCloud the whole file has to come for it: iOS hands over nothing before it
@@ -552,65 +546,6 @@ final class PhotoLibraryAdapter: NSObject {
             .first(where: { $0.type == .photo }) else { return nil }
         let options = PHAssetResourceRequestOptions()
         options.isNetworkAccessAllowed = mayFetch
-
-        final class HeadReader: @unchecked Sendable {
-            private let lock = NSLock()
-            private var data = Data()
-            private var finished = false
-            var requestID: PHAssetResourceDataRequestID?
-            let resume: (StillHeader?) -> Void
-            init(resume: @escaping (StillHeader?) -> Void) { self.resume = resume }
-
-            /// Returns true when the request should be cancelled.
-            func append(_ chunk: Data) -> Bool {
-                lock.lock(); defer { lock.unlock() }
-                guard !finished else { return true }
-                data.append(chunk)
-                if let verdict = Self.parse(data) {
-                    finished = true
-                    resume(verdict)
-                    return true
-                }
-                if data.count >= 256 * 1024 {
-                    finished = true
-                    resume(nil)
-                    return true
-                }
-                return false
-            }
-
-            func complete(error: Error?) {
-                lock.lock(); defer { lock.unlock() }
-                guard !finished else { return }
-                finished = true
-                if error != nil {
-                    resume(nil)
-                } else {
-                    // The whole file arrived without a parse: definitive.
-                    resume(Self.parse(data) ?? StillHeader())
-                }
-            }
-
-            /// nil = not enough bytes to answer yet; the head of a JPEG or
-            /// HEIC parses long before the pixels arrive.
-            static func parse(_ data: Data) -> StillHeader? {
-                guard data.count >= 4 * 1024 else { return nil }
-                guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                      let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil)
-                          as? [CFString: Any]
-                else { return nil }
-                // Properties resolved with no TIFF Make: the header is
-                // readable and the camera field is genuinely absent.
-                let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
-                let make = tiff?[kCGImagePropertyTIFFMake] as? String
-                let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any]
-                return StillHeader(
-                    hasMake: make?.isEmpty == false,
-                    madeByReplay: ReplayMark.isPresent(in: properties),
-                    clock: exif.flatMap(HeaderClock.minutes(exif:))
-                )
-            }
-        }
 
         return await LibraryRequest<StillHeader>.ask(patience: .seconds(4)) { hear in
             let reader = HeadReader { hear(.init(value: $0, isLast: true)) }
@@ -657,20 +592,7 @@ final class PhotoLibraryAdapter: NSObject {
         // Not a file on disk: a composition or a rendered variant. We did not
         // read the original, so we know nothing about the original.
         guard let urlAsset = delivered.value?.value as? AVURLAsset else { return nil }
-        guard var items = try? await urlAsset.load(.metadata) else { return nil }
-        // `AVAsset.metadata` is one format, the common one. An iPhone writes its
-        // make into the QuickTime metadata keyspace, so every available format is
-        // asked.
-        if let formats = try? await urlAsset.load(.availableMetadataFormats) {
-            for format in formats {
-                items += (try? await urlAsset.loadMetadata(for: format)) ?? []
-            }
-        }
-        return items.contains { item in
-            let identifier = item.identifier?.rawValue.lowercased() ?? ""
-            let commonKey = item.commonKey?.rawValue.lowercased() ?? ""
-            return identifier.hasSuffix(".make") || commonKey == "make"
-        }
+        return await FilmMaker.isNamed(in: urlAsset)
     }
 
     private func requestCandidate(in context: ImageContext) {

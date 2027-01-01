@@ -766,9 +766,11 @@ extension AppModel {
         var lesson = Lesson.nothing
         if let hasMake = result.hasCameraMake {
             headers[id] = hasMake
-            lesson = hasMake ? .learned : .doubted
+            // A scanner's name leaves as much to be said about a picture as no name at all.
+            let isACameras = hasMake && result.origin != .scanned
+            lesson = isACameras ? .learned : .doubted
             // One that was read before may be on a page somebody knows.
-            if !hasMake, result.asked.words { picturesInDoubt.doubt(id) }
+            if !isACameras, result.asked.words { picturesInDoubt.doubt(id) }
         }
         // Wherever the file was, it has been heard, and nobody waits for it any more.
         if result.hasCameraMake != nil { askedForTheirFile.insert(id) }
@@ -776,8 +778,10 @@ extension AppModel {
         if let clock = result.clock { stagedClocks[id] = clock }
         if let origin = result.origin {
             stagedOrigins[id] = origin
-            clearedAssetIDs.remove(id)
-            lesson = .refused
+            if origin != .scanned {
+                clearedAssetIDs.remove(id)
+                lesson = .refused
+            }
         }
         if let whole = result.whole {
             let glance = persisted.signals[id]
