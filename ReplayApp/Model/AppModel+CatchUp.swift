@@ -561,7 +561,11 @@ extension AppModel {
             .filter { picturesInDoubt.holdsBack($0) })
         if !hasDeferredFetchWork { persisted.checkpoint.isAskedToFetch = nil }
         persisted.checkpoint.unrankedAssetIDs = heldBack.isEmpty ? nil : heldBack
-        if heldBack.isEmpty { persisted.checkpoint.returnedAssetIDs = nil }
+        if heldBack.isEmpty, let back = persisted.checkpoint.returnedAssetIDs {
+            // Those that wait for a network come in with their posts when there is one.
+            let waiting = back.intersection(outOfReachAssetIDs.union(persisted.ioFailureReasons.keys))
+            persisted.checkpoint.returnedAssetIDs = waiting.isEmpty ? nil : waiting
+        }
         completePass()
         let values: [String: Double] = [
             "read": Double(pending.count),

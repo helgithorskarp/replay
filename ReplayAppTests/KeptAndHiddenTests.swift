@@ -841,6 +841,19 @@ final class KeptAndHiddenTests: XCTestCase {
         }
     }
 
+    /// A picture of a hidden post was told in another one since. The post is there again without
+    /// it, and no picture stands in two.
+    func testWhatIsShownAgainTakesNothingOutOfAnotherPost() throws {
+        let model = model([post("a", ["1", "2"]), post("b", ["3", "4", "5"])])
+        model.hide(post: model.posts[1])
+        model.refillTask?.cancel()
+        model.persisted.feedState.queue[0].orderedAssetIDs.append("4")
+        model.showAgain(try XCTUnwrap(model.hiddenItems.first))
+        XCTAssertEqual(
+            Set(model.persisted.feedState.queue.map(\.orderedAssetIDs)), [["1", "2", "4"], ["3", "5"]]
+        )
+    }
+
     /// A feed that is still being made. Somebody has turned to these posts of it. The pass
     /// has begun, and stands still.
     private func making(_ posts: [PostSpec], shown: [String]) async -> AppModel {

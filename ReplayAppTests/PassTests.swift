@@ -3674,6 +3674,23 @@ final class PassTests: XCTestCase {
         }
     }
 
+    /// They deleted a post they had read, recovered it, and open the app on the train. Its
+    /// pictures are in iCloud. It is still known that they came back when there is a network.
+    func testWhatWasRecoveredIsStillKnownWhenThereIsANetwork() async throws {
+        let (model, ids) = try await awayModel(4) { _ in [] }
+        // Of this one there is not even a small copy.
+        model.persisted.signals[ids[2]] = nil
+        model.persisted.ioFailureReasons[ids[2]] = AppModel.deferredFetchReason
+        model.persisted.checkpoint.returnedAssetIDs = Set(ids[1...2])
+        DeferredFetchGate.shared.pretended = Self.underground
+        await catchUp(model)
+        XCTAssertEqual(model.persisted.checkpoint.returnedAssetIDs, Set(ids[1...2]))
+        model.persisted.ioFailureReasons[ids[2]] = nil
+        DeferredFetchGate.shared.pretended = Self.home
+        await catchUp(model)
+        XCTAssertNil(model.persisted.checkpoint.returnedAssetIDs)
+    }
+
     /// Two files of one picture, and the one the feed shows is merged away or deleted. Asked
     /// before the first frame, and while the library is read for the first time. Where both went
     /// the post goes.

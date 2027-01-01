@@ -296,9 +296,11 @@ extension AppModel {
         if let promised, !promised.contains(where: { $0 == predecessor }) { predecessor = promised.last }
         for post in posts {
             let queue = persisted.feedState.queue
+            // Another post may have taken one in meanwhile, and no picture stands in two.
+            let standing = Set(queue.lazy.flatMap(\.orderedAssetIDs))
             guard let post = post.telling(only: {
                 // Of one that runs over the chosen year only what is from then on.
-                assetsByStableID[$0] != nil && !isLeftOut($0)
+                assetsByStableID[$0] != nil && !isLeftOut($0) && !standing.contains($0)
                     && !persisted.feedState.hiddenAssetIDs.contains($0)
             }, assets: assetsByStableID, deviceTimeZone: .current),
                 !queue.contains(where: { $0.tellsTheSameStory(as: post) })

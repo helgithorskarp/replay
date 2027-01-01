@@ -380,8 +380,8 @@ public enum VisitOrder {
     ///     because it holds one.
     ///   - shown: the photographs that were on the screen. One of them is no news, also when
     ///     its post has left the feed and it was read once more.
-    ///   - returned: those of them that somebody had taken out of the library and put back. A
-    ///     post of nothing else comes back behind the rest and takes nobody's place.
+    ///   - returned: those of them that somebody had taken out of the library and put back. The
+    ///     post of one comes back behind the rest and takes nobody's place.
     ///   - others: how many posts may come in that hold none, to stand in for
     ///     ones that left. The rest were not worth a place when the feed was
     ///     made, and one new photograph does not make them so.
@@ -429,7 +429,13 @@ public enum VisitOrder {
         }
         let news = newAssetIDs.subtracting(shown)
         let putBack = returned.intersection(newAssetIDs).intersection(shown)
-        func isBack(_ post: PostSpec) -> Bool { putBack.isSuperset(of: post.orderedAssetIDs) }
+        // It may have left because one of its pictures did. What another post shows is no reason.
+        let there = Set(kept.lazy.flatMap(\.orderedAssetIDs))
+        func isBack(_ post: PostSpec) -> Bool {
+            let ids = post.orderedAssetIDs
+            return !putBack.isDisjoint(with: ids) && news.isDisjoint(with: ids)
+                && there.isDisjoint(with: ids)
+        }
         let standIns = arriving.filter {
             news.isDisjoint(with: $0.orderedAssetIDs) && !isBack($0)
         }.prefix(max(0, others))

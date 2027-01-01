@@ -828,6 +828,27 @@ struct VisitOrderTests {
         )
     }
 
+    /// Somebody deletes one picture of a post of two, and the post leaves with the other. They
+    /// recover it, and the post is back behind the rest. Not where the other stands in a post of
+    /// its own by now, and not twice when a new picture came in with it.
+    @Test
+    func aPostThatLeftWithOnePictureComesBackWithIt() {
+        func order(_ found: PostSpec, into feed: [PostSpec], new: Set<String>) -> [String] {
+            VisitOrder.slippingIn(
+                feed + [found], into: feed, startingIDs: Set(feed.map(\.id)),
+                visibleID: "a", newAssetIDs: new, shown: ["deleted", "other"],
+                returned: ["deleted"], others: 0, isUnread: { _ in false }
+            ).map(\.id)
+        }
+        let feed = "ab".map { post(String($0)) }, pair = post("pair", assets: ["deleted", "other"])
+        #expect(order(pair, into: feed, new: ["deleted"]) == ["a", "b", "pair"])
+        #expect(order(pair, into: feed, new: []) == ["a", "b"])
+        let alone = feed + [post("alone", assets: ["other"])]
+        #expect(order(pair, into: alone, new: ["deleted"]) == ["a", "b", "alone"])
+        let more = post("more", assets: ["deleted", "other", "new"])
+        #expect(order(more, into: feed, new: ["deleted", "new"]) == ["a", "b", "more"])
+    }
+
     /// Hidden while the catch-up ran, and brought back while it ran.
     @Test
     func whatTheReaderDidMeanwhileStands() {
