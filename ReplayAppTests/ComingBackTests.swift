@@ -235,7 +235,10 @@ final class ComingBackTests: XCTestCase {
     /// iOS has ended the app over night, and the library is not looked through yet. The start
     /// is a visit like any other: its top is where it opens, and every post is on its first page.
     @MainActor
-    func testAColdStartIntoAGrowingFeedIsAVisitToo() async {
+    func testAColdStartIntoAGrowingFeedIsAVisitToo() async throws {
+        // See `testTheFirstPageOfTheMorningIsTheOneOfTheVisit`.
+        try PretendPhone().writeLibrary()
+        defer { PretendPhone.removeLibraryFile() }
         let store = UserDefaults.standard
         let keys = [
             AppModel.resumePostIDDefaultsKey, AppModel.lastActiveAtDefaultsKey,

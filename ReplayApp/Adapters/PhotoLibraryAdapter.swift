@@ -205,7 +205,8 @@ final class PhotoLibraryAdapter: NSObject {
     ) -> Set<String> {
         var ids = Set<String>(minimumCapacity: result.count)
         result.enumerateObjects { asset, _, _ in
-            guard asset.mediaType == .image || asset.mediaType == .video
+            // Asked for by name it is handed out also when it lies in the Hidden album of Photos.
+            guard asset.mediaType == .image || asset.mediaType == .video, !asset.isHidden
             else { return }
             ids.insert(asset.localIdentifier)
         }

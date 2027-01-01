@@ -3700,6 +3700,27 @@ final class PassTests: XCTestCase {
         }
     }
 
+    /// The first feed is open while the rest of it is made, and iOS ends the app. Before they are
+    /// back some of its photographs were deleted, or are no longer among those they picked.
+    func testAFeedThatIsStillMadeOpensWithoutWhatWent() async throws {
+        for isAll in [false, true] {
+            let (model, phone, ids) = try await libraryModel(6)
+            let last = model.persisted.feedState.queue.removeLast()
+            XCTAssertEqual(last.orderedAssetIDs, [ids[5]])
+            var reveal = StreamingRevealState()
+            reveal.isOpen = true
+            reveal.revealedPostIDs = model.persisted.feedState.queue.map(\.id)
+            model.persisted.checkpoint.lastCompletedAt = nil
+            model.persisted.feedState.streamingReveal = reveal
+            phone.inLibrary.subtract(ids.prefix(isAll ? 5 : 1))
+            phone.writeLibrary()
+            await model.openLibrary()
+            XCTAssertEqual(model.phase, isAll ? .indexing : .ready)
+            XCTAssertEqual(queue(model), isAll ? [] : ids[1...4].map { [$0] })
+            await ended(model)
+        }
+    }
+
     /// A new photograph is reason for a pass that asks iCloud for nothing. It has learned nothing
     /// about it either.
     func testAPassThatAsksNobodyLeavesWhatWasSaidOfICloud() async throws {

@@ -211,7 +211,7 @@ extension AppModel {
 
     /// The post they left the app at is gone. They go on at the next one, as they would have
     /// with the app in front of them.
-    private func goOnBehindWhatWent(from before: [String]) {
+    func goOnBehindWhatWent(from before: [String]) {
         let now = persisted.feedState.queue.map(\.id)
         guard let place = launchResumePostID, !now.contains(place),
               let next = FeedPagerRules.place(of: place, in: before, now: now) else { return }
@@ -245,8 +245,9 @@ extension AppModel {
     /// Takes photographs that no longer exist out of their posts, and a post
     /// with too little left out of the feed. The post on screen waits until
     /// the reader has left it.
-    func trimDeletedPhotographs() {
-        let held = heldDeletedPostID
+    func trimDeletedPhotographs() { trimDeletedPhotographs(holding: heldDeletedPostID) }
+
+    func trimDeletedPhotographs(holding held: String?) {
         let known = assetsByStableID
         let before = persisted.feedState.queue.count
         let choices = persisted.feedState.readerChoices

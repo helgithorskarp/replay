@@ -179,6 +179,83 @@ final class AccessTests: XCTestCase {
         try await phone.end()
     }
 
+    /// They delete one picture of the post they are at, and the page stays as it is until they
+    /// turn it. iOS ends the app before that, and the post is there without that picture.
+    func testAnEndAtAPostThatLostAPictureCostsOnlyThatPicture() async throws {
+        let (all, _) = try await tenDays()
+        let phone = try await newPhone(with: all, access: "all")
+        let at = try XCTUnwrap(phone.posts.firstIndex { $0.orderedAssetIDs.count >= 4 })
+        for _ in 0..<at { XCTAssertTrue(phone.swipe(by: 1)) }
+        let post = try XCTUnwrap(phone.post), gone = post.orderedAssetIDs[1]
+        await phone.leave()
+        give(all.subtracting([gone]), "all", to: phone)
+        phone.comeBack()
+        for _ in 0..<400 where phone.model.assetsByStableID[gone] != nil {
+            try? await Task.sleep(for: .milliseconds(25))
+            phone.look()
+        }
+        await rest(phone)
+        XCTAssertEqual(phone.post?.orderedAssetIDs, post.orderedAssetIDs, "the page stays")
+        await phone.leave()
+        try await phone.end()
+        await phone.open()
+        XCTAssertEqual(phone.page, post.id)
+        XCTAssertEqual(phone.post?.orderedAssetIDs, post.orderedAssetIDs.filter { $0 != gone })
+        try await phone.end()
+    }
+
+    /// The app sleeps, and a day later a visit begins on this post.
+    private func asleep() async throws -> (phone: PretendPhone, all: Set<String>, first: PostSpec) {
+        let (all, _) = try await tenDays()
+        let phone = try await newPhone(with: all, access: "all")
+        XCTAssertTrue(phone.swipe(by: 1))
+        await phone.leave()
+        let state = phone.model.persisted.feedState
+        let visit = VisitOrder.visit(
+            queue: state.queue, assets: phone.model.assetsByStableID,
+            signals: phone.model.persisted.signals, tellingHistory: state.tellingHistory,
+            readThroughAt: state.readThroughAt, lastVisitAt: .now.addingTimeInterval(-86_400),
+            longestPause: AppModel.pipelineConfiguration.feedResumeWindow, now: .now,
+            deviceTimeZone: .current
+        )
+        return (phone, all, try XCTUnwrap(visit.posts.first { $0.id == visit.opensOn } ?? visit.posts.first))
+    }
+
+    /// They tidied up in Photos meanwhile, and that post has lost its first photograph. The
+    /// visit begins on the next one of it.
+    func testANewVisitDoesNotBeginOnAPageThatIsGone() async throws {
+        let (phone, all, first) = try await asleep()
+        let left = Array(first.orderedAssetIDs.dropFirst())
+        XCTAssertFalse(left.isEmpty)
+        give(all.subtracting(first.orderedAssetIDs.prefix(1)), "all", to: phone)
+        phone.comeBack(afterHours: 24)
+        XCTAssertEqual(phone.page, first.id)
+        for _ in 0..<80 where phone.post?.orderedAssetIDs == first.orderedAssetIDs {
+            try? await Task.sleep(for: .milliseconds(25))
+            phone.look()
+        }
+        XCTAssertEqual(phone.page, first.id)
+        XCTAssertEqual(phone.post?.orderedAssetIDs, left)
+        try await phone.end()
+    }
+
+    /// Nothing is left of it, and the visit begins on the next post.
+    func testANewVisitDoesNotBeginOnWhatWasDeleted() async throws {
+        let (phone, all, first) = try await asleep()
+        give(all.subtracting(first.orderedAssetIDs), "all", to: phone)
+        phone.comeBack(afterHours: 24)
+        XCTAssertEqual(phone.page, first.id)
+        for _ in 0..<80 where phone.page == first.id {
+            try? await Task.sleep(for: .milliseconds(25))
+            phone.look()
+        }
+        let now = try XCTUnwrap(phone.post)
+        XCTAssertNotEqual(now.id, first.id)
+        XCTAssertTrue(now.orderedAssetIDs.allSatisfy { !phone.model.isGone($0) })
+        XCTAssertFalse(phone.posts.contains { $0.id == first.id })
+        try await phone.end()
+    }
+
     /// Listing a large library takes a moment, and somebody is on the home screen and back in it.
     func testAGlanceAwayWhileItIsListedCostsNobodyTheirFirstFeed() async throws {
         let (all, picked) = try await tenDays()

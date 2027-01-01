@@ -659,6 +659,11 @@ final class AppModel {
         // Tens of megabytes that only grouping reads. The feed does not wait
         // for them; everything that ranks waits for this task.
         rebuildAssetIndex()
+        // The post they were at keeps what was deleted until the page is turned, and the app was
+        // ended before that. The others of it stay.
+        let feed = persisted.feedState.queue.map(\.id)
+        trimDeletedPhotographs()
+        goOnBehindWhatWent(from: feed)
         restampCaptionsAsTimeAndPlace()
         adoptEarlierHearts()
         adoptEarlierHiddenStories()

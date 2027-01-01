@@ -73,8 +73,9 @@ extension AppModel {
         if !isFinished { forgetRetiredDraft() }
         // A first pass cut short after its gate opened: that feed is up while
         // the rest of it is made behind it.
-        if !isFinished, !posts.isEmpty,
-           persisted.feedState.streamingReveal?.isOpen == true {
+        let isOpen = !isFinished && persisted.feedState.streamingReveal?.isOpen == true
+        if isOpen { await forgetPhotographsGoneFromTheFeed() }
+        if isOpen, !posts.isEmpty, !libraryLooksEmpty {
             hasStableFirstFeed = true
             if isNewVisit(since: launchLastActiveAt) {
                 forgetCarouselPages()
@@ -135,8 +136,27 @@ extension AppModel {
                 break
             }
         }
-        if phase == .ready { beginVisitIfDue(lastVisitAt: lastActiveAt) }
+        if phase == .ready {
+            let visit = visitNumber
+            beginVisitIfDue(lastVisitAt: lastActiveAt)
+            if visitNumber != visit { Task { await openOnWhatIsThere() } }
+        }
         checkLibrary()
+    }
+
+    /// The app was asleep while they tidied up in Photos, and a new visit begins with the feed
+    /// as it was. Nobody has seen its first page yet, so it need not stay when that is gone.
+    private func openOnWhatIsThere() async {
+        let visit = visitNumber
+        await takeOutWhatWentWhileReading()
+        guard visit == visitNumber, phase == .ready, let id = onScreenPostID, id == openingPostID
+        else { return }
+        let feed = persisted.feedState.queue.drop { $0.id != id }, next = feed.dropFirst().first?.id
+        guard let page = feed.first?.orderedAssetIDs.first, isGone(page) else { return }
+        trimDeletedPhotographs(holding: nil)
+        publishPersistedState()
+        saveSoon()
+        if persisted.feedState.queue.allSatisfy({ $0.id != id }) { openVisit(on: next) }
     }
 
     /// Six hours away and this is a new visit; less, and the reader is exactly
