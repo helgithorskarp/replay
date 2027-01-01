@@ -209,13 +209,32 @@ public struct HiddenChoice: Codable, Hashable, Identifiable, Sendable {
 }
 
 extension ReaderChoices {
-    /// The songs that belong to posts with a heart, by the post that tells the same story
-    /// now. A feed made anew deals all others again.
-    func songs(of posts: [PostSpec]) -> [String: String] {
-        guard !loved.isEmpty else { return [:] }
-        return posts.reduce(into: [:]) { songs, post in
-            songs[post.id] = loved.first { $0.post.tellsTheSameStory(as: post) }?.post.trackID
+    /// The songs that belong to posts with a heart, by the post that wears it now
+    /// (`PostSpec.tellsAll`, as for a song that was chosen). Each goes to one post: to the one
+    /// that tells the same story where there is one. A feed made anew deals all others again.
+    func songs(
+        of posts: [PostSpec], without isDeleted: (String) -> Bool = { _ in false }
+    ) -> [String: String] {
+        var songs: [String: String] = [:], left: [PostSpec] = []
+        for heart in loved.map(\.post) {
+            let its = posts.filter { $0.tellsTheSameStory(as: heart) }
+            for post in its where songs[post.id] == nil { songs[post.id] = heart.trackID }
+            if its.isEmpty { left.append(heart) }
         }
+        let places = left.isEmpty ? [:] : Dictionary(
+            posts.indices.flatMap { at in posts[at].orderedAssetIDs.map { ($0, [at]) } },
+            uniquingKeysWith: +
+        )
+        for heart in left {
+            // Whoever tells all of it has the first of them that is still there.
+            guard let id = heart.orderedAssetIDs.first(where: { !isDeleted($0) }),
+                  let post = places[id]?.lazy.map({ posts[$0] }).first(where: {
+                      songs[$0.id] == nil && $0.tellsAll(of: heart, without: isDeleted)
+                  })
+            else { continue }
+            songs[post.id] = heart.trackID
+        }
+        return songs
     }
 }
 

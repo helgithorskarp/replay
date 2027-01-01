@@ -1476,12 +1476,18 @@ public enum ReplayPipeline {
                     moodsByCandidateID[post.provenance.candidateID]?.energy = 0
                     moodsByCandidateID[post.provenance.candidateID]?.valence = 0
                 }
+                let hearts = workingFeedState.readerChoices
+                let library = hearts.loved.isEmpty ? [] : Set(
+                    (rawInput.assets + (guests?.input.assets ?? [])).lazy.map(\.stableID)
+                )
                 rankingResult.posts = try MusicSequencePlanner.assign(
                     posts: rankingResult.posts,
                     moodsByCandidateID: moodsByCandidateID,
                     tracks: input.musicTracks,
                     priorTrackIDs: workingFeedState.queue.map(\.trackID),
-                    keeping: workingFeedState.readerChoices.songs(of: rankingResult.posts)
+                    keeping: hearts.songs(of: rankingResult.posts) {
+                        !library.contains($0) && !hearts.isStillToArrive($0)
+                    }
                 )
             } catch {
                 // Materialization already validated the same manifest. Keep

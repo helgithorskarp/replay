@@ -447,6 +447,47 @@ struct HeartTests {
         #expect(Set(feed.posts.flatMap(\.orderedAssetIDs)) == ["lake, soft", "boat", "wood"])
     }
 
+    /// Somebody tidies up in Photos, and then the feed is made anew. The heart is on the post that
+    /// has the rest, or more of the day, and the song that was heard with it plays there, once.
+    @Test func aLovedPostKeepsItsSongWithOnePictureLessOrMore() throws {
+        let (assets, signals) = InventedRoll.days(12, framesPerDay: 4)
+        var input = InventedRoll.input(assets: assets, signals: signals)
+        input.musicTracks = (0..<12).map {
+            MusicTrack(
+                id: "t\($0)", filename: "t\($0).m4a", moodTags: ["chill"], bpm: 90,
+                energy: 0.2 + Double($0) * 0.05, valence: 0.5, loopable: true, license: "CC0"
+            )
+        }
+        let first = ReplayPipeline.run(input).state.queue
+        let whole = first.filter { $0.orderedAssetIDs.count >= 3 }
+        try #require(whole.count >= 6)
+        /// What plays where the loved posts are told again. Each had a song that no rule would
+        /// give it now.
+        func check(_ change: (Int, inout PostSpec) -> String?, _ note: Comment) throws {
+            var input = input, gone: Set<String> = []
+            for (place, post) in whole.prefix(6).enumerated() {
+                var loved = post
+                loved.id = "then \(place)"
+                loved.trackID = first[(first.firstIndex(of: post)! + 5) % first.count].trackID
+                if let id = change(place, &loved) { gone.insert(id) }
+                input.feedState.readerChoices.love(loved, at: input.referenceDate)
+            }
+            input.assets.removeAll { gone.contains($0.stableID) }
+            for id in gone { input.signals[id] = nil }
+            let feed = ReplayPipeline.run(input).state.queue
+            // The rest of a small post can go into posts that tell the day. No heart is on those.
+            let told = input.feedState.readerChoices.loved.compactMap { heart in
+                let its = feed.filter { $0.tellsAll(of: heart.post, without: gone.contains) }
+                return its.isEmpty ? nil : (its.map(\.trackID), [heart.post.trackID])
+            }
+            #expect(told.count >= 4, note)
+            for (now, then) in told { #expect(now == then, note) }
+        }
+        try check({ _, _ in nil }, "as it was")
+        try check({ $1.orderedAssetIDs.last }, "one was deleted")
+        try check({ $1.orderedAssetIDs.removeLast(); return nil }, "one more of its day")
+    }
+
     /// The pictures of a post they loved are in other hands now, and a feed that is made anew has
     /// a post of that name again. The heart is not on it, and in Loved no two have one name.
     @Test func noOtherPicturesComeUnderTheNameOfALovedPost() throws {
