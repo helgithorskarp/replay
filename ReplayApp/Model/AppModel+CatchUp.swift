@@ -181,11 +181,11 @@ extension AppModel {
             await library.present(among: shown)
         }
         guard let present else { return }
-        // None of them at all is a selection that was emptied, or a library
+        // Nothing there at all is a selection that was emptied, or a library
         // that could not be read. Neither is a reason to take a feed apart.
-        guard !present.isEmpty else {
+        // Where there are others it was read, and these are gone.
+        if present.isEmpty, library.visibleAssetCount == 0 {
             libraryLooksEmpty = photoAuthorization == .limited
-                && library.visibleAssetCount == 0
             return
         }
         let gone = shown.subtracting(present)
@@ -267,8 +267,8 @@ extension AppModel {
         let asked = shown.union(goneWhileReading)
         guard !asked.isEmpty else { return }
         let present = await photoLibrary.present(among: asked)
-        // None of them at all is a library that could not be read.
-        guard !present.isEmpty else { return }
+        // Nothing there at all is a library that could not be read.
+        if present.isEmpty, photoLibrary.visibleAssetCount == 0 { return }
         // Recovered meanwhile. The next arrangement may tell them.
         let back = goneWhileReading.intersection(present)
         goneWhileReading.subtract(back)

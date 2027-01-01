@@ -1836,6 +1836,64 @@ final class PassTests: XCTestCase {
         XCTAssertNil(model.persisted.checkpoint.emptySince)
     }
 
+    /// The empty page stands in front of the feed, so nobody is on a post any more. When only
+    /// other photographs come, the one they were on goes with the rest, and not one page later.
+    func testNoPostWaitsBehindTheEmptyPage() async throws {
+        let (model, phone, ids) = try await libraryModel(8)
+        let first = Array(ids.prefix(6)), others = Array(ids.suffix(2))
+        model.isSceneActive = true
+        func list(_ present: [String]) async {
+            phone.inLibrary = Set(present)
+            phone.writeLibrary()
+            await model.indexLibrary(reason: .libraryChange)
+            await ended(model)
+        }
+        await list(first)
+        model.phase = .ready
+        model.onScreenPostID = "post-\(first[2])"
+        await list([])
+        XCTAssertEqual(model.phase, .emptyLibrary)
+        XCTAssertNil(model.onScreenPostID)
+        await list(others)
+        XCTAssertEqual(Set(model.persisted.assets.map(\.stableID)), Set(others))
+        XCTAssertTrue(model.posts.flatMap(\.orderedAssetIDs).allSatisfy(others.contains))
+    }
+
+    /// Everything the feed shows was deleted in Photos, and other photographs are there. The app
+    /// does not open on a page that has lost its picture. With nothing there at all nobody knows
+    /// whether the library could be read, and the feed is kept.
+    func testAFeedThatIsGoneIsNotOpened() async throws {
+        for areThereOthers in [false, true] {
+            let (model, phone, ids) = try await libraryModel(8)
+            let first = Set(ids.prefix(6))
+            model.persisted.assets.removeAll { !first.contains($0.stableID) }
+            model.persisted.feedState.queue.removeAll { !first.contains($0.orderedAssetIDs[0]) }
+            XCTAssertEqual(model.persisted.feedState.queue.count, 6)
+            phone.inLibrary = areThereOthers ? Set(ids.suffix(2)) : []
+            phone.writeLibrary()
+            await model.forgetPhotographsGoneFromTheFeed()
+            XCTAssertEqual(model.persisted.feedState.queue.count, areThereOthers ? 0 : 6)
+            XCTAssertFalse(model.libraryLooksEmpty, "they see everything")
+        }
+    }
+
+    /// A page may still ask for the picture of a photograph that was deleted. It does not come, and
+    /// that says nothing about iCloud.
+    func testADeletedPhotographIsNotSaidToBeInICloud() async throws {
+        let (model, _, ids) = try await libraryModel(2)
+        model.isSceneActive = true
+        model.persisted.feedState.queue = []
+        model.localMediaBecameUnavailable(assetID: "gone")
+        XCTAssertNil(model.persisted.ioFailureReasons["gone"])
+        XCTAssertEqual(model.emptyFeed, .nothingUsable(2))
+        // Written down by an earlier version.
+        model.persisted.ioFailureReasons["gone"] = AppModel.deferredFetchReason
+        XCTAssertEqual(model.emptyFeed, .nothingUsable(2))
+        // One that is there and did not come is.
+        model.localMediaBecameUnavailable(assetID: ids[0])
+        XCTAssertNotNil(model.persisted.ioFailureReasons[ids[0]])
+    }
+
     /// Whoever lets the app see some photographs and takes them all out again has deleted none.
     /// Nothing goes, however long it stays so, and no day is counted towards it.
     func testAnEmptiedSelectionKeepsTheFeedForAsLongAsItStaysEmpty() async throws {

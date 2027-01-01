@@ -151,7 +151,7 @@ struct EmptyFeedView: View {
         case let .nothingUsable(count):
             return .init(
                 title: "Nothing to show yet",
-                detail: "Manstu couldn’t make a post from the \(model.librarySays(count)) in your library. It leaves out screenshots, saved pictures, photos of documents and anything without a date.",
+                detail: "Manstu couldn’t make a post from the \(model.librarySays(count)) in your library. It leaves out screenshots, saved pictures, photos of documents and anything without a date. Take some photos and come back.",
                 other: settings
             )
         case .nothingSince:

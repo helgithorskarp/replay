@@ -1064,7 +1064,11 @@ final class ComingBackTests: XCTestCase {
     /// iOS starts the app at night and keeps it. In the morning its feed is not drawn
     /// before the new visit has begun.
     @MainActor
-    func testTheFirstPageOfTheMorningIsTheOneOfTheVisit() async {
+    func testTheFirstPageOfTheMorningIsTheOneOfTheVisit() async throws {
+        // The photographs of this feed are in no library. With others there they would count as
+        // deleted.
+        try PretendPhone().writeLibrary()
+        defer { PretendPhone.removeLibraryFile() }
         let model = feedOfTheNight()
         _ = await model.prepareForBackgroundPass()
         XCTAssertFalse(model.isSceneActive)

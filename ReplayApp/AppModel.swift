@@ -73,6 +73,9 @@ final class AppModel {
             if phase == .indexing, oldValue != .indexing { beginWait() }
             if phase == .ready || phase == .indexing { ensurePassAlive() }
             if phase == .permissionDenied { playback.transitionMusic(to: nil) }
+            // Nobody is on a post behind the empty page. One whose photographs are gone would
+            // wait there for its page to be turned, and come back with the next ones.
+            if phase == .emptyLibrary { onScreenPostID = nil }
         }
     }
     /// A night made the feed in a process that nobody had opened. It is drawn once the
@@ -1816,7 +1819,8 @@ final class AppModel {
     }
 
     func localMediaBecameUnavailable(assetID: String) {
-        guard persisted.ioFailureReasons[assetID] == nil else { return }
+        // A deleted one is not out of reach, and no later pass can get it.
+        guard persisted.ioFailureReasons[assetID] == nil, !isGone(assetID) else { return }
         // Only record the failure for a later pass to retry. Removing the post would
         // let one iCloud hiccup change the feed under the reader; the frame shows its
         // placeholder instead.
