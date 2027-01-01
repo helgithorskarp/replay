@@ -64,6 +64,7 @@ final class ClipLayoutTests: XCTestCase {
     /// show, and showing it moves nothing.
     @MainActor
     func testTheClipAppearsWithItsFirstFrameAndMovesNothing() async throws {
+        guard await Loudspeaker.works else { throw XCTSkip("no sound starts on this machine") }
         let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
         defer { try? FileManager.default.removeItem(at: url) }
         try await ShareExportTests.makeClip(at: url)
