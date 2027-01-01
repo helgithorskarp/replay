@@ -108,7 +108,7 @@ struct OpeningView: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken)
-            .accessibilityValue(opening.line.formatted(.percent.precision(.fractionLength(0))))
+            .accessibilityValue(opening.line.saidAsPercent)
             .accessibilityAddTraits(.updatesFrequently)
             storage
                 .opacity(opening.isReadoutShown ? 1 : 0)
@@ -144,7 +144,7 @@ struct OpeningView: View {
 
     private var spoken: String {
         guard let number = opening.number else { return status }
-        return "\(number.formatted()) \(opening.noun). \(model.waitLine.text)"
+        return "\(number.said()) \(opening.noun). \(model.waitLine.text)"
     }
 }
 
@@ -190,7 +190,7 @@ private struct Readout: View {
     private var count: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let number = opening.number {
-                Text(number.formatted())
+                Text(number.said())
                     .font(.system(size: numberSize, weight: .semibold).width(.compressed))
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)

@@ -133,6 +133,11 @@ final class PlaybackController {
         change { $0.coverClip(isCovered) }
     }
 
+    /// The loved posts are open over the feed, or closed again.
+    func lovedIsOpen(_ isOpen: Bool) {
+        change { $0.lovedIsOpen = isOpen }
+    }
+
     // MARK: - The page
 
     /// The song the page on screen asked for, whether or not it can be heard now.

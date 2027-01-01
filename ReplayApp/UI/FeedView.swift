@@ -328,6 +328,9 @@ struct FeedView: View {
             }
         }
         .onChange(of: model.songHeard) { look.messages.hears($1) }
+        .onChange(of: secondWait) { was, _ in
+            if let was { sayHowItEnded(was) }
+        }
         .onChange(of: model.requestedVisiblePostID) { _, requested in
             guard let requested else { return }
             // Back to the top and Undo are the app moving, not a read.
@@ -366,6 +369,31 @@ struct FeedView: View {
             Button("Cancel", role: .cancel) {}
         } message: { post in
             Text(model.neverShowWording(for: post).explanation)
+        }
+    }
+
+    /// Where somebody stands who waits for a post, once there has been a feed or an answer.
+    private var secondWait: SecondWait? {
+        if model.phase == .emptyLibrary { return model.isLookingAtPhotos ? .withoutAFeed : nil }
+        guard look.isOnTail, !model.isWorthAsking else { return nil }
+        return model.isWaitedForAtTheEnd || !model.feedIsWhole ? .behindTheLastPost : nil
+    }
+
+    /// The page has changed without a word, and the cursor was on what has gone. Said when
+    /// it stands. A post that came behind the last one is said by the pager, which shows it.
+    private func sayHowItEnded(_ wait: SecondWait) {
+        Task {
+            try? await Task.sleep(for: Listener.leaving)
+            guard secondWait == nil, !lovedPresented, !look.isCovered, model.showsTheFeed else { return }
+            let isThere = model.phase == .ready && !look.isOnTail
+            guard !isThere || wait == .withoutAFeed else { return }
+            Listener.say(isThere ? SecondWait.brought : SecondWait.broughtNothing, first: true)
+            Listener.goTo(in: { ReplayRootView.window }) {
+                // The name of the app is a heading too, and up here a button.
+                isThere ? $0.accessibilityTraits.contains(.image)
+                    : $0.accessibilityTraits.contains(.header) && !$0.accessibilityTraits.contains(.button)
+                        && $0.accessibilityLabel != Wordmark.name
+            }
         }
     }
 
@@ -453,6 +481,14 @@ struct FeedView: View {
             replacementID, previousID: visiblePostID, activation: .automatic
         )
     }
+}
+
+/// The waits after the first one, and how they end for whoever listens.
+private enum SecondWait {
+    case withoutAFeed, behindTheLastPost
+
+    static let brought = "Here is a new post."
+    static let broughtNothing = "No new post this time."
 }
 
 /// A UIKit paging collection view: `isPagingEnabled` settles every release on the
@@ -850,7 +886,8 @@ struct FeedPagerView: UIViewRepresentable {
             followExternalCommand()
         }
 
-        /// From "Back to the photo", which has gone, to the photo.
+        /// From "Back to the photo" or the page behind the last post, which has gone, to the
+        /// photo.
         private func returnTheCursor() {
             Listener.goTo(in: { [weak self] in
                 guard let self, let collectionView, let index = currentAnchor()?.index else { return nil }
@@ -917,7 +954,13 @@ struct FeedPagerView: UIViewRepresentable {
             Task { @MainActor [weak self] in
                 self?.parent?.visiblePostID = id
             }
-            UIAccessibility.post(notification: .screenChanged, argument: nil)
+            guard !wasJustUnlocked else {
+                return UIAccessibility.post(notification: .screenChanged, argument: nil)
+            }
+            // Whoever listens is on what lies over the feed.
+            guard let parent, parent.isInFront, !parent.look.isCovered else { return }
+            Listener.say(SecondWait.brought, first: true)
+            returnTheCursor()
         }
 
         /// The ids that become pages, first occurrence wins.

@@ -57,12 +57,17 @@ struct FeedFoot: View {
             guard now.postID == was.postID else { return }
             if now.isGiven {
                 look.messages.withdraw(.unloved)
-                keptAHeart()
+                // Under Loved the same post can be in front, and Loved has answered.
+                if pager.isInFront { keptAHeart() }
             } else {
                 look.messages.withdraw(.kept)
                 // Of these posts the feed may hold none any more, and one tap by somebody who
                 // likes it too takes it away for good. In the feed the post stays.
-                if pager.kind == .loved { look.messages.sayWithUndo(.unloved) }
+                if pager.kind == .loved {
+                    look.messages.sayWithUndo(.unloved)
+                } else if pager.isInFront {
+                    Listener.say("Removed from Loved", first: true)
+                }
             }
         }
     }
@@ -75,12 +80,15 @@ struct FeedFoot: View {
     }
 
     /// The first heart says where it went, but not on a post that is leaving.
-    /// One that a full phone cannot keep says so every time.
+    /// One that a full phone cannot keep says so every time. Whoever listens is answered
+    /// every time.
     private func keptAHeart() {
         if model.storageIsFull {
             look.messages.sayAlmostFull()
         } else if model.lovedPosts.count <= 3, !pager.isTurning(), look.messages.sayKept() {
-            AccessibilityNotification.Announcement(FeedMessage.kept.words).post()
+            Listener.say(FeedMessage.kept.words, first: true)
+        } else {
+            Listener.say("Loved", first: true)
         }
     }
 }
@@ -151,7 +159,7 @@ private struct ShareButton: View {
                 }
                 .accessibilityLabel("Cancel sharing")
                 .accessibilityValue(
-                    share.progress.formatted(.percent.precision(.fractionLength(0)))
+                    share.progress.saidAsPercent
                 )
                 .transition(.opacity)
             } else if pages.indices.contains(page) {

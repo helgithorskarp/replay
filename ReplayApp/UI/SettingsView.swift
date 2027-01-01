@@ -227,12 +227,12 @@ private struct SoundSection: View {
                 OwnSongsView()
             } label: {
                 LabeledContent("Your own songs") {
-                    if ownSongs > 0 { Text(ownSongs.formatted()).quietOnGlass() }
+                    if ownSongs > 0 { Text(ownSongs.said()).quietOnGlass() }
                 }
                 // Without a number beside it the row would have no name at all.
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Your own songs")
-                .accessibilityValue(ownSongs > 0 ? ownSongs.formatted() : "")
+                .accessibilityValue(ownSongs > 0 ? ownSongs.said() : "")
             }
         }
         .rowOnGlass()
@@ -253,7 +253,7 @@ private struct HiddenSection: View {
                     HiddenListView()
                 } label: {
                     LabeledContent("Hidden photos and posts") {
-                        Text(count.formatted()).quietOnGlass()
+                        Text(count.said()).quietOnGlass()
                     }
                 }
             }

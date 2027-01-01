@@ -61,7 +61,9 @@ struct ReplayRootView: View {
         .onChange(of: model.phase) { was, now in
             switch now {
             case .failed: break
-            case .emptyLibrary, .permissionDenied: guard was == .indexing else { return }
+            // After the wait, or after the question for the photographs.
+            case .emptyLibrary, .permissionDenied:
+                guard was == .indexing || was == .needsPermission else { return }
             default: return
             }
             Listener.goTo(in: { Self.window }) {
@@ -88,7 +90,7 @@ struct ReplayRootView: View {
         #endif
     }
 
-    private static var window: UIWindow? {
+    static var window: UIWindow? {
         UIApplication.shared.connectedScenes.lazy
             .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
     }

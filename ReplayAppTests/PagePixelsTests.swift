@@ -460,6 +460,10 @@ final class PagePixelsTests: XCTestCase {
         XCTAssertEqual(
             PostSpeech.value(page: 1, pages: 3, isMissing: true), "Page 2 of 3, Not downloaded"
         )
+        XCTAssertEqual(
+            PostSpeech.value(page: 1, pages: 3, isLoved: true, isMissing: true),
+            "Page 2 of 3, Loved, Not downloaded"
+        )
     }
 }
 #endif

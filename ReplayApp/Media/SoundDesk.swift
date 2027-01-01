@@ -87,6 +87,8 @@ struct SoundDesk {
         var takesOver = false
         /// Headphones came out. Nothing plays aloud until a tap says so.
         var waitsForTap = false
+        /// Another app has played. When it stops, nobody has asked for a song of ours.
+        var songsWait = false
     }
 
     // MARK: State
@@ -112,6 +114,9 @@ struct SoundDesk {
     /// Another app was playing when the reader asked for sound, and has not been
     /// given the audio back yet.
     private var hasInterrupted = false
+    /// Since the speaker was tapped it has been heard. What was playing then is taken over,
+    /// and what begins from now on is not.
+    private var hasTakenOver = false
     /// It has been given back, and going on again it is not an app that begins.
     private var isGivenBack = false
     private var handoverLeft: Float = 0
@@ -135,6 +140,9 @@ struct SoundDesk {
     /// The clip on screen has not been asked to play yet.
     private(set) var isClipWaiting = false
 
+    /// The loved posts are open over the feed. On their wall nothing plays.
+    var lovedIsOpen = false
+
     private(set) var wantedSong: URL?
     private var playingSong: URL?
     private var restLeft: Float?
@@ -153,7 +161,11 @@ struct SoundDesk {
     /// reader or by the world, so that one tap always means "let me hear it".
     var isSpeakerOff: Bool {
         isMuted || choices.waitsForTap || isInterrupted
-            || (isAnotherAppPlaying && !choices.takesOver && !isClipHeard)
+            || (givesWay && !isClipHeard)
+    }
+
+    private var givesWay: Bool {
+        !choices.takesOver && (isAnotherAppPlaying || choices.songsWait)
     }
 
     private var mayPlay: Bool {
@@ -197,8 +209,7 @@ struct SoundDesk {
     }
 
     private var isMusicWanted: Bool {
-        mayPlay && !isClipHeard && song != nil
-            && (choices.takesOver || !isAnotherAppPlaying)
+        mayPlay && !isClipHeard && song != nil && !givesWay
     }
 
     private var isClipStill: Bool { isClipCovered || isClipPaused || isClipWaiting }
@@ -221,11 +232,18 @@ struct SoundDesk {
         case .glancing: return held
         case .here: break
         }
-        guard mayPlay, isClipHeard || song != nil else { return .none }
-        if isAnotherAppPlaying, !choices.takesOver {
+        guard mayPlay, isClipHeard || song != nil else { return keepsWhatItTook ? held : .none }
+        if givesWay, isAnotherAppPlaying || !isClipHeard {
             return isClipHeard ? .overOthers : .ambient
         }
         return isHeardOverTheSwitch ? .playback : .ambient
+    }
+
+    /// The speaker took the sound from another app. On the silent wall of loved posts it is
+    /// not handed back, or every post opened there would stop that app again.
+    private var keepsWhatItTook: Bool {
+        mayPlay && choices.takesOver && hasInterrupted && held == .playback
+            && (lovedIsOpen || restLeft != nil && wantedSong != nil)
     }
 
     /// Going up is done before a sound starts, going down only once everything
@@ -415,7 +433,10 @@ struct SoundDesk {
 
     /// The speaker was tapped, or the switch in Settings was turned: play, and
     /// be heard.
-    mutating func turnOn() { turnOn(takingOver: true) }
+    mutating func turnOn() {
+        turnOn(takingOver: true)
+        hasTakenOver = false
+    }
 
     private mutating func turnOn(takingOver: Bool) {
         choices = Choices(isLoud: true, takesOver: takingOver)
@@ -463,6 +484,11 @@ struct SoundDesk {
             return
         }
         guard isClipHeard, !starts else {
+            // Whatever took the sound meanwhile is not what the speaker was tapped over.
+            if isInterrupted {
+                choices.takesOver = false
+                beforeClipTap?.takesOver = false
+            }
             let found = beforeClipTap ?? choices
             let isQuiet = isClipTapQuiet
             turnOn(takingOver: found.takesOver)
@@ -480,7 +506,7 @@ struct SoundDesk {
     /// turned up while another app plays, during a call or in a muted feed is not this.
     mutating func volumeWentUp() {
         guard presence != .gone, !isMuted, !choices.waitsForTap, !isInterrupted,
-              !isAnotherAppPlaying, !isHeardOverTheSwitch, song != nil || isClipHeard
+              !isAnotherAppPlaying, !isHeardOverTheSwitch, isMusicWanted || isClipHeard
         else { return }
         choices.isLoud = true
     }
@@ -494,6 +520,7 @@ struct SoundDesk {
             handoverLeft = Timing.handover
         }
         if session != .none { isGivenBack = false }
+        if session == .playback, choices.takesOver { hasTakenOver = true }
         held = session
     }
 
@@ -507,8 +534,11 @@ struct SoundDesk {
     /// Music that begins after a clip was tapped goes before the clips that follow. The
     /// one that is being heard goes on. Without a session nobody says that it began, and
     /// this is called when the next clip asks for one. What is found out when a tapped
-    /// clip asks was playing before the tap.
+    /// clip asks was playing before the tap. It goes before a speaker that was tapped
+    /// earlier, too.
     mutating func anotherApp(isPlaying: Bool) {
+        if isPlaying, !isAnotherAppPlaying, !isGivenBack, hasTakenOver { endTakingOver() }
+        if isPlaying, !choices.takesOver { songsGiveWay() }
         if !isPlaying {
             isLastOfItsTap = false
         } else if !isAnotherAppPlaying, !isGivenBack {
@@ -526,6 +556,20 @@ struct SoundDesk {
         }
     }
 
+    private mutating func endTakingOver() {
+        hasTakenOver = false
+        choices.takesOver = false
+        // A clip that was tapped is heard over the side switch all the same.
+        if beforeClipTap == nil { choices.isLoud = false }
+        beforeClipTap?.takesOver = false
+        beforeClipTap?.isLoud = false
+    }
+
+    private mutating func songsGiveWay() {
+        choices.songsWait = true
+        beforeClipTap?.songsWait = true
+    }
+
     /// The system has already stopped the sound and taken the session. A clip that
     /// a muted reader listened to is over with it. One that was not heard moves on.
     mutating func interrupt() {
@@ -541,7 +585,10 @@ struct SoundDesk {
         isInterrupted = false
         isClipPaused = isClipPaused && choices.waitsForTap && isClipSoundOn
         // Whatever took over is still going, and the reader chose it.
-        if !mayResume { quieten() }
+        if !mayResume {
+            quieten()
+            songsGiveWay()
+        }
     }
 
     /// Also during a call or while away: what would come back through the
@@ -585,10 +632,12 @@ struct SoundDesk {
         if seconds > Timing.loudnessSurvives {
             quieten()
             choices.waitsForTap = false
+            choices.songsWait = false
             isClipTapQuiet = false
         } else if anotherAppIsPlaying {
             quieten()
         }
+        if anotherAppIsPlaying { songsGiveWay() }
         isClipPaused = isClipPaused && choices.waitsForTap && isClipSoundOn
     }
 

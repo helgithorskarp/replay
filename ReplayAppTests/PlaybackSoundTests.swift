@@ -321,6 +321,10 @@ final class PlaybackSoundTests: XCTestCase {
                 AVAudioSession.SilenceSecondaryAudioHintType.end.rawValue,
         ])
         await wait(500)
+        XCTAssertEqual(opened.last?.song.isPlaying, false, "they asked for nothing")
+        XCTAssertTrue(playback.isSpeakerOff)
+        playback.toggleSpeaker()
+        await wait(500)
         XCTAssertEqual(opened.last?.song.isPlaying, true)
 
         post(AVAudioSession.routeChangeNotification, [
@@ -396,6 +400,20 @@ final class PlaybackSoundTests: XCTestCase {
         XCTAssertEqual(opened.last?.song.isPlaying, true)
         let log = await session.log
         XCTAssertEqual(log, ["take ambient", "take playback"])
+    }
+
+    /// The model says when Loved is open.
+    func testThePlayerKnowsThatLovedIsOpen() {
+        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+        func isOpen() -> Bool? {
+            Mirror(reflecting: model.playback).children.first { $0.label == "desk" || $0.label == "_desk" }
+                .flatMap { $0.value as? SoundDesk }?.lovedIsOpen
+        }
+        XCTAssertEqual(isOpen(), false)
+        model.lovedShelf = []
+        XCTAssertEqual(isOpen(), true)
+        model.lovedShelf = nil
+        XCTAssertEqual(isOpen(), false)
     }
 
     /// Nobody says that music has begun to an app that holds no session.

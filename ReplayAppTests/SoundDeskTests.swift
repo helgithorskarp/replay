@@ -167,9 +167,9 @@ final class SoundDeskTests: XCTestCase {
         var desk = playing(first)
         desk.showSong(second)
         run(&desk, 0.42, fromItsStart: true)
-        desk.anotherApp(isPlaying: true)
-        run(&desk, 0.1)
-        desk.anotherApp(isPlaying: false)
+        desk.glance()
+        run(&desk, 0.06)
+        desk.enter(awayFor: 0, anotherAppIsPlaying: false)
         var last = desk.gain(of: .song(second))
         XCTAssertGreaterThan(last, 0)
         for _ in 0..<80 {
@@ -379,7 +379,214 @@ final class SoundDeskTests: XCTestCase {
 
         desk.anotherApp(isPlaying: false)
         run(&desk, 2)
+        XCTAssertTrue(desk.voices.isEmpty, "they paused it, and asked for nothing else")
+        XCTAssertTrue(desk.isSpeakerOff)
+        desk.showSong(second)
+        desk.volumeWentUp()
+        run(&desk, 2)
+        XCTAssertTrue(desk.voices.isEmpty, "nor on the next page")
+        XCTAssertEqual(desk.held, .ambient)
+        desk.turnOn()
+        run(&desk, 2)
+        XCTAssertEqual(desk.gain(of: .song(second)), 1)
+        XCTAssertFalse(desk.isSpeakerOff)
+    }
+
+    /// The feed was heard, and gave way to what they put on.
+    func testTheFeedStaysSilentWhenTheirMusicStops() {
+        func afterTheirs(away seconds: Float? = nil) -> SoundDesk {
+            var desk = playing(first)
+            desk.anotherApp(isPlaying: true)
+            run(&desk, 2)
+            if let seconds {
+                desk.leave()
+                run(&desk, 0.1)
+                desk.enter(awayFor: seconds, anotherAppIsPlaying: false)
+            } else {
+                desk.anotherApp(isPlaying: false)
+            }
+            run(&desk, 3)
+            return desk
+        }
+        XCTAssertTrue(afterTheirs().voices.isEmpty)
+        XCTAssertTrue(afterTheirs(away: 20).voices.isEmpty, "paused in the other app")
+        XCTAssertEqual(afterTheirs(away: 600).gain(of: .song(first)), 1, "another visit")
+
+        // It was on when they came back, and stops later.
+        var desk = playing(first)
+        desk.leave()
+        run(&desk, 0.1)
+        desk.enter(awayFor: 60, anotherAppIsPlaying: true)
+        run(&desk, 1)
+        desk.anotherApp(isPlaying: false)
+        run(&desk, 3)
+        XCTAssertTrue(desk.voices.isEmpty)
+
+        // It took the sound away from a loud feed, and nobody says that Manstu may go on.
+        desk = loud(over: nil)
+        desk.interrupt()
+        run(&desk, 1, busy: true)
+        desk.interruptionEnded(mayResume: false)
+        run(&desk, 3, busy: false)
+        XCTAssertTrue(desk.voices.isEmpty)
+        XCTAssertTrue(desk.isSpeakerOff)
+    }
+
+    /// A tap on a clip is for the clip.
+    func testAClipThatIsTappedAfterTheirMusicIsHeardAlone() {
+        for stopsFirst in [true, false] {
+            var desk = onClip(over: first)
+            desk.anotherApp(isPlaying: true)
+            run(&desk, 1)
+            if stopsFirst { desk.anotherApp(isPlaying: false) }
+            desk.tapClip()
+            run(&desk, 1)
+            if !stopsFirst { desk.anotherApp(isPlaying: false) }
+            run(&desk, 1)
+            XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
+            XCTAssertEqual(desk.held, .playback)
+            desk.showClip(nil)
+            desk.showSong(second)
+            run(&desk, 4)
+            XCTAssertTrue(desk.voices.isEmpty, "stops first: \(stopsFirst)")
+            XCTAssertTrue(desk.isSpeakerOff)
+            desk.showClip("next")
+            desk.clipLoaded("next", hasSound: true)
+            run(&desk, 1)
+            XCTAssertEqual(desk.gain(of: .clip("next")), 1)
+        }
+    }
+
+    // MARK: Their music after a tap on the speaker
+
+    /// The speaker was tapped, over their podcast if `busy`, and Manstu is heard.
+    private func loud(over busy: Bool?) -> SoundDesk {
+        var desk = SoundDesk()
+        desk.showSong(first)
+        if busy == true { run(&desk, 1, busy: true) }
+        desk.turnOn()
+        run(&desk, 2, busy: busy)
+        XCTAssertEqual(desk.held, .playback)
         XCTAssertEqual(desk.gain(of: .song(first)), 1)
+        return desk
+    }
+
+    func testMusicThatBeginsAfterTheSpeakerIsNotStoppedAgain() {
+        // On the silent wall nobody is told that it has begun.
+        var desk = loud(over: false)
+        desk.lovedIsOpen = true
+        desk.showSong(nil)
+        run(&desk, 2)
+        XCTAssertEqual(desk.held, .none)
+        for song in [second, nil, third, nil] {
+            desk.showSong(song)
+            for _ in 0..<100 {
+                run(&desk, 0.02, busy: true)
+                XCTAssertNotEqual(desk.held, .playback, "a loved post stops their music")
+            }
+            XCTAssertTrue(desk.voices.isEmpty)
+        }
+        desk.lovedIsOpen = false
+        desk.showSong(first)
+        desk.showClip("clip")
+        desk.clipLoaded("clip", hasSound: true)
+        run(&desk, 2, busy: true)
+        XCTAssertEqual(desk.held, .ambient, "nor does the feed")
+        XCTAssertTrue(desk.isSpeakerOff)
+        desk.tapClip()
+        run(&desk, 1, busy: true)
+        XCTAssertEqual(desk.held, .overOthers, "a clip is heard over it")
+        desk.showClip(nil)
+        run(&desk, 2, busy: true)
+        XCTAssertEqual(desk.held, .ambient, "and gives back no loud feed")
+        desk.turnOn()
+        run(&desk, 2, busy: true)
+        XCTAssertEqual(desk.held, .playback, "one tap, and Manstu is heard")
+    }
+
+    /// From Control Center it takes the sound away at once.
+    func testAClipTappedAfterTheirMusicTookTheSoundLeavesItOn() {
+        for over in [false, true] {
+            var desk = loud(over: over)
+            desk.showClip("clip")
+            desk.clipLoaded("clip", hasSound: true)
+            run(&desk, 1, busy: false)
+            desk.glance()
+            desk.interrupt()
+            desk.enter(awayFor: 0, anotherAppIsPlaying: false)
+            run(&desk, 1, busy: true)
+            XCTAssertTrue(desk.voices.isEmpty)
+            desk.tapClip()
+            for _ in 0..<60 {
+                run(&desk, 0.02, busy: true)
+                XCTAssertNotEqual(desk.held, .playback, "over a podcast: \(over)")
+            }
+            XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
+            desk.showClip(nil)
+            desk.showSong(second)
+            run(&desk, 3, busy: true)
+            XCTAssertEqual(desk.held, .ambient)
+            XCTAssertTrue(desk.voices.isEmpty)
+        }
+    }
+
+    /// It was heard when their music began, goes on over it, and is the last one.
+    func testAClipInALoudFeedGoesOnOverMusicThatBegins() {
+        var desk = loud(over: false)
+        desk.showClip("clip")
+        desk.clipLoaded("clip", hasSound: true)
+        desk.tapClip()
+        run(&desk, 1, busy: false)
+        desk.anotherApp(isPlaying: true)
+        run(&desk, 1, busy: true)
+        XCTAssertEqual(desk.gain(of: .clip("clip")), 1)
+        XCTAssertEqual(desk.held, .overOthers)
+        desk.anotherApp(isPlaying: false)
+        run(&desk, 1, busy: false)
+        XCTAssertEqual(desk.held, .playback, "still over the side switch")
+        desk.anotherApp(isPlaying: true)
+        desk.showClip("next")
+        desk.clipLoaded("next", hasSound: true)
+        run(&desk, 2, busy: true)
+        XCTAssertFalse(desk.isClipHeard)
+        XCTAssertEqual(desk.held, .ambient)
+    }
+
+    /// The speaker took over from their podcast. Until Loved is closed it does not come and
+    /// go with every post they open there.
+    func testLovedDoesNotHandTheSoundBackAndForth() {
+        var desk = loud(over: true)
+        desk.lovedIsOpen = true
+        for song in [nil, second, nil, third, nil] {
+            desk.showSong(song)
+            for _ in 0..<100 {
+                run(&desk, 0.02, busy: false)
+                XCTAssertEqual(desk.held, .playback)
+            }
+            XCTAssertEqual(desk.voices.map(\.source), song.map { [.song($0)] } ?? [])
+            XCTAssertTrue(desk.isSettled)
+        }
+        desk.lovedIsOpen = false
+        desk.showSong(first)
+        for _ in 0..<100 {
+            run(&desk, 0.02, busy: false)
+            XCTAssertEqual(desk.held, .playback, "nor when it is closed")
+        }
+        XCTAssertEqual(desk.gain(of: .song(first)), 1)
+        desk.lovedIsOpen = true
+        desk.showSong(nil)
+        run(&desk, 2)
+        var away = desk
+        away.leave()
+        run(&away, 0.1)
+        XCTAssertEqual(away.held, .none, "not in the background")
+        desk.mute()
+        run(&desk, 0.1)
+        XCTAssertEqual(desk.held, .none, "nor in a muted Loved")
+        desk = loud(over: true)
+        desk.showSong(nil)
+        run(&desk, 2)
+        XCTAssertEqual(desk.held, .none, "nor where there is no post any more")
     }
 
     func testAnotherAppStartingFadesTheMusicOut() {

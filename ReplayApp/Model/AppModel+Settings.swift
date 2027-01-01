@@ -15,7 +15,7 @@ extension AppModel {
         let since = firstYearName.map { " since \($0)" } ?? ""
         let all = librarySays(librarySize) + since
         guard deferredAssetCount > 0 else { return "\(posts) from \(all)" }
-        return "\(posts) from \(photosLookedAt.formatted()) of \(all)"
+        return "\(posts) from \(photosLookedAt.said()) of \(all)"
     }
 
     /// The one on screen stays until it is left, also when its photographs were taken away.
@@ -26,7 +26,7 @@ extension AppModel {
     /// "937 of 2,614 photos and videos", and nil once Replay is done with them.
     var libraryRead: String? {
         guard !firstPassComplete, !indexedAssets.isEmpty else { return nil }
-        return "\(photosLookedAt.formatted()) of \(librarySays(librarySize))"
+        return "\(photosLookedAt.said()) of \(librarySays(librarySize))"
     }
 
     var photosLookedAt: Int {
@@ -145,16 +145,16 @@ extension AppModel {
     /// A count out of a library that holds `photos`, `videos` or both.
     nonisolated static func counted(_ count: Int, photos: Bool, videos: Bool) -> String {
         guard photos, videos else { return counted(count, videos ? "video" : "photo") }
-        return "\(count.formatted()) \(count == 1 ? "photo or video" : "photos and videos")"
+        return "\(count.said()) \(count == 1 ? "photo or video" : "photos and videos")"
     }
 
     nonisolated static func counted(_ count: Int, _ noun: String) -> String {
-        "\(count.formatted()) \(noun)\(count == 1 ? "" : "s")"
+        "\(count.said()) \(noun)\(count == 1 ? "" : "s")"
     }
 
     /// "12 photos", "1 video", "9 photos and videos".
     nonisolated static func counted(photos: Int, videos: Int) -> String {
-        if photos > 0, videos > 0 { return "\((photos + videos).formatted()) photos and videos" }
+        if photos > 0, videos > 0 { return "\((photos + videos).said()) photos and videos" }
         return videos > 0 ? counted(videos, "video") : counted(photos, "photo")
     }
 
@@ -188,5 +188,29 @@ extension AppModel {
         started = false
         returnToLaunch()
         await start()
+    }
+}
+
+extension Int {
+    /// A count as every sentence of the app says it.
+    func said(in locale: Locale = .current) -> String {
+        formatted(.number.locale(locale.withEnglishDigits))
+    }
+}
+
+extension Double {
+    /// "34%", for a part of 1.
+    var saidAsPercent: String {
+        formatted(.percent.precision(.fractionLength(0)).locale(Locale.current.withEnglishDigits))
+    }
+}
+
+private extension Locale {
+    /// The sentences are English, and so are their years and days, whatever digits the
+    /// phone writes elsewhere. What stands between the thousands stays the region's.
+    var withEnglishDigits: Locale {
+        var parts = Locale.Components(locale: self)
+        parts.numberingSystem = .init("latn")
+        return Locale(components: parts)
     }
 }

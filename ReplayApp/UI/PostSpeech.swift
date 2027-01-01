@@ -30,7 +30,7 @@ struct PostSpeech: ViewModifier {
             .accessibilityLabel(sentence)
             .accessibilityValue(Self.value(
                 day: dayOfThePage(planned, page) ?? Self.news(on: page, after: before, of: captions),
-                page: page, pages: pages,
+                page: page, pages: pages, isLoved: model.isLiked(post),
                 isMissing: !planned.isEmpty && !MissingPictures.shared.ids
                     .isDisjoint(with: planned[page].assetIDs)
             ))
@@ -69,8 +69,13 @@ struct PostSpeech: ViewModifier {
             }
     }
 
-    static func value(day: String? = nil, page: Int, pages: Int, isMissing: Bool) -> String {
-        [day, pages > 1 ? "Page \(page + 1) of \(pages)" : nil, isMissing ? "Not downloaded" : nil]
+    static func value(
+        day: String? = nil, page: Int, pages: Int, isLoved: Bool = false, isMissing: Bool
+    ) -> String {
+        [
+            day, pages > 1 ? "Page \(page + 1) of \(pages)" : nil, isLoved ? "Loved" : nil,
+            isMissing ? "Not downloaded" : nil,
+        ]
             .compactMap(\.self).joined(separator: ", ")
     }
 

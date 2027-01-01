@@ -128,7 +128,7 @@ struct UnlockPageView: View {
     private static let unreachable = "This can’t be bought right now."
 
     /// Never one: nobody is asked before ten of them wait.
-    private var title: String { "\(waiting.count.formatted()) more posts are waiting" }
+    private var title: String { "\(waiting.count.said()) more posts are waiting" }
 
     // MARK: The button
 

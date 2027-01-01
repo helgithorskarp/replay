@@ -235,6 +235,27 @@ final class PageGroundTests: XCTestCase {
         }
     }
 
+    /// What there is from here, over the earth beside its one round button, says its years at
+    /// every text size.
+    @MainActor
+    func testTheLineOnTheEarthKeepsItsYear() throws {
+        for size in DynamicTypeSize.allCases {
+            for words in ["1,214 photos and videos nearby, 2019 to 202", "114 photos and videos nearby, September 28, 202"] {
+                let drawn = try ["4", "5"].map { year in
+                    let renderer = ImageRenderer(
+                        content: PostCaption(place: "Harbour", date: "5 May 2024", count: words + year)
+                            .environment(\.dynamicTypeSize, size)
+                            .frame(width: ReplayStyle.glass.width, height: ReplayStyle.glass.height)
+                            .background(.black)
+                    )
+                    renderer.scale = 3
+                    return try XCTUnwrap(renderer.uiImage?.pngData())
+                }
+                XCTAssertNotEqual(drawn[0], drawn[1], "no year at \(ReplayStyle.glass.width), \(size): \(words)")
+            }
+        }
+    }
+
     /// The first and the last day of two years are more than one line holds beside the
     /// capsule. They stay off the marks and off the edge of a picture, and in the shade.
     @MainActor

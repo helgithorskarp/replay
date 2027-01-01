@@ -225,7 +225,7 @@ final class Opening {
         finishCount(survey)
         if survey.places.count >= 3, !isKnown {
             await rest(0.5, model)
-            places = "in \(survey.places.count.formatted()) places"
+            places = "in \(survey.places.count.said()) places"
             await rest(2.6, model)
             places = nil
         }

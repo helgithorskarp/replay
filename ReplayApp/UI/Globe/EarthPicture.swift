@@ -12,7 +12,7 @@ struct EarthPicture: View {
 
         /// One or two places are no number worth saying.
         var lines: [String] {
-            [places < 3 ? posts : "\(posts) from \(places.formatted()) places", photographs]
+            [places < 3 ? posts : "\(posts) from \(places.said()) places", photographs]
         }
     }
 

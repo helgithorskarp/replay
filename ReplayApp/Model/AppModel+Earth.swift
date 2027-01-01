@@ -20,7 +20,7 @@ extension AppModel {
             let words = EarthPicture.Words(
                 posts: told,
                 places: survey.places.count,
-                photographs: "\(count.formatted()) \(since)"
+                photographs: "\(count.said()) \(since)"
             )
             guard let picture = await EarthPicture.draw(survey, words: words)
             else { throw ShareError.failed }

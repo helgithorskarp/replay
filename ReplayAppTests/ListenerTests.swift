@@ -1,5 +1,6 @@
 #if DEBUG
 import Darwin
+import Photos
 import ReplayCore
 import SwiftUI
 import UIKit
@@ -171,6 +172,283 @@ final class ListenerTests: XCTestCase {
             try await Task.sleep(for: .seconds(1))
             XCTAssertEqual(wentTo.count, 1, "once")
             window.isHidden = true
+        }
+    }
+
+    /// The answer to the question for their photographs was no, or "a few" and then none.
+    func testARefusalPutsTheCursorOnItsPage() async throws {
+        for (end, access, title) in [
+            (AppPhase.permissionDenied, PHAuthorizationStatus.denied, "Manstu needs your photos"),
+            (.emptyLibrary, .limited, "No photos picked"),
+        ] {
+            wentTo = []
+            let model = model([])
+            model.phase = .needsPermission
+            let window = try open(ReplayRootView(), of: model)
+            window.makeKeyAndVisible()
+            let isAsked = try await until { element("Make my feed", in: window) != nil }
+            XCTAssertTrue(isAsked, "\(labels(in: window))")
+            XCTAssertTrue(wentTo.isEmpty)
+            model.photoAuthorization = access
+            model.phase = end
+            let isTold = try await until { !wentTo.isEmpty }
+            XCTAssertTrue(isTold, title)
+            XCTAssertEqual(wentTo.first?.accessibilityLabel, title)
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertEqual(wentTo.count, 1, "once")
+            window.isHidden = true
+        }
+    }
+
+    // MARK: The second wait
+
+    /// They picked a few more on a page without a feed.
+    func testTheEndOfTheSecondWaitIsSaid() async throws {
+        for comes in [true, false] {
+            (heard, wentTo) = ([], [])
+            let model = model([])
+            model.photoAuthorization = .limited
+            model.phase = .emptyLibrary
+            model.isLookingAtPhotos = true
+            let window = try open(ReplayRootView(), of: model)
+            window.makeKeyAndVisible()
+            let isThere = try await until { element("Looking through your photos", in: window) != nil }
+            XCTAssertTrue(isThere, "\(labels(in: window))")
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertEqual(heard, [], "nothing has ended")
+            if comes {
+                model.replacePersistedStateForTesting(self.model([post("a", ["1"])]).persisted)
+                model.isLookingAtPhotos = false
+                model.phase = .ready
+            } else {
+                model.isLookingAtPhotos = false
+            }
+            let isSaid = try await until { !heard.isEmpty && !wentTo.isEmpty }
+            XCTAssertTrue(isSaid, "\(heard) \(wentTo.count) \(labels(in: window))")
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertEqual(heard, [comes ? "Here is a new post." : "No new post this time."])
+            XCTAssertEqual(wentTo.count, 1)
+            XCTAssertEqual(
+                wentTo.first?.accessibilityLabel?.contains(comes ? "Harbour" : "No photos picked"), true,
+                wentTo.first?.accessibilityLabel ?? "nowhere"
+            )
+            window.isHidden = true
+        }
+    }
+
+    /// The same behind the last post, where the new one takes the place of the page.
+    func testTheEndOfTheWaitBehindTheLastPostIsSaid() async throws {
+        for comes in [true, false] {
+            (heard, wentTo) = ([], [])
+            let posts = [post("a", ["1"]), post("b", ["2"])]
+            let model = model(posts)
+            model.photoAuthorization = .limited
+            model.isLookingAtPhotos = true
+            let window = try open(ReplayRootView(), of: model)
+            window.makeKeyAndVisible()
+            let isThere = try await until { feed(in: window)?.contentSize.height ?? 0 > 0 }
+            XCTAssertTrue(isThere)
+            let pager = try XCTUnwrap(feed(in: window))
+            try await Task.sleep(for: .seconds(1))
+            pager.contentOffset.y = 2 * pager.bounds.height
+            let look = try XCTUnwrap(look(of: pager))
+            let isBehind = try await until {
+                look.isOnTail && element("Looking through your photos", in: window) != nil
+            }
+            XCTAssertTrue(isBehind, "\(labels(in: window))")
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertEqual(heard, [], "nothing has ended")
+            if comes {
+                let new = self.model(posts + [post("c", ["3"])]).persisted
+                model.replacePersistedStateForTesting(new)
+            }
+            model.isLookingAtPhotos = false
+            let isSaid = try await until { !heard.isEmpty && !wentTo.isEmpty }
+            XCTAssertTrue(isSaid, "\(heard) \(wentTo.count) \(labels(in: window))")
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertEqual(heard, [comes ? "Here is a new post." : "No new post this time."])
+            XCTAssertEqual(wentTo.count, 1)
+            XCTAssertEqual(
+                wentTo.first?.accessibilityLabel?.contains(comes ? "Harbour" : "That’s the last post"), true,
+                wentTo.first?.accessibilityLabel ?? "nowhere"
+            )
+            XCTAssertEqual(look.isOnTail, !comes)
+            window.isHidden = true
+        }
+    }
+
+    /// Whoever turns back from there has heard nothing end.
+    func testTurningBackFromTheLastPageSaysNothing() async throws {
+        let model = model([post("a", ["1"]), post("b", ["2"])])
+        model.photoAuthorization = .limited
+        model.isLookingAtPhotos = true
+        let window = try open(ReplayRootView(), of: model)
+        window.makeKeyAndVisible()
+        let isThere = try await until { feed(in: window)?.contentSize.height ?? 0 > 0 }
+        XCTAssertTrue(isThere)
+        let pager = try XCTUnwrap(feed(in: window)), look = try XCTUnwrap(look(of: pager))
+        try await Task.sleep(for: .seconds(1))
+        pager.contentOffset.y = 2 * pager.bounds.height
+        let isBehind = try await until { look.isOnTail }
+        XCTAssertTrue(isBehind)
+        pager.contentOffset.y = pager.bounds.height
+        let isBack = try await until { !look.isOnTail }
+        XCTAssertTrue(isBack)
+        model.isLookingAtPhotos = false
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(heard, [])
+    }
+
+    /// It comes into a feed that lies under another page. Nobody is told of it there, and
+    /// nobody's cursor is taken off the page they are on.
+    func testAPostThatArrivesUnderAnotherPageSaysNothing() async throws {
+        for cover in ["Loved", "Settings", "the share sheet"] {
+            let posts = [post("a", ["1"]), post("b", ["2"])]
+            let model = model(posts)
+            model.photoAuthorization = .limited
+            model.isLookingAtPhotos = true
+            let window = try open(ReplayRootView(), of: model)
+            window.makeKeyAndVisible()
+            let isThere = try await until { feed(in: window)?.contentSize.height ?? 0 > 0 }
+            XCTAssertTrue(isThere)
+            let pager = try XCTUnwrap(feed(in: window)), look = try XCTUnwrap(look(of: pager))
+            try await Task.sleep(for: .seconds(1))
+            pager.contentOffset.y = 2 * pager.bounds.height
+            let isBehind = try await until { look.isOnTail }
+            XCTAssertTrue(isBehind)
+            switch cover {
+            case "Loved": model.lovedShelf = []
+            case "Settings": look.messages.answered = .almostFull
+            default: window.rootViewController?.present(UIViewController(), animated: false)
+            }
+            let isCovered = try await until {
+                cover == "Loved" ? element("No loved posts", in: window) != nil
+                    : window.rootViewController?.presentedViewController != nil
+            }
+            XCTAssertTrue(isCovered, cover)
+            try await Task.sleep(for: .seconds(1.5))
+            (heard, wentTo) = ([], [])
+            model.replacePersistedStateForTesting(self.model(posts + [post("c", ["3"])]).persisted)
+            model.isLookingAtPhotos = false
+            let hasCome = try await until { !look.isOnTail }
+            XCTAssertTrue(hasCome, "\(cover): the new post is there")
+            try await Task.sleep(for: .seconds(3))
+            XCTAssertEqual(heard, [], cover)
+            XCTAssertEqual(wentTo.compactMap(\.accessibilityLabel), [], cover)
+            window.rootViewController?.dismiss(animated: false)
+            window.isHidden = true
+        }
+    }
+
+    // MARK: A heart
+
+    /// The button and the action on the photograph answer every time, and the photograph
+    /// says that it is loved.
+    func testEveryHeartIsAnsweredInWords() async throws {
+        let store = UserDefaults.standard
+        let keys = [
+            FeedMessages.hasReadKeptKey, FeedMessages.timesKeptKey, "replay.resumePostID",
+            AppModel.openingDefaultsKey,
+        ]
+        let before = keys.map(store.object)
+        defer { for (key, value) in zip(keys, before) { store.set(value, forKey: key) } }
+        keys.forEach(store.removeObject)
+        store.set(true, forKey: FeedMessages.hasReadKeptKey)
+        let model = model([post("a", ["1"]), post("b", ["2"])])
+        let window = try open(FeedView(), of: model)
+        func photograph() -> NSObject? {
+            elements(in: window).first { $0.accessibilityLabel?.contains("Harbour") == true }
+        }
+        let isThere = try await until { photograph() != nil && element("Love", in: window) != nil }
+        XCTAssertTrue(isThere, "\(labels(in: window))")
+        XCTAssertEqual(photograph()?.accessibilityValue?.contains("Loved"), false)
+        for (name, words, isLoved) in [
+            ("Love", "Loved", true), ("Remove from Loved", "Removed from Loved", false),
+            ("Love", "Loved", true),
+        ] {
+            heard = []
+            let action = photograph()?.accessibilityCustomActions?.first { $0.name == name }
+            XCTAssertEqual(action?.actionHandler?(try XCTUnwrap(action)), true, name)
+            let isSaid = try await until { !heard.isEmpty }
+            XCTAssertTrue(isSaid, name)
+            XCTAssertEqual(heard, [words])
+            let isTold = try await until {
+                photograph()?.accessibilityValue?.contains("Loved") == isLoved
+            }
+            XCTAssertTrue(isTold, photograph()?.accessibilityValue ?? "no value")
+        }
+        heard = []
+        XCTAssertEqual(element("Remove from Loved", in: window)?.accessibilityActivate(), true)
+        let isSaid = try await until { !heard.isEmpty }
+        XCTAssertTrue(isSaid, "the button as well")
+        XCTAssertEqual(heard, ["Removed from Loved"])
+    }
+
+    /// The feed lies under Loved with the same post in front, and only one of the two answers.
+    func testAHeartInLovedIsAnsweredOnce() async throws {
+        let store = UserDefaults.standard
+        let keys = [
+            FeedMessages.hasReadKeptKey, FeedMessages.timesKeptKey, "replay.resumePostID",
+            AppModel.openingDefaultsKey,
+        ]
+        let before = keys.map(store.object)
+        defer { for (key, value) in zip(keys, before) { store.set(value, forKey: key) } }
+        keys.forEach(store.removeObject)
+        store.set(true, forKey: FeedMessages.hasReadKeptKey)
+        let posts = [post("a", ["1"]), post("b", ["2"])]
+        let model = model(posts)
+        let window = try open(FeedView(), of: model)
+        let isThere = try await until { element("Love", in: window) != nil }
+        XCTAssertTrue(isThere, "\(labels(in: window))")
+        model.toggleLike(posts[0])
+        let isLoved = try await until { heard == ["Loved"] }
+        XCTAssertTrue(isLoved, "\(heard)")
+        model.lovedShelf = model.lovedPosts
+        let isOpen = try await until { element("Close", in: window) != nil }
+        XCTAssertTrue(isOpen, "\(labels(in: window))")
+        try await Task.sleep(for: .seconds(1))
+
+        heard = []
+        XCTAssertEqual(element("Remove from Loved", in: window)?.accessibilityActivate(), true)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(heard, ["Heart removed. Undo is on the screen."])
+        heard = []
+        XCTAssertEqual(element("Undo", in: window)?.accessibilityActivate(), true)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(heard, ["Loved"])
+
+        // Back in the feed it is the feed that answers.
+        model.lovedShelf = nil
+        let isBack = try await until { element("Close", in: window) == nil }
+        XCTAssertTrue(isBack)
+        try await Task.sleep(for: .seconds(1))
+        heard = []
+        XCTAssertEqual(element("Remove from Loved", in: window)?.accessibilityActivate(), true)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertEqual(heard, ["Removed from Loved"])
+    }
+
+    // MARK: Counts
+
+    /// The app speaks English, and its years and days have English digits. Only what stands
+    /// between the thousands is the region's.
+    func testCountsHaveTheDigitsOfTheirSentence() throws {
+        for (region, words) in [
+            ("en_SA@numbers=arab", "1,234,567"), ("en_TH@calendar=buddhist;numbers=thai", "1,234,567"),
+            ("ar_EG", "1,234,567"), ("en_IN", "12,34,567"), ("en_DE", "1.234.567"), ("en_US", "1,234,567"),
+        ] {
+            XCTAssertEqual(1_234_567.said(in: Locale(identifier: region)), words, region)
+        }
+        // No count goes round it.
+        let app = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "ReplayApp")
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" && !$0.path.contains("/Debug/") }
+        XCTAssertGreaterThan(files.count, 50)
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertFalse(text.contains(".formatted()"), file.lastPathComponent)
+            XCTAssertFalse(text.contains(".formatted(.percent"), file.lastPathComponent)
         }
     }
 

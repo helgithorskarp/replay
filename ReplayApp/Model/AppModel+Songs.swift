@@ -305,7 +305,7 @@ enum SongTrouble: Equatable {
         switch self {
         case let .unplayable(count):
             (
-                count == 1 ? "Couldn’t add this song" : "Couldn’t add \(count.formatted()) songs",
+                count == 1 ? "Couldn’t add this song" : "Couldn’t add \(count.said()) songs",
                 "\(count == 1 ? "The file" : "The files") may be protected against copying, or damaged."
             )
         case .noRoom:

@@ -135,7 +135,7 @@ final class FeedLook {
     }
 
     /// Settings, a menu, a question or the share sheet stands over the feed.
-    private var isCovered: Bool {
+    var isCovered: Bool {
         UIApplication.shared.connectedScenes.contains {
             ($0 as? UIWindowScene)?.keyWindow?.rootViewController?.presentedViewController != nil
         }

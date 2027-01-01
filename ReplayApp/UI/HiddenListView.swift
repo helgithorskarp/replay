@@ -35,7 +35,7 @@ struct HiddenListView: View {
                 }
             }
         }
-        .alert("Unhide all \(offered.formatted())?", isPresented: $isAsking) {
+        .alert("Unhide all \(offered.said())?", isPresented: $isAsking) {
             Button("Cancel", role: .cancel) {}
             Button("Unhide all") { showAll() }
         } message: {

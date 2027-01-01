@@ -149,7 +149,7 @@ final class AppModel {
     /// The loved posts while they are open, as they were when they were opened.
     /// A heart taken away in there leaves the post where it is until the reader
     /// comes back: they are looking at it.
-    var lovedShelf: [PostSpec]?
+    var lovedShelf: [PostSpec]? { didSet { playback.lovedIsOpen(lovedShelf != nil) } }
     /// The story that can still be brought back with Undo.
     var justHidden: JustHidden?
     /// The hearts taken away a moment ago, the last one at the end.

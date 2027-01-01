@@ -284,7 +284,7 @@ struct FeedPostCopy: View {
                         if let count {
                             line(
                                 count, font: ReplayStyle.small, lines: large == nil ? 1 : 2,
-                                smallest: 0.7
+                                smallest: large == nil ? Self.smallestDate : 0.7
                             )
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(
