@@ -1821,6 +1821,50 @@ final class PassTests: XCTestCase {
         XCTAssertEqual(posts[1].caption().place, nil)
     }
 
+    /// Somebody hides a post because it says the wrong day, puts that right in Photos, and has it
+    /// shown again. It says the right one, and so does what Undo gives back, and a post that waits
+    /// for a picture from iCloud.
+    func testAHiddenPostSaysWhatWasPutRightMeanwhile() async throws {
+        let ids = ["a", "b", "c", "d"]
+        let model = makeModel(
+            ids.enumerated().map { Self.photograph($1, minute: $0 * 5) }, posts: ids.map { [$0] },
+            read: Set(ids)
+        )
+        model.photoAuthorization = .authorized
+        let wrong = Calendar.current.startOfDay(for: .now.addingTimeInterval(-90 * 86_400)) + 43_200
+        for at in ids.indices {
+            model.persisted.assets[at].creationDate = wrong
+            model.persisted.feedState.queue[at].captionInputs = CaptionInputs(
+                startDate: wrong, endDate: wrong, season: .spring,
+                deviceTimeZoneIdentifier: TimeZone.current.identifier, assetCount: 1
+            )
+        }
+        model.rebuildAssetIndex()
+        model.publishPersistedState()
+        let queue = model.persisted.feedState.queue
+        model.neverShowMedia(in: queue[1])
+        model.hide(post: queue[0])
+        model.hide(post: queue[2], undoLifetime: .seconds(600))
+        model.refillTask?.cancel()
+        model.persisted.checkpoint.shortened = [ShortenedPost(whole: queue[3], after: nil)]
+        var list = model.persisted.assets
+        for at in list.indices { list[at].creationDate = wrong - 400 * 86_400 }
+        await model.reconcile(with: list)
+
+        let right = list[0].creationDate
+        let hidden = model.persisted.feedState.readerChoices.hidden
+        XCTAssertEqual(Set(hidden.map(\.id)), ["post-a", "post-b", "post-c"])
+        XCTAssertEqual(hidden.map { $0.post.captionInputs?.startDate }, [right, right, right])
+        XCTAssertEqual(model.persisted.feedState.queue.map(\.id), ["post-d"], "they stay hidden")
+        XCTAssertEqual(model.persisted.checkpoint.shortened?.first?.whole.captionInputs?.startDate, right)
+        model.undoHide()
+        for item in model.hiddenItems { model.showAgain(item) }
+        model.refillTask?.cancel()
+        let back = model.persisted.feedState.queue
+        XCTAssertEqual(Set(back.map(\.id)), Set(queue.map(\.id)))
+        for post in back { XCTAssertEqual(post.captionInputs?.startDate, right, post.id) }
+    }
+
     /// Cropped on another device, so the new picture is only in iCloud. It is read when there
     /// is Wi-Fi, and until then its post is what it was.
     func testACropThatIsOnlyInICloudIsReadWhenThereIsWiFi() async throws {

@@ -298,7 +298,7 @@ extension PlaceNamer {
 extension FeedState {
     /// Where a post stood, so it can be put back exactly there.
     public struct Slot: Hashable, Sendable {
-        public let post: PostSpec
+        public var post: PostSpec
         let index: Int
         /// The post in front of it. An index alone is wrong as soon as anything
         /// else has been added or removed.

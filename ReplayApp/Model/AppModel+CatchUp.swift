@@ -325,8 +325,11 @@ extension AppModel {
         newDay: Set<String>, newPlace: Set<String>, before: [String: AssetRecord] = [:]
     ) async {
         let moved = newDay.union(newPlace)
-        let told = (persisted.feedState.queue + persisted.feedState.readerChoices.loved.map(\.post))
-            .filter { !moved.isDisjoint(with: $0.orderedAssetIDs) }
+        // What was put away or cut comes back in its own words.
+        let choices = persisted.feedState.readerChoices
+        var told = persisted.feedState.queue + choices.loved.map(\.post) + choices.hidden.map(\.post)
+        told += (persisted.checkpoint.shortened ?? []).map(\.whole) + [justHidden?.slot.post].compactMap(\.self)
+        told.removeAll { moved.isDisjoint(with: $0.orderedAssetIDs) }
         guard !told.isEmpty else { return }
         let (assets, signals, known) = (persisted.assets, persisted.signals, assetsByStableID)
         let own = Set(persisted.preferences.namedPlaces.values)
@@ -376,7 +379,10 @@ extension AppModel {
         }.value
         func now(_ post: PostSpec) -> PostSpec {
             var post = post
-            guard let new = again.first(where: { $0.id == post.id }) else { return post }
+            // Of one name there can be a post and the whole of it.
+            guard let new = again.first(where: {
+                $0.id == post.id && $0.orderedAssetIDs == post.orderedAssetIDs
+            }) ?? again.first(where: { $0.id == post.id }) else { return post }
             (post.headline, post.subhead) = (new.headline, new.subhead)
             (post.captionInputs, post.captionFamily) = (new.captionInputs, new.captionFamily)
             post.captionNamesNothing = new.captionNamesNothing
@@ -386,6 +392,13 @@ extension AppModel {
         var loved = persisted.feedState.readerChoices.loved
         for at in loved.indices { loved[at].post = now(loved[at].post) }
         persisted.feedState.readerChoices.loved = loved
+        var hidden = persisted.feedState.readerChoices.hidden
+        for at in hidden.indices { hidden[at].post = now(hidden[at].post) }
+        persisted.feedState.readerChoices.hidden = hidden
+        if let slot = justHidden?.slot { justHidden?.slot.post = now(slot.post) }
+        persisted.checkpoint.shortened = persisted.checkpoint.shortened?.map {
+            ShortenedPost(whole: now($0.whole), after: $0.after)
+        }
     }
 
     /// From where to where it went, unless it begins or ends somewhere else now.

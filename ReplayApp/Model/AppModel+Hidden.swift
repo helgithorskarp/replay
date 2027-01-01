@@ -19,7 +19,7 @@ struct HiddenItem: Identifiable, Hashable, Sendable {
 
 /// The story that has just been hidden, for as long as it can be undone.
 struct JustHidden: Equatable {
-    let slot: FeedState.Slot
+    var slot: FeedState.Slot
     let until: ContinuousClock.Instant
     var postID: String { slot.post.id }
 }
