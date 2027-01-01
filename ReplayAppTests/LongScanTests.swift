@@ -64,7 +64,6 @@ final class LongScanTests: XCTestCase {
 
     /// The whole of a clip was read, ahead of the reader.
     private func read(_ id: String, print: [Float], plate: GreyPlate?, in model: AppModel) async {
-        var headers: [String: Bool] = [:]
         _ = await model.keep(AppModel.ReadPhotograph(
             assetID: id,
             asked: .init(
@@ -78,7 +77,7 @@ final class LongScanTests: XCTestCase {
             ),
             framing: nil, expression: nil, hasCameraMake: nil, origin: nil, clock: nil,
             wasRefused: false
-        ), headers: &headers)
+        ))
     }
 
     /// A window into a file begins where its record stands there, and numbers of the app's

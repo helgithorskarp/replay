@@ -180,9 +180,14 @@ extension AppModel {
             isHurried = isHurried || plan != nil && hurry != nil
             // Arranging is what takes long, and for them it is not done again.
             guard round < 4 || isHurried else { break }
-            // What they met goes in front, and what tells it again makes room. So the next few are
-            // others now, and those are read: without them the whole feed would be thrown away.
-            if isHurried { keepWhatWasReached(since: promised, in: &output) }
+            if isHurried {
+                // What was read for them while this was arranged has said something since.
+                await settleDoubts(in: output.state.queue, isNew: true, passGen: passGen)
+                // What they met goes in front, and what tells it again makes room. So the next few
+                // are others now, and those are read: without them the whole feed would be thrown
+                // away.
+                keepWhatWasReached(since: promised, in: &output)
+            }
             let met = promisedPostIDs
             output.state.queue = output.state.queue.compactMap { post in
                 let theirs = had[post.id]
@@ -236,10 +241,7 @@ extension AppModel {
                     !known.contains($0) && assetsByStableID[$0]?.provenance.headerProvenAbsent == true
                 }.forEach { picturesInDoubt.doubt($0) }
             }
-            if isHurried {
-                doubt(but: promisedPictures)
-                await settleDoubts(in: output.state.queue, isNew: true, passGen: passGen)
-            }
+            if isHurried { doubt(but: promisedPictures) }
             if mayStop, isEnough() {
                 depth = min(depth, depthInHand(of: output.state.queue.prefix(depth)))
                 isShortened = true
@@ -489,12 +491,11 @@ extension AppModel {
         )
         let late = Set(reveal.revealedPostIDs).subtracting(promised)
         guard !late.isEmpty else { return }
+        let reached = persisted.feedState.queue.filter { late.contains($0.id) && isCleared($0) }
         output.state.queue = StreamingRevealPolicy.keeping(
-            reached: persisted.feedState.queue.filter {
-                late.contains($0.id) && isCleared($0)
-            },
-            in: output.state.queue, state: reveal
+            reached: reached, in: output.state.queue, state: reveal
         )
+        picturesInDoubt.takeOver(reached.flatMap(\.orderedAssetIDs), intoLatest: true)
         // The rebuild knew nothing of these, and may tell one of their days again right behind.
         output.state.queue = StreamingRevealPolicy.spaced(
             output.state.queue, behind: reveal.keptPostIDs.count,
@@ -572,7 +573,6 @@ extension AppModel {
         var left = Set(waiting.map(\.stableID)), moments = 4
         var coming: [String: OnItsWay] = [:]
         var lesson = Lesson.nothing
-        var headers: [String: Bool] = [:]
         var lanes = 0, running = 0, count = 0
         var files = 0, filesThatCame = 0
         // Waiting for iCloud is no work, so several are on their way at once.
@@ -759,7 +759,7 @@ extension AppModel {
                     if result.hasCameraMake != nil { filesThatCame += 1 }
                 }
                 let depth = clearedDepth
-                lesson = max(lesson, await keep(result, headers: &headers))
+                lesson = max(lesson, await keep(result))
                 showWhatWasJustRead(beyond: depth, isUrgent: isUrgent)
                 if waitIsFinishing { updateWaitLine() }
                 if !isCalledOff { dispatch() }
@@ -775,19 +775,19 @@ extension AppModel {
             "ms": Double(took.components.seconds) * 1_000
                 + Double(took.components.attoseconds) / 1e15,
         ])
-        applyCameraMetadataUpdates(&headers)
         return lesson
     }
 
     /// Writes down what was read, in memory and in the journal a killed app
     /// carries on from.
-    func keep(
-        _ result: ReadPhotograph, headers: inout [String: Bool]
-    ) async -> Lesson {
+    func keep(_ result: ReadPhotograph) async -> Lesson {
         let id = result.assetID
+        let said: FileOrigin = (result.hasCameraMake, result.origin, result.clock)
         var lesson = Lesson.nothing
+        // In one turn with the doubt. What was heard before an arrangement begins is not in doubt
+        // in that one, and it can begin before the others have been read.
+        note(said, of: id)
         if let hasMake = result.hasCameraMake {
-            headers[id] = hasMake
             // A scanner's name leaves as much to be said about a picture as no name at all.
             let isACameras = hasMake && result.origin != .scanned
             lesson = isACameras ? .learned : .doubted
@@ -801,13 +801,9 @@ extension AppModel {
         if result.fileWasFetched, result.hasCameraMake != nil || !isSilent {
             noteFile(of: id, came: result.hasCameraMake != nil)
         }
-        if let clock = result.clock { stagedClocks[id] = clock }
-        if let origin = result.origin {
-            stagedOrigins[id] = origin
-            if origin != .scanned {
-                clearedAssetIDs.remove(id)
-                lesson = .refused
-            }
+        if let origin = result.origin, origin != .scanned {
+            clearedAssetIDs.remove(id)
+            lesson = .refused
         }
         if let whole = result.whole {
             let glance = persisted.signals[id]
@@ -889,22 +885,22 @@ extension AppModel {
         }
         if result.fetch == .came { await writeDownWhatIsOwed() }
         notePassHeartbeat()
-        await writeDown(id, hasCameraMake: headers[id])
+        await writeDown(id, said: said)
         return lesson
     }
 
     /// What is known of a picture, in the journal.
     ///
-    /// - Parameter hasCameraMake: nil when its file has said nothing new.
-    func writeDown(_ id: String, hasCameraMake: Bool? = nil) async {
+    /// - Parameter said: what its file has said that is new.
+    func writeDown(_ id: String, said: FileOrigin = (nil, nil, nil)) async {
         try? await persistence.appendVisionCheckpoint(
             assetID: id,
             signal: persisted.signals[id],
             cropHint: persisted.cropHints[id],
             failureReason: persisted.ioFailureReasons[id],
-            hasCameraMake: hasCameraMake,
-            origin: stagedOrigins[id],
-            clock: stagedClocks[id],
+            hasCameraMake: said.hasMake,
+            origin: said.origin,
+            clock: said.clock,
             isInDoubt: picturesInDoubt.holdsBack(id)
         )
     }

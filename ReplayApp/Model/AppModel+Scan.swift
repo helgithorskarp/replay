@@ -304,8 +304,9 @@ extension AppModel {
                 cropHint: persisted.cropHints[assetID],
                 failureReason: persisted.ioFailureReasons[assetID],
                 hasCameraMake: cameraMetadataUpdates[assetID],
-                origin: stagedOrigins[assetID],
-                clock: stagedClocks[assetID],
+                // What is staged may have been taken up meanwhile.
+                origin: result.origin,
+                clock: result.clock,
                 isInDoubt: picturesInDoubt.holdsBack(assetID)
             )
         } catch {

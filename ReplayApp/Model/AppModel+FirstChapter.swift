@@ -178,16 +178,12 @@ extension AppModel {
                 }
             }
             guard !Task.isCancelled, passGen == passGeneration else { return }
-            var headers: [String: Bool] = [:]
             for (id, said) in heard {
-                if let hasMake = said.hasMake { headers[id] = hasMake }
-                if let origin = said.origin { stagedOrigins[id] = origin }
-                if let clock = said.clock { stagedClocks[id] = clock }
+                note(said, of: id)
                 // An arrangement that has begun knows nothing of it, and what has been heard is
                 // not asked again when the picture is read.
                 if said.hasMake == false || said.origin != nil { picturesInDoubt.doubt(id) }
             }
-            applyCameraMetadataUpdates(&headers)
         }
     }
 

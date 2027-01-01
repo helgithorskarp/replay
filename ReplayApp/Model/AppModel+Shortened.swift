@@ -71,9 +71,40 @@ extension AppModel {
             )
             guard !Task.isCancelled, passGen == passGeneration else { return }
             letGoOfWhatSomebodyHasSeen()
+            await askAboutWhatComesBack(to: Set(some), passGen: passGen)
+            guard !Task.isCancelled, passGen == passGeneration else { return }
+            letGoOfWhatSomebodyHasSeen()
             let before = persisted.feedState.queue
             for id in some { giveBack(to: id) }
             if persisted.feedState.queue != before { publishPersistedState() }
+        }
+    }
+
+    /// Nobody had read them when the post was made, so the walls are asked before they go back, in
+    /// the post as it would be. What a feed made now would leave out of it is owed to the next
+    /// arrangement instead. What stands there is not touched.
+    private func askAboutWhatComesBack(to ids: Set<String>, passGen: Int) async {
+        let short = (persisted.checkpoint.shortened ?? []).filter { ids.contains($0.whole.id) }
+        var whole = Dictionary(
+            short.compactMap { without($0.whole, waitsToBeRead) }.map { ($0.id, $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let queue = persisted.feedState.queue
+        let back = Set(whole.values.flatMap(\.orderedAssetIDs))
+            .subtracting(queue.lazy.flatMap(\.orderedAssetIDs))
+            .subtracting(persisted.feedState.hiddenAssetIDs)
+            .filter { !isGone($0) }
+        guard !back.isEmpty else { return }
+        let feed = queue.map { whole.removeValue(forKey: $0.id) ?? $0 } + whole.values
+        let refused = await whatTheWallsRefuse { (back, feed) }.refused.intersection(back)
+        guard !Task.isCancelled, passGen == passGeneration else { return }
+        picturesInDoubt.settle(back, refused: refused)
+        guard !refused.isEmpty else { return }
+        owe(refused)
+        persisted.checkpoint.shortened = persisted.checkpoint.shortened?.map { short in
+            var short = short
+            short.whole = without(short.whole, refused.contains) ?? short.whole
+            return short
         }
     }
 

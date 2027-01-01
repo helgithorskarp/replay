@@ -840,6 +840,56 @@ final class PassTests: XCTestCase {
         )
     }
 
+    /// A friend sent the picture of the next post, which is heard while the feed is arranged anew.
+    /// Whoever turns to that post keeps it, also where the new feed does not tell it, and it is no
+    /// reason to throw the new feed away. Whoever does not gets it with the new one.
+    func testWhatIsHeardWhileAFeedIsArrangedHoldsUpNobody() async throws {
+        for isTurnedTo in [true, false] {
+            let old = (0..<24).map { "old\($0)" }, new = (0..<5).map { "new\($0)" }
+            let (model, comes) = try growingFeed(old, besides: new, slow: Set(new))
+            DeferredFetchGate.shared.pretended = Self.home
+            let at = try XCTUnwrap(model.persisted.assets.firstIndex { $0.stableID == "old8" })
+            model.persisted.assets[at].pixelWidth = 1_200
+            model.persisted.assets[at].pixelHeight = 1_600
+            model.persisted.assets[at].hasCameraMetadata = nil
+            model.rebuildAssetIndex()
+            model.persisted.signals["old8"]?.faceRects = (0..<4).map {
+                NormalizedRect(x: 0.1 + 0.2 * Double($0), y: 0.3, width: 0.12, height: 0.16)
+            }
+            model.picturesToRead.file = { _, _ in (false, nil, nil) }
+            let plan = StoryPlan(assets: model.persisted.assets, trips: [], deviceTimeZone: .current)
+            let thumb = Thumb(on: model, every: 0.3)
+            let hasBegun = await until { seen(model) == 8 }
+            XCTAssertTrue(hasBegun)
+            if !isTurnedTo { thumb.stop() }
+            // An arrangement begins when the prints are there, and so does the question to the walls.
+            model.embeddingLoad = Task { @MainActor in
+                for _ in 0..<1_000 where !model.picturesInDoubt.isOpen("old8") {
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+            }
+            let making = Task {
+                await model.rebuiltFeed(
+                    readingThrough: model.posts.count + 2, storyByStory: plan, passGen: model.passGeneration,
+                    placing: { _ in
+                        self.arranged(model, with: new).filter { !isTurnedTo || $0.id != "post-old8" }
+                    }
+                )
+            }
+            let isThere = await until(within: 20) {
+                isTurnedTo ? thumb.reached.contains("post-old8") : model.posts.contains { $0.id == "post-old8" }
+            }
+            XCTAssertTrue(isThere)
+            comes.withLock { $0 = true }
+            let made = await making.value
+            thumb.stop()
+            XCTAssertEqual(thumb.reached.contains("post-old8"), isTurnedTo)
+            let queue = try XCTUnwrap(made).state.queue
+            XCTAssertTrue(queue.contains { $0.orderedAssetIDs == ["old8"] }, "\(isTurnedTo)")
+            XCTAssertGreaterThanOrEqual(model.clearedDepth(of: queue, isNew: true), model.posts.count)
+        }
+    }
+
     /// They came to the end of the old feed while the new one was arranged. What they met stands in
     /// front of it, so it is up as soon as the next few posts have been read, and not after twenty.
     func testANewFeedIsUpAsSoonAsTheNextFewPostsAreRead() async throws {
@@ -1509,6 +1559,101 @@ final class PassTests: XCTestCase {
         XCTAssertEqual(next.deferredAssetCount, 0)
     }
 
+    /// One of the two comes. The walls are asked before it goes back, whatever has happened since
+    /// it was read: a feed went up that had judged it, or the app was ended. Where a camera took
+    /// everything else they refuse what was sent, and always a photograph of a screen. What has
+    /// stood in the post all along stays there, and the post is on show.
+    func testWhatWasCutGoesBackOnlyWhenItIsWelcome() async throws {
+        enum Kind { case sent, fromAFriend, aScreen, besideOneThatWasSent }
+        let kinds: [Kind] = [.sent, .fromAFriend, .aScreen, .besideOneThatWasSent]
+        for (kind, isReopened) in kinds.flatMap({ [($0, false), ($0, true)] }) {
+            var (model, _) = await shortenedPost()
+            for at in model.persisted.assets.indices {
+                let id = model.persisted.assets[at].stableID
+                if id == (kind == .besideOneThatWasSent ? "b" : "away-1"), kind != .aScreen {
+                    model.persisted.assets[at].pixelWidth = 1_200
+                    model.persisted.assets[at].pixelHeight = 1_600
+                    model.persisted.assets[at].hasCameraMetadata = id == "b" ? false : nil
+                }
+            }
+            if kind == .fromAFriend {
+                model.persisted.signals["away-1"]?.faceRects = (0..<4).map {
+                    NormalizedRect(x: 0.1 + 0.2 * Double($0), y: 0.3, width: 0.15, height: 0.15)
+                }
+            }
+            if kind == .aScreen {
+                model.persisted.signals["away-1"]?.isUtility = true
+                model.persisted.signals["away-1"]?.sceneLabels = [
+                    SceneLabel("monitor", confidence: 0.9)
+                ]
+            }
+            model.rebuildAssetIndex()
+            let isWelcome = kind == .fromAFriend || kind == .besideOneThatWasSent
+            DeferredFetchGate.shared.pretended = Self.home
+            let pictures = Self.pictures(away: ["away-1"])
+            func connect(_ model: AppModel) {
+                model.picturesToRead.file = { id, _ in (id == "away-1" ? false : nil, nil, nil) }
+                // The other one stays in iCloud.
+                model.picturesToRead.photograph = { id, mayFetch in
+                    id == "away-2" ? nil : await pictures.photograph(id, mayFetch)
+                }
+            }
+            connect(model)
+            model.takeBackWhatWaited()
+            _ = await model.read(["away-1"], width: { 1 }, passGen: model.passGeneration)
+            XCTAssertFalse(model.needsWords("away-1"), "read")
+            XCTAssertEqual(queue(model), [["before"], ["a", "b", "c", "d"]])
+            model.picturesInDoubt.arrangementBegins()
+            model.picturesInDoubt.arrangementIsUp()
+            XCTAssertTrue(model.picturesInDoubt.isEmpty)
+            model.persisted.checkpoint.unrankedAssetIDs = nil
+            if isReopened {
+                model = try await reopened(model)
+                connect(model)
+            }
+            let post = isWelcome ? ["a", "away-1", "b", "c", "d"] : ["a", "b", "c", "d"]
+            for _ in 0..<2 {
+                await model.putBackWhatWasCut(passGen: model.passGeneration)
+                XCTAssertEqual(queue(model), [["before"], post], "\(kind) \(isReopened)")
+                XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [["before"], post], "\(kind)")
+            }
+            XCTAssertEqual(
+                model.persisted.checkpoint.shortened?.map(\.whole.orderedAssetIDs),
+                [isWelcome ? ["a", "away-1", "b", "c", "away-2", "d"] : ["a", "b", "c", "away-2", "d"]]
+            )
+            XCTAssertEqual(
+                model.persisted.checkpoint.unrankedAssetIDs, isWelcome ? nil : ["away-1"]
+            )
+        }
+    }
+
+    /// Two pictures are read beside an arrangement, and the file of the first says that no camera
+    /// took it. The next arrangement begins before the second has been read, and has to know it:
+    /// what comes to light before an arrangement is not in doubt in that one.
+    func testAnArrangementKnowsWhatWasJustRead() async throws {
+        let ids = ["sent", "slow"]
+        var records = ids.enumerated().map { Self.photograph($1, minute: $0 * 5) }
+        records[0].hasCameraMetadata = nil
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = makeModel(records, posts: [ids], read: [])
+        let isHeld = OSAllocatedUnfairLock(initialState: true)
+        let pictures = Self.pictures(away: [])
+        model.picturesToRead.photograph = { id, mayFetch in
+            while id == "slow", isHeld.withLock({ $0 }) { try? await Task.sleep(for: .milliseconds(5)) }
+            return await pictures.photograph(id, mayFetch)
+        }
+        model.picturesToRead.file = { id, _ in (id != "sent", nil, nil) }
+        let reading = Task { await model.read(ids, width: { 2 }, passGen: model.passGeneration) }
+        let isHeard = await until { model.picturesInDoubt.isOpen("sent") }
+        XCTAssertTrue(isHeard)
+        model.picturesInDoubt.arrangementBegins()
+        let input = model.makePipelineInput()
+        XCTAssertEqual(input.assets.first { $0.stableID == "sent" }?.hasCameraMetadata, false)
+        isHeld.withLock { $0 = false }
+        _ = await reading.value
+        XCTAssertEqual(model.assetsByStableID["sent"]?.hasCameraMetadata, false)
+    }
+
     /// Low Power Mode is no reason to leave it short.
     func testAPostIsWholeAgainOnATiredPhone() async throws {
         let (model, ids) = await shortenedPost()
@@ -1960,7 +2105,10 @@ final class PassTests: XCTestCase {
     ) async throws -> (AppModel, PretendPhone, [String]) {
         let phone = try PretendPhone()
         PretendPhone.removeLibraryFile()
-        var records = await PhotoLibraryAdapter().fetchMetadata().filter { $0.mediaType == .photo }
+        // No post is made of a screenshot, or of what was saved from a web page.
+        var records = await PhotoLibraryAdapter().fetchMetadata().filter {
+            $0.mediaType == .photo && !$0.isScreenshot && $0.sourceHints.isEmpty
+        }
         try XCTSkipIf(records.count < count, "there is no library here")
         if lastWasSent {
             for at in records.indices { records[at].hasCameraMetadata = nil }

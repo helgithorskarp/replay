@@ -508,6 +508,22 @@ struct OpeningTests {
         #expect(!model.formingPosts.contains { $0.orderedAssetIDs == ["35"] })
     }
 
+    /// Everything was sent, and the files have said so before the feed was arranged. What that
+    /// tells may be told by the earth too, and what was heard since, or is not told, may not.
+    @Test func theEarthTellsOfWhatWasSent() {
+        let records = (0..<40).map { record($0, days: Double($0), at: lisbon) }
+        let model = waiting(records, read: [22, 23, 24])
+        for record in records where record.stableID != "24" {
+            model.picturesInDoubt.doubt(record.stableID)
+        }
+        model.picturesInDoubt.arrangementBegins()
+        model.picturesInDoubt.doubt("24")
+        model.waitIsFinishing = true
+        model.beginWaitStories(with: (0..<40).filter { $0 != 23 }.map { post($0, [$0]) }, passGen: 0)
+        #expect([22, 23, 24].filter { model.mayOpenOnTheEarth("\($0)") } == [22])
+        #expect(model.formingPosts.map(\.orderedAssetIDs) == [["22"]])
+    }
+
     /// Three that have been read are enough to tell. When they know no place, one that
     /// does is read all the same, and they wait for it.
     @Test func aStoryWithAPlaceIsReadBeforeThoseWithoutAreTold() {

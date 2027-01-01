@@ -88,7 +88,8 @@ public enum ReadBeforeShow {
 /// None of them is shown until the walls were asked, and what they refuse not until the
 /// feed has been arranged with what is known now. An answer holds for the posts that were
 /// asked about, and the next arrangement tells others, so it has a record of its own. One
-/// that is thrown away has settled nothing.
+/// that is thrown away has settled nothing. A post that goes from one into the other takes
+/// along what was said of its pictures.
 public struct PicturesInDoubt: Sendable {
     private struct Doubts {
         /// Nobody has asked the walls about these.
@@ -161,6 +162,15 @@ public struct PicturesInDoubt: Sendable {
 
     /// It took the place of the feed that was up.
     public mutating func arrangementIsUp() { up = latest }
+
+    /// The posts with these `pictures` go from one into the other.
+    public mutating func takeOver(_ pictures: [String], intoLatest: Bool) {
+        let said = self[!intoLatest], known = Set(pictures)
+        var mine = self[intoLatest]
+        mine.open = mine.open.subtracting(known).union(said.open.intersection(known))
+        mine.held = mine.held.subtracting(known).union(said.held.intersection(known))
+        self[intoLatest] = mine
+    }
 
     public func holdsBack(_ id: String, inLatest: Bool = false) -> Bool {
         self[inLatest].open.contains(id) || self[inLatest].held.contains(id)

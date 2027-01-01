@@ -120,6 +120,9 @@ extension AppModel {
     /// feed is being finished nothing more is read for the globe.
     func beginWaitStories(with queue: [PostSpec], passGen: Int) {
         guard phase == .indexing else { return }
+        // No feed is up, and the earth tells of this one. What was heard before it was arranged
+        // it has judged.
+        picturesInDoubt.takeOver(queue.flatMap(\.orderedAssetIDs), intoLatest: false)
         // Those that know no place are told last, and so they are read last.
         let unplaced = Set(queue.filter { !hasAPlace($0) }.flatMap(\.orderedAssetIDs))
         func tellable(besides stories: [PostSpec], readFirst: Bool) -> [PostSpec] {

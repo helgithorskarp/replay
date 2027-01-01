@@ -107,6 +107,29 @@ struct ReadBeforeShowTests {
         #expect(ReadBeforeShow.castsDoubt(clip(0.3), after: glance))
     }
 
+    @Test("what was said of a picture goes with its post from one feed into the other")
+    func whatWasSaidGoesWithThePost() {
+        // Two are heard while the next feed is arranged, and the walls are asked about them where
+        // somebody is about to meet them.
+        var doubts = PicturesInDoubt()
+        doubts.arrangementBegins()
+        for id in ["friends", "paper", "later"] { doubts.doubt(id) }
+        doubts.settle(["friends", "paper"], refused: ["paper"])
+        doubts.takeOver(["friends", "paper"], intoLatest: true)
+        #expect(!doubts.holdsBack("friends", inLatest: true))
+        #expect(doubts.holdsBack("paper", inLatest: true) && !doubts.isOpen("paper", inLatest: true))
+        #expect(doubts.isOpen("later", inLatest: true))
+
+        // No feed is up, and the earth tells of one that was arranged knowing two of these.
+        doubts = PicturesInDoubt()
+        for id in ["friends", "refused"] { doubts.doubt(id) }
+        doubts.arrangementBegins()
+        doubts.doubt("late")
+        doubts.takeOver(["friends", "late"], intoLatest: false)
+        #expect(!doubts.holdsBack("friends"))
+        #expect(doubts.open == ["refused", "late"])
+    }
+
     @Test("a picture in doubt is held back until the feed that is up was made knowing it")
     func aDoubtIsSettledByTheFeedThatIsUp() {
         var glance = VisionSignals(assetID: "a", aestheticScore: 0.6)

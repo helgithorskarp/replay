@@ -238,9 +238,9 @@ final class AppModel {
     @ObservationIgnored let persistence = AppPersistence.shared
     #endif
     @ObservationIgnored var musicLibrary: MusicLibrary?
-    /// Everything `posts` is derived from lives in here, so this `didSet` is the
-    /// one place that invalidates it. A `didSet` that never reads `oldValue` is
-    /// modified in place (SE-0268), so nested writes cost no copy.
+    /// What `posts` is derived from lives in here, but for `picturesInDoubt` and
+    /// `unmeasurableAssetIDs`, so these three let go of it. A `didSet` that never reads
+    /// `oldValue` is modified in place (SE-0268), so nested writes cost no copy.
     @ObservationIgnored var persisted = PersistedReplayState() {
         didSet {
             cachedPosts = nil
@@ -338,7 +338,7 @@ final class AppModel {
     /// roll is so full of things nobody would post that the first ones do not
     /// make a feed. See `AppModel+FirstChapter`.
     @ObservationIgnored var chapterFrames = DeviceFeedDefaults.chapterFrames
-    @ObservationIgnored var picturesInDoubt = PicturesInDoubt()
+    @ObservationIgnored var picturesInDoubt = PicturesInDoubt() { didSet { cachedPosts = nil } }
     /// Asked for before there was a page. See `AppModel+Reopen`.
     @ObservationIgnored var fetchedForThePage: Set<ReadyKey> = []
     /// Whether a photograph has been drawn since the launch. For the trace.
@@ -354,7 +354,7 @@ final class AppModel {
     @ObservationIgnored var clearedAssetIDs: Set<String> = []
     /// Pictures Vision could not measure since the app was opened, and wide clips whose film
     /// could not be asked. Nobody asks again before the next time it is opened.
-    @ObservationIgnored var unmeasurableAssetIDs: Set<String> = []
+    @ObservationIgnored var unmeasurableAssetIDs: Set<String> = [] { didSet { cachedPosts = nil } }
     /// See `keepShowingWhatWasNeverMeasured`.
     @ObservationIgnored var shownUnmeasuredAssetIDs: Set<String> = []
     /// Spec copies of every revealed post, so a late assembly upset can pin
@@ -458,8 +458,8 @@ final class AppModel {
     }
 
     /// The published prefix of the queue, cached. One `FeedView` body pass asks
-    /// for `posts` several times and each read would copy the prefix. Everything
-    /// it depends on is inside `persisted`, whose `didSet` drops this.
+    /// for `posts` several times and each read would copy the prefix. Whatever it
+    /// depends on drops this when it changes (see `persisted`).
     @ObservationIgnored var cachedPosts: [PostSpec]?
 
     /// Reads with no mutation between them return the same buffer, which makes
@@ -653,9 +653,7 @@ final class AppModel {
         picturesNobodyGot = PicturesNobodyGot(
             askedAt: state.checkpoint.nobodyGotAt, putOffAt: state.checkpoint.didNotComeAt
         )
-        picturesInDoubt = PicturesInDoubt(open: state.checkpoint.inDoubt?.intersection(
-            state.feedState.queue.flatMap(\.orderedAssetIDs)
-        ) ?? [])
+        picturesInDoubt = Self.doubts(in: state)
         indexNeedsSaving = false
         feedLength = persisted.feedState.queue.count
         // Tens of megabytes that only grouping reads. The feed does not wait
@@ -669,6 +667,13 @@ final class AppModel {
         loadPrintsForThePages()
         keepShowingWhatWasNeverMeasured()
         stateLoaded = true
+    }
+
+    /// What was in doubt when the app was ended, of the pictures in the feed.
+    private static func doubts(in state: PersistedReplayState) -> PicturesInDoubt {
+        PicturesInDoubt(open: state.checkpoint.inDoubt?.intersection(
+            state.feedState.queue.flatMap(\.orderedAssetIDs)
+        ) ?? [])
     }
 
     /// Derives every queued post's words again from the fact sheet it carries, so
@@ -2206,31 +2211,39 @@ final class AppModel {
 
     func applyCameraMetadataUpdates(_ updates: inout [String: Bool]) {
         guard !updates.isEmpty || !stagedOrigins.isEmpty else { return }
-        timesFilesWereHeard += 1
-        // Only the ones there is news of: this runs under the reader's thumb, and
-        // building the list and its index again takes longer the more there are.
-        for (id, at) in placesOfNews(in: updates) {
-            // Whichever list the file was heard for: the scan and the reading ahead of the
-            // reader each have one, and whoever is done first applies what both were told.
-            if let header = updates[id] { persisted.assets[at].hasCameraMetadata = header }
-            if let origin = stagedOrigins[id] {
-                persisted.assets[at].sourceHints.insert(origin)
-            }
-            persisted.assets[at].hear(clock: stagedClocks[id])
-            assetsByStableID[id] = persisted.assets[at]
+        let news = Set(updates.keys).union(stagedOrigins.keys).union(stagedClocks.keys)
+        for (id, at) in places(of: news) {
+            // Whichever list the file was heard for: whoever is done first applies what all
+            // were told.
+            note((updates[id], stagedOrigins[id], stagedClocks[id]), of: id, at: at)
         }
         updates.removeAll()
         stagedOrigins.removeAll()
         stagedClocks.removeAll()
     }
 
-    /// Where the photographs stand in the list that a file has said something about.
+    /// What one file has said, for whoever cannot wait until the others are heard too.
+    func note(_ said: FileOrigin, of id: String) {
+        guard said.hasMake != nil || said.origin != nil || said.clock != nil else { return }
+        for (id, at) in places(of: [id]) { note(said, of: id, at: at) }
+    }
+
+    private func note(_ said: FileOrigin, of id: String, at place: Int) {
+        timesFilesWereHeard += 1
+        if let header = said.hasMake { persisted.assets[place].hasCameraMetadata = header }
+        if let origin = said.origin { persisted.assets[place].sourceHints.insert(origin) }
+        persisted.assets[place].hear(clock: said.clock)
+        assetsByStableID[id] = persisted.assets[place]
+    }
+
+    /// Where the photographs stand in the list that a file has said something about. This runs
+    /// under the reader's thumb, and building the list and its index again takes longer the more
+    /// there are.
     ///
     /// Two posts are read at a time, and sixty thousand records were walked for the one or
     /// two of them. The library gives its list by date, so a few are looked up by theirs.
     /// For many, or in a list that is in no order, one walk is quicker.
-    private func placesOfNews(in updates: [String: Bool]) -> [(id: String, at: Int)] {
-        let news = Set(updates.keys).union(stagedOrigins.keys).union(stagedClocks.keys)
+    private func places(of news: Set<String>) -> [(id: String, at: Int)] {
         if news.count * 16 < persisted.assets.count {
             // One that has left the library since is in neither the list nor its index.
             let known = news.filter { assetsByStableID[$0] != nil }
@@ -2492,29 +2505,42 @@ final class AppModel {
         let isNew = !new.isEmpty
         guard !picturesInDoubt.open(inLatest: isNew).union(news).isEmpty, !Task.isCancelled,
               passGen == passGeneration else { return }
-        rebuildsRunning += 1
-        defer { rebuildsRunning -= 1 }
-        await loadPrints()
-        await prepareForPipeline()
-        // What comes to light from here on is asked about the next time. So is what none of the
-        // posts holds, because one can get a picture back.
-        let open = picturesInDoubt.open(inLatest: isNew)
-        let input = await makePipelineInputAside()
-        notePassHeartbeat()
-        let feed = isNew ? new : persisted.feedState.queue
-        let asked = open.union(news).intersection(feed.flatMap(\.orderedAssetIDs))
-        let refused = await Task.detached(priority: phase == .ready ? .utility : .userInitiated) {
-            ReplayPipeline.refused(in: input, about: asked, of: feed)
-        }.value
+        let (asked, refused) = await whatTheWallsRefuse {
+            (picturesInDoubt.open(inLatest: isNew).union(news),
+             isNew ? new : persisted.feedState.queue)
+        }
         guard passGen == passGeneration else { return }
+        let welcome = picturesInDoubt.open(inLatest: isNew).intersection(asked).subtracting(refused)
         picturesInDoubt.settle(asked, refused: refused, inLatest: isNew)
         // Of a new feed it is written down when that is up.
         guard !isNew else { return }
-        for id in asked.intersection(open).subtracting(refused) { await writeDown(id) }
+        for id in welcome { await writeDown(id) }
         let promised = promisedPostIDs
         guard !news.isEmpty, !refused.isEmpty else { return }
         cut(Set(persisted.feedState.queue.map(\.id)).subtracting(promised), refused.contains)
         publishPersistedState()
+    }
+
+    /// What a feed made now would leave out of posts for what it is (`ReplayPipeline.refused`).
+    ///
+    /// - Parameter question: some pictures and the posts of a feed. Asked when everything is there
+    ///   to answer it, and what comes to light after that is a matter for the next time.
+    /// - Returns: those of the pictures that the posts hold, and all that would leave them.
+    func whatTheWallsRefuse(
+        _ question: () -> (pictures: Set<String>, feed: [PostSpec])
+    ) async -> (asked: Set<String>, refused: Set<String>) {
+        rebuildsRunning += 1
+        defer { rebuildsRunning -= 1 }
+        await loadPrints()
+        await prepareForPipeline()
+        let (pictures, feed) = question()
+        let asked = pictures.intersection(feed.flatMap(\.orderedAssetIDs))
+        let input = await makePipelineInputAside()
+        notePassHeartbeat()
+        let refused = await Task.detached(priority: phase == .ready ? .utility : .userInitiated) {
+            ReplayPipeline.refused(in: input, about: asked, of: feed)
+        }.value
+        return (asked, refused)
     }
 
     /// What is in doubt in these posts is settled before it would be left out of them.
@@ -3183,9 +3209,7 @@ final class AppModel {
         picturesNobodyGot = PicturesNobodyGot(
             askedAt: state.checkpoint.nobodyGotAt, putOffAt: state.checkpoint.didNotComeAt
         )
-        picturesInDoubt = PicturesInDoubt(open: state.checkpoint.inDoubt?.intersection(
-            state.feedState.queue.flatMap(\.orderedAssetIDs)
-        ) ?? [])
+        picturesInDoubt = Self.doubts(in: state)
         clearedAssetIDs = []
         rebuildAssetIndex()
         keepShowingWhatWasNeverMeasured()

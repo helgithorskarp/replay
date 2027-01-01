@@ -37,8 +37,7 @@ final class ReadingLessonTests: XCTestCase {
         model.assetsByStableID["weather"]?.hasCameraMetadata = false
         model.assetsByStableID["signed"]?.hasCameraMetadata = true
         func read(_ id: String, _ words: String...) async -> AppModel.Lesson {
-            var headers: [String: Bool] = [:]
-            return await model.keep(AppModel.ReadPhotograph(
+            await model.keep(AppModel.ReadPhotograph(
                 assetID: id,
                 asked: .init(
                     words: true, rest: false, framing: false, still: nil, labels: [],
@@ -47,7 +46,7 @@ final class ReadingLessonTests: XCTestCase {
                 words: (words.map { RecognizedTextLine(text: $0, confidence: 1) }, 1_024),
                 whole: nil, framing: nil, expression: nil, hasCameraMake: nil, origin: nil,
                 clock: nil, wasRefused: false
-            ), headers: &headers)
+            ))
         }
         let greeting = await read("greeting", "Have a lovely morning")
         let weather = await read("weather", "27°", "Weston Bay")
@@ -66,7 +65,6 @@ final class ReadingLessonTests: XCTestCase {
     func testAPrintItsScannerSignedIsArrangedAgainAndShown() async {
         let model = makeModel(["print"])
         XCTAssertTrue(model.isCleared(post(of: "print")))
-        var headers: [String: Bool] = [:]
         let lesson = await model.keep(AppModel.ReadPhotograph(
             assetID: "print",
             asked: .init(
@@ -75,13 +73,12 @@ final class ReadingLessonTests: XCTestCase {
             ),
             words: ([], 1_024), whole: nil, framing: nil, expression: nil,
             hasCameraMake: true, origin: .scanned, clock: nil, wasRefused: false
-        ), headers: &headers)
+        ))
         XCTAssertEqual(lesson, .doubted)
         model.picturesInDoubt.arrangementBegins()
         XCTAssertTrue(model.isCleared(post(of: "print"), isNew: true))
         // And it stays known when Photos gives its list anew.
         let list = model.persisted.assets
-        model.applyCameraMetadataUpdates(&headers)
         for _ in 0..<2 {
             XCTAssertEqual(model.assetsByStableID["print"]?.sourceHints, [.scanned])
             XCTAssertEqual(model.assetsByStableID["print"]?.hasCameraMetadata, true)
