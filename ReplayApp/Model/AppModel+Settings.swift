@@ -74,8 +74,8 @@ extension AppModel {
         if hasWiFi, iCloudDidNotAnswer { return found + Self.iCloudIsSilent }
         return found + (hasWiFi
             ? "Manstu can fetch \(them) over Wi‑Fi to build your feed. This can take a while."
-            : "Connect to Wi‑Fi and Manstu can fetch \(them) to build your feed. "
-                + "A hotspot or Low Data Mode doesn’t count.")
+            : "Connect to Wi‑Fi, not to a hotspot, with Low Data Mode off, "
+                + "and Manstu can fetch \(them) to build your feed.")
     }
 
     /// The last line of the feed. One photograph in ten is worth a word there; fewer

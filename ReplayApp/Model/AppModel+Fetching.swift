@@ -295,7 +295,13 @@ extension AppModel {
         for id in away where ContinuousClock.now - start < .seconds(5) && !libraryHasNews {
             let isHere = await isOnThePhone(id)
             guard !Task.isCancelled, passGen == passGeneration else { return false }
-            guard isHere else { continue }
+            guard isHere else {
+                // An earlier version took it for one in iCloud.
+                if UnopenedFiles.shared.contains(id) {
+                    persisted.ioFailureReasons[id] = Self.unopenedReason
+                }
+                continue
+            }
             persisted.ioFailureReasons[id] = nil
             persisted.checkpoint.copies?.remove(id)
             hasCome = true

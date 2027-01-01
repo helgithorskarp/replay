@@ -434,12 +434,18 @@ final class PhotoLibraryAdapter: NSObject {
     ) -> CGImage? {
         let name = assetID.split(separator: "/").first.map(String.init) ?? assetID
         let url = file("frames/\(name).jpg")
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: longestSide
-        ] as CFDictionary)
+        let picture = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap {
+            CGImageSourceCreateThumbnailAtIndex($0, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: longestSide
+            ] as CFDictionary)
+        }
+        // A file that is there and is no picture, as Photos says of a damaged one.
+        let isDamaged = picture == nil && !isAway(assetID)
+            && FileManager.default.fileExists(atPath: url.path)
+        UnopenedFiles.shared.note(assetID, came: picture != nil, reason: isDamaged ? .failed : nil)
+        return picture
     }
 
     @discardableResult

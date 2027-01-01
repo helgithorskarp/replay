@@ -175,6 +175,8 @@ final class AppModel {
     nonisolated static let deferredFetchReason = "deferred-until-wifi-and-power"
     /// It was asked for over Wi-Fi and did not come.
     nonisolated static let failedFetchReason = "local-bytes-unavailable-offline"
+    /// It is on the phone and does not open (`UnopenedFiles`). No Wi-Fi helps with that.
+    nonisolated static let unopenedReason = "could-not-be-opened"
     /// The photograph is on the phone and looking at it went wrong.
     nonisolated static let failedLookReason = "could-not-be-looked-at"
     /// It is on the phone, and nobody could read the words in it.
@@ -1011,13 +1013,21 @@ final class AppModel {
                     return
                 }
             }
-            libraryLooksEmpty = true
-            // Nothing can be shown until something is picked again, and the
-            // index is still here for when it is.
-            phase = .emptyLibrary
-            saveSoon()
-            return
+            let since = persisted.checkpoint.emptySince ?? .now
+            if Date.now.timeIntervalSince(since) < 86_400 {
+                persisted.checkpoint.emptySince = since
+                libraryLooksEmpty = true
+                // Nothing can be shown until something is picked again, and the
+                // index is still here for when it is.
+                phase = .emptyLibrary
+                saveSoon()
+                return
+            }
+            // A day later it was not for a moment. The notes go like those of any deleted
+            // photograph, and behind the empty page no post is still on screen.
+            onScreenPostID = nil
         }
+        persisted.checkpoint.emptySince = nil
         libraryLooksEmpty = false
         // A first feed is made by a pass that began as one. This one may have begun while the
         // library was being listed for that feed (`start`).
@@ -2100,10 +2110,10 @@ final class AppModel {
                 visionDuration: visionStart.duration(to: .now)
             )
         } catch LocalMediaError.notAvailable {
+            let reason = allowNetworkFetch || isTooLongToFetch(record)
+                ? failedFetchReason : deferredFetchReason
             return outcome(
-                failureReason: allowNetworkFetch || isTooLongToFetch(record)
-                    ? failedFetchReason
-                    : deferredFetchReason,
+                failureReason: UnopenedFiles.shared.contains(assetID) ? unopenedReason : reason,
                 visionDuration: visionStart.duration(to: .now)
             )
         } catch {
@@ -2489,7 +2499,7 @@ final class AppModel {
                     ids.insert(id)
                     continue
                 }
-                if reason == AppModel.deferredFetchReason || reason == AppModel.failedFetchReason,
+                if AppModel.reasonsOfThoseAway.contains(reason),
                    ReadBeforeShow.isOwed(signal) { ids.insert(id) }
             }
             for id in copies {

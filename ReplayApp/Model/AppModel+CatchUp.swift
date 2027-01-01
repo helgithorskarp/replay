@@ -23,6 +23,10 @@ extension AppModel {
             guard !Task.isCancelled else { return }
             libraryCheck = nil
             libraryHasNews = differs
+            if !differs, persisted.checkpoint.emptySince != nil {
+                persisted.checkpoint.emptySince = nil
+                saveSoon()
+            }
             // They had picked all there is.
             if !differs, seesAll, persisted.checkpoint.libraryFingerprint == Self.chosenLibrary {
                 persisted.checkpoint.libraryFingerprint = ""

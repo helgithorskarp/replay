@@ -177,6 +177,26 @@ final class PictureWays: Sendable {
     }
 }
 
+/// Photographs and films on this phone that do not open. Of one that is in iCloud Photos says
+/// so. Whatever else it says, or if it never answers, no Wi-Fi brings it.
+final class UnopenedFiles: Sendable {
+    static let shared = UnopenedFiles()
+
+    private let ids = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    func contains(_ id: String) -> Bool { ids.withLock { $0.contains(id) } }
+
+    /// What came of asking for the original without the network. With neither an error nor
+    /// a picture nobody knows, and it waits as before.
+    ///
+    /// - Parameter reason: nil when there was no error.
+    func note(_ id: String, came: Bool, reason: ShareError?) {
+        ids.withLock { ids in
+            if came || reason != .failed { ids.remove(id) } else { ids.insert(id) }
+        }
+    }
+}
+
 /// Asks for one photograph, way after way, until a picture is large enough to be
 /// judged.
 struct PictureLadder: Sendable {

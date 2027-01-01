@@ -444,7 +444,8 @@ final class PhotoLibraryAdapter: NSObject {
             // MainActor isolation and trapping before the callback body runs.
             let id = manager.requestAVAsset(
                 forVideo: asset, options: options
-            ) { @Sendable film, _, _ in
+            ) { @Sendable film, _, info in
+                if !allowNetwork { Self.note(assetID, came: film != nil, info: info) }
                 hear(.init(value: film.map(UncheckedAsset.init), isLast: true))
             }
             return { manager.cancelImageRequest(id) }
@@ -793,12 +794,25 @@ final class PhotoLibraryAdapter: NSObject {
     nonisolated private func answer(
         _ way: PictureWay, about asset: PHAsset, size: CGSize
     ) async -> LibraryRequest<CGImage>.Outcome {
-        await LibraryRequest.largest(
+        let heard = await LibraryRequest<CGImage>.largest(
             patience: way.patience, atMost: way.atMost,
             of: max(asset.pixelWidth, asset.pixelHeight)
         ) { hear in
             ask(way, about: asset, size: size, hear) { $0.uprightCGImage }
         }
+        if way == .local, asset.mediaType != .video, heard.gaveUp, heard.value == nil {
+            UnopenedFiles.shared.note(asset.localIdentifier, came: false, reason: .failed)
+        }
+        return heard
+    }
+
+    /// What PhotoKit says about an original on this phone, besides handing it over.
+    nonisolated private static func note(_ id: String, came: Bool, info: [AnyHashable: Any]?) {
+        guard (info?[PHImageCancelledKey] as? Bool) != true else { return }
+        let error = info?[PHImageErrorKey] as? NSError
+        let isInICloud = (info?[PHImageResultIsInCloudKey] as? Bool) ?? false
+        UnopenedFiles.shared.note(id, came: came, reason: error == nil && !isInICloud
+            ? nil : ShareError(nothingCame: error, isInICloud: isInICloud))
     }
 
     /// Puts one question to PhotoKit, and returns how to take it back.
@@ -818,12 +832,15 @@ final class PhotoLibraryAdapter: NSObject {
         // Only this mode goes on after a picture that is not the best there is.
         let goesOn = way.deliveryMode == .opportunistic
         let manager = imageManager
+        // The poster of a clip says nothing about its film.
+        let assetID = way == .local && asset.mediaType != .video ? asset.localIdentifier : nil
         let id = manager.requestImage(
             for: asset,
             targetSize: CGSize(width: size.width * scale, height: size.height * scale),
             contentMode: .aspectFit,
             options: options
         ) { @Sendable image, info in
+            if let assetID { Self.note(assetID, came: image != nil, info: info) }
             let isDegraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
             let isCancelled = (info?[PHImageCancelledKey] as? Bool) ?? false
             hear(.init(

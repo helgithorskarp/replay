@@ -1,6 +1,7 @@
 #if DEBUG
 import AVFoundation
 import os
+import Photos
 import ReplayCore
 import XCTest
 @testable import Replay
@@ -1432,6 +1433,41 @@ final class ReachTests: XCTestCase {
         DeferredFetchGate.shared.pretended = Self.home
         XCTAssertEqual(model.whenTheRestJoins, promise)
         XCTAssertEqual(model.whatICloudHasForAFeed(most: true, hasWiFi: true), offer)
+    }
+
+    /// Somebody on a hotspot or with Low Data Mode is connected already, and is told what is in
+    /// the way, in the words of Settings.
+    @MainActor
+    func testWhoeverIsConnectedAlreadyIsToldWhatIsInTheWay() {
+        for most in [true, false] {
+            let says = makeWaitingModel().whatICloudHasForAFeed(most: most, hasWiFi: false)
+            XCTAssertTrue(
+                says.contains("Connect to Wi‑Fi, not to a hotspot, with Low Data Mode off, and "), says
+            )
+        }
+    }
+
+    /// Of one that is in iCloud Photos says so. Anything else it says is about the file.
+    func testOnlyWhatPhotosSaysIsInICloudIsThere() {
+        let files = UnopenedFiles()
+        let damaged = NSError(domain: PHPhotosErrorDomain, code: PHPhotosError.invalidResource.rawValue)
+        let away = NSError(
+            domain: PHPhotosErrorDomain, code: PHPhotosError.networkAccessRequired.rawValue
+        )
+        func note(_ error: NSError, isInICloud: Bool = false) {
+            files.note("a", came: false, reason: ShareError(nothingCame: error, isInICloud: isInICloud))
+        }
+        note(damaged)
+        XCTAssertTrue(files.contains("a"))
+        note(away)
+        XCTAssertFalse(files.contains("a"))
+        note(damaged, isInICloud: true)
+        XCTAssertFalse(files.contains("a"))
+        note(damaged)
+        files.note("a", came: true, reason: nil)
+        XCTAssertFalse(files.contains("a"))
+        files.note("a", came: false, reason: nil)
+        XCTAssertFalse(files.contains("a"), "it said nothing at all")
     }
 
     /// Some came and a few did not: that is those photographs' fault.

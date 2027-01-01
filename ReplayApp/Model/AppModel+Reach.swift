@@ -71,7 +71,9 @@ extension AppModel {
             return
         }
         rememberCopy(id)
-        if needsWords(id), !mayFetchToRead {
+        if needsWords(id), UnopenedFiles.shared.contains(id) {
+            persisted.ioFailureReasons[id] = Self.unopenedReason
+        } else if needsWords(id), !mayFetchToRead {
             persisted.ioFailureReasons[id] = Self.deferredFetchReason
         }
     }
@@ -106,14 +108,16 @@ extension AppModel {
         persisted.signals[id] != nil && needsWords(id)
     }
 
+    /// Nobody can read one that is somewhere else or does not open.
+    nonisolated static let reasonsOfThoseAway: Set<String> = [
+        deferredFetchReason, failedFetchReason, unopenedReason,
+    ]
+
     /// Photographs no post is made of, because nobody could read them before it is
     /// shown.
     var outOfReachAssetIDs: Set<String> {
         var away = Set(persisted.ioFailureReasons.lazy
-            .filter {
-                ($0.value == Self.deferredFetchReason || $0.value == Self.failedFetchReason)
-                    && self.waitsToBeRead($0.key)
-            }
+            .filter { Self.reasonsOfThoseAway.contains($0.value) && self.waitsToBeRead($0.key) }
             .map(\.key))
         if !mayFetchToRead, let copies = persisted.checkpoint.copies {
             away.formUnion(copies.lazy.filter(waitsToBeRead))
@@ -241,6 +245,10 @@ extension AppModel {
     /// - Parameter wasAsked: iCloud was, and had nothing. Otherwise nobody could ask it.
     func letItWait(_ id: String, wasAsked: Bool) {
         rememberCopy(id)
+        guard !UnopenedFiles.shared.contains(id) else {
+            persisted.ioFailureReasons[id] = Self.unopenedReason
+            return
+        }
         // The Wi-Fi may have gone while it was on its way. That says nothing about it.
         guard wasAsked, DeferredFetchGate.shared.lastKnownReading.hasUnmeteredNetwork else {
             // Nobody will ever fetch a film of an hour, so nobody waits for it.

@@ -77,6 +77,8 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     /// Posts of the few photographs somebody had picked first, each with a song they chose for
     /// it, until the feed of all of them is made (`AppModel.beginAgainWithAll`).
     var toldWithTheirSong: [PostSpec]?
+    /// When the library was first found empty. Nil while there is something in it.
+    var emptySince: Date?
 
     init() {}
 
@@ -141,6 +143,7 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
         toldWithTheirSong = (try? container.decodeIfPresent(
             [PostSpec].self, forKey: .toldWithTheirSong
         )) ?? nil
+        emptySince = try container.decodeIfPresent(Date.self, forKey: .emptySince)
     }
 }
 
@@ -383,7 +386,7 @@ actor AppPersistence {
             // into it, before anything can go wrong with either.
             try? saveReader(ReaderPart(of: state))
         }
-        takeOutDeletedSoon(after: state.checkpoint.lastCompletedAt)
+        takeOutDeletedSoon(after: state.checkpoint.lastCompletedAt, isEmpty: state.assets.isEmpty)
         return state
     }
 
@@ -449,7 +452,7 @@ actor AppPersistence {
         // snapshot); a save is simply a good moment to land buffered vectors.
         try? embeddings.flush()
         try? plates.flush()
-        takeOutDeletedSoon(after: state.checkpoint.lastCompletedAt)
+        takeOutDeletedSoon(after: state.checkpoint.lastCompletedAt, isEmpty: state.assets.isEmpty)
     }
 
     private func saveIndex(_ state: PersistedReplayState) throws {
@@ -484,12 +487,11 @@ actor AppPersistence {
     // MARK: - Deleted photos
 
     /// Every photo there is, or nil when nobody can say: with access to some of them a
-    /// deleted one looks like one out of reach, and a library not ready looks empty.
+    /// deleted one looks like one out of reach.
     static let wholeLibrary: @Sendable () async -> Set<String>? = {
         let photos = await PhotoLibraryAdapter()
         guard await photos.authorizationStatus == .authorized else { return nil }
-        let all = await photos.assetIdentifiers()
-        return all.isEmpty ? nil : all
+        return await photos.assetIdentifiers()
     }
 
     /// A finger on the feed, or the feed still gliding.
@@ -500,21 +502,24 @@ actor AppPersistence {
 
     /// The print and the grey copy of a deleted photo leave their files, a moment
     /// after a start with a finished feed and after every finished pass.
-    private func takeOutDeletedSoon(after pass: Date?) {
+    ///
+    /// - Parameter isEmpty: whether the index has let go of every photo too. A library that is
+    ///   not ready looks empty, and then nothing goes.
+    private func takeOutDeletedSoon(after pass: Date?, isEmpty: Bool) {
         guard let pass, pass != takenOutAfter else { return }
         takenOutAfter = pass
         takingOut?.cancel()
         takingOut = Task(priority: .utility) {
-            do { repeat { try await Task.sleep(for: quiet) } while try await !takeOutDeleted() }
+            do { repeat { try await Task.sleep(for: quiet) } while try await !takeOutDeleted(isEmpty: isEmpty) }
             // A full iPhone, most likely. The next save asks again.
             catch { if !Task.isCancelled { takenOutAfter = nil } }
         }
     }
 
     /// False when somebody scrolls, and it has to be tried again.
-    private func takeOutDeleted() async throws -> Bool {
+    private func takeOutDeleted(isEmpty: Bool) async throws -> Bool {
         guard !somebodyScrolls() else { return false }
-        guard let all = await library() else { return true }
+        guard let all = await library(), isEmpty || !all.isEmpty else { return true }
         do {
             try embeddings.keepOnly(all, unless: somebodyScrolls)
             try plates.keepOnly(all, unless: somebodyScrolls)

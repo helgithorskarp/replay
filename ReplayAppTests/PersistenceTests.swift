@@ -184,6 +184,24 @@ final class PersistenceTests: XCTestCase {
         XCTAssertNil(task)
     }
 
+    /// A library that answers with nothing may only be out of reach. Once the index has let go
+    /// of the last photograph nothing of them stays.
+    func testTheCopiesGoWithTheLastPhotograph() async throws {
+        try await finishAFeed()
+        let app = AppPersistence(root: root, quiet: .zero, library: { [] })
+        var state = finished(at: Date(timeIntervalSince1970: 2_000))
+        state.assets = [AssetRecord(stableID: photos[0], creationDate: .now)]
+        try await app.save(state)
+        await app.takingOut?.value
+        XCTAssertEqual(try inTheFiles(), [Set(photos), Set(photos)])
+
+        state.assets = []
+        state.checkpoint.lastCompletedAt = Date(timeIntervalSince1970: 3_000)
+        try await app.save(state)
+        await app.takingOut?.value
+        XCTAssertEqual(try inTheFiles(), [[], []])
+    }
+
     func testNothingIsWrittenWhileSomebodyScrolls() async throws {
         try await finishAFeed()
         let before = try [vectorsURL, platesURL].map { try Data(contentsOf: $0) }

@@ -1649,6 +1649,154 @@ final class PassTests: XCTestCase {
         XCTAssertFalse(model.hasDeferredFetchWork, "nobody asks for them today")
     }
 
+    // MARK: On the phone, and no picture of it
+
+    /// Files of a test's own, in place of those of the library (`FolderPhotoLibrary`).
+    private func damage(_ ids: [String], away: [String] = []) throws {
+        let folder = URL.documentsDirectory.appending(path: "test-library")
+        try? FileManager.default.removeItem(at: folder)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: folder)
+            for id in ids { UnopenedFiles.shared.note(id, came: true, reason: nil) }
+        }
+        let frames = folder.appending(path: "frames")
+        try FileManager.default.createDirectory(at: frames, withIntermediateDirectories: true)
+        for id in ids {
+            let name = try XCTUnwrap(id.split(separator: "/").first)
+            try Data("no picture".utf8).write(to: frames.appending(path: "\(name).jpg"))
+        }
+        try JSONSerialization.data(withJSONObject: ["ids": away])
+            .write(to: folder.appending(path: "away.json"))
+    }
+
+    private func forgetTheLook(at ids: [String], in model: AppModel) {
+        for id in ids {
+            model.persisted.signals[id] = nil
+            model.persisted.checkpoint.scoredAssetIDs.remove(id)
+            model.persisted.feedState.queue.removeAll { $0.orderedAssetIDs.contains(id) }
+        }
+    }
+
+    /// Somebody without iCloud has a file that no longer opens. It waits for no Wi-Fi, and
+    /// nobody is told that it is in iCloud. The one beside it is.
+    func testADamagedFileIsNotCalledAPhotographInICloud() async throws {
+        for network in [Self.underground, Self.home] {
+            DeferredFetchGate.shared.pretended = network
+            let (model, phone, ids) = try await libraryModel(6)
+            model.isSceneActive = true
+            try damage([ids[4]], away: [ids[5]])
+            phone.iCloud = "fails"
+            phone.writeLibrary()
+            forgetTheLook(at: [ids[4], ids[5]], in: model)
+            await model.indexLibrary(reason: .libraryChange)
+            await ended(model)
+            XCTAssertNil(model.persisted.signals[ids[4]])
+            XCTAssertNotNil(model.persisted.ioFailureReasons[ids[4]])
+            XCTAssertFalse(model.isOnlyInICloud(ids[4]))
+            XCTAssertTrue(model.isOnlyInICloud(ids[5]))
+            XCTAssertTrue(model.whenTheRestJoins.hasPrefix("1 photo is only in iCloud"), model.whenTheRestJoins)
+        }
+    }
+
+    /// The same where it is all there is: the page without a post offers no download.
+    func testAFeedOfDamagedFilesWaitsForNothingInICloud() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, _, ids) = try await libraryModel(2)
+        model.isSceneActive = true
+        try damage(ids)
+        forgetTheLook(at: ids, in: model)
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertEqual(model.emptyFeed, .nothingUsable(2))
+        XCTAssertFalse(model.hasDeferredFetchWork)
+    }
+
+    /// An earlier version wrote it down as waiting in iCloud. And one that can be opened again
+    /// is looked at.
+    func testWhatWasWronglySaidOfADamagedFileIsPutRight() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, _, ids) = try await libraryModel(6)
+        model.isSceneActive = true
+        model.picturesToRead = model.photoLibrary.picturesToRead
+        try damage([ids[5]])
+        forgetTheLook(at: [ids[5]], in: model)
+        model.persisted.checkpoint.scoredAssetIDs.insert(ids[5])
+        model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+        model.persisted.ioFailureReasons[ids[5]] = AppModel.deferredFetchReason
+        XCTAssertEqual(model.deferredAssetCount, 1)
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertNotNil(model.persisted.ioFailureReasons[ids[5]])
+        XCTAssertEqual(model.deferredAssetCount, 0)
+
+        try damage([])
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertNil(model.persisted.ioFailureReasons[ids[5]])
+        XCTAssertNotNil(model.persisted.signals[ids[5]])
+    }
+
+    // MARK: Everything deleted
+
+    /// An empty library may only be out of reach, so nothing goes at once. A day later the
+    /// notes do, and the heart stays.
+    func testTheNotesGoWhenEveryPhotographWasDeleted() async throws {
+        let (model, phone, ids) = try await libraryModel(6)
+        model.isSceneActive = true
+        model.phase = .ready
+        model.onScreenPostID = "post-\(ids[0])"
+        model.persisted.feedState.readerChoices.love(Self.post(of: [ids[1]]), at: .now)
+        phone.inLibrary = []
+        phone.writeLibrary()
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertEqual(model.phase, .emptyLibrary)
+        XCTAssertEqual(model.persisted.signals.count, 6)
+        let since = try XCTUnwrap(model.persisted.checkpoint.emptySince)
+
+        // It was only away.
+        phone.inLibrary = Set(ids)
+        phone.writeLibrary()
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertNil(model.persisted.checkpoint.emptySince)
+        XCTAssertEqual(model.persisted.signals.count, 6)
+        XCTAssertEqual(model.posts.count, 6)
+
+        phone.inLibrary = []
+        phone.writeLibrary()
+        model.persisted.checkpoint.emptySince = since.addingTimeInterval(-90_000)
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertTrue(model.persisted.assets.isEmpty)
+        XCTAssertTrue(model.persisted.signals.isEmpty)
+        XCTAssertTrue(model.persisted.checkpoint.scoredAssetIDs.isEmpty)
+        XCTAssertEqual(model.phase, .emptyLibrary)
+        XCTAssertEqual(model.emptyFeed, .noPhotos)
+        XCTAssertEqual(model.persisted.feedState.readerChoices.loved.count, 1)
+
+        // They come back after all, and are photographs like any others.
+        phone.inLibrary = Set(ids)
+        phone.writeLibrary()
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertEqual(model.persisted.signals.count, 6)
+        XCTAssertNil(model.persisted.checkpoint.emptySince)
+    }
+
+    /// The app was ended while the library was away. That it was is forgotten at the next look,
+    /// or a second time weeks later would count as the same one.
+    func testAnEmptyLibraryIsForgottenWhenItIsBack() async throws {
+        let (model, _, _) = try await libraryModel(6)
+        for at in model.persisted.assets.indices { model.persisted.assets[at].isFavorite = false }
+        model.persisted.assets = await model.photoLibrary.fetchMetadata()
+        model.persisted.checkpoint.emptySince = .now.addingTimeInterval(-90_000)
+        model.checkLibrary()
+        await model.libraryCheck?.value
+        await ended(model)
+        XCTAssertNil(model.persisted.checkpoint.emptySince)
+    }
+
     /// The tap on "Fetch over Wi-Fi" is a wish. Another pass comes first, or the app is opened
     /// again, and it still holds on a phone that would fetch nothing by itself.
     func testAWishToFetchHoldsUntilItIsDone() async throws {

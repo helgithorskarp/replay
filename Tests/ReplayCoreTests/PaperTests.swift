@@ -105,32 +105,43 @@ struct PaperTests {
         #expect(readme.contains("with limited access they stay"))
     }
 
-    /// An empty library looks like one out of reach, and a full iPhone has no room for
-    /// the new file. In both the small copies stay, and all three papers say so.
-    @Test("The papers say what stays when no photo is left, and when the iPhone is full")
+    /// An empty library looks like one out of reach, so everything waits a day, and a full
+    /// iPhone has no room for the new file. All three papers say both.
+    @Test("The papers say how long all stays when no photo is left, and when the iPhone is full")
     func whenItStays() throws {
         let persistence = try Self.text("ReplayApp/Infrastructure/AppPersistence.swift")
-        #expect(persistence.contains("return all.isEmpty ? nil : all"))
+        #expect(persistence.contains("guard let all = await library(), isEmpty || !all.isEmpty else { return true }"))
         // Without a finished pass there is no date, and nothing is taken out.
-        #expect(persistence.contains("takeOutDeletedSoon(after: state.checkpoint.lastCompletedAt)"))
-        #expect(persistence.contains("(after pass: Date?) { guard let pass, pass != takenOutAfter else { return }"))
+        #expect(persistence.contains("takeOutDeletedSoon(after: state.checkpoint.lastCompletedAt, isEmpty: state.assets.isEmpty)"))
+        #expect(persistence.contains("(after pass: Date?, isEmpty: Bool) { guard let pass, pass != takenOutAfter else { return }"))
         let model = try Self.text("ReplayApp/AppModel.swift")
         #expect(model.contains("if assets.isEmpty, !persisted.assets.isEmpty {"))
+        #expect(model.contains("if Date.now.timeIntervalSince(since) < 86_400 {"))
         let sidecar = try Self.text("ReplayApp/Infrastructure/SidecarFile.swift")
         #expect(sidecar.contains("try requireRoomForTheReader(besides: size"))
         let policy = try Self.paragraph(
             of: "ReplayApp/UI/Legal/PrivacyPolicy.md", from: "When you delete a photo", to: "The names of places"
         )
         #expect(policy.contains("once your first feed is finished and your iPhone has room for a new file without them"))
-        #expect(policy.contains("If you delete every photo and video, all of this stays, the notes too"))
+        #expect(policy.contains("until Manstu looks again a day or more after it first found your library empty"))
         let answer = try Self.paragraph(
             of: "docs/app-store.md", from: "**How long is it kept", to: "**Is it shared"
         )
         #expect(answer.contains("once the first feed is finished and the phone has room for a new file without them"))
-        #expect(answer.contains("If every photo and video has been deleted, all of this stays"))
+        #expect(answer.contains("until the app runs a day or more after it first found the library empty"))
         let readme = try Self.paragraph(of: "README.md", from: "## Privacy", to: " ## ")
         #expect(readme.contains("once the first feed is finished and there is room to write the file anew"))
-        #expect(readme.contains("when nothing is left everything stays, the notes too"))
+        #expect(readme.contains("until the app runs a day or more after it first found the library empty"))
+    }
+
+    /// Printed words on a bus name a place as a sign does, and a still picture of the earth has
+    /// a far side.
+    @Test("The policy says where the names of places come from, and what the earth shows")
+    func places() throws {
+        let policy = try Self.text("ReplayApp/UI/Legal/PrivacyPolicy.md")
+        #expect(policy.contains("a list inside the app, or from words in your photos, such as those on a sign."))
+        #expect(policy.contains("it shows one side of the earth, with a light at each place in your feed there"))
+        #expect(try Self.text("README.md").contains("one side of the earth, with a light at each place of the feed there"))
     }
 
     @Test("The README names everything that goes into a backup")
