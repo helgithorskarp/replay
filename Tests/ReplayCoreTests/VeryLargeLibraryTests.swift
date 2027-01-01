@@ -24,6 +24,11 @@ struct VeryLargeLibraryTests {
         #expect(try rank(days) { $0.isStoryByStory = true }.posts.count <= 400)
         #expect(try rank(days) { $0.isFirstChapter = true }.posts.count <= 400)
         #expect(try rank(days) { $0.evidenceFraction = 0.9 }.posts.count <= 400)
+        // Whoever has come a long way in it meanwhile does not stand at its end.
+        #expect(try rank(days) {
+            ($0.isStoryByStory, $0.feedState.streamingReveal) = (true, StreamingRevealState())
+            $0.feedState.streamingReveal?.seenDepth = 390
+        }.posts.count > 440)
         // One that is finished holds what it holds, also when it is told again story by story.
         #expect(try rank(days) { ($0.isStoryByStory, $0.feedIsFinished) = (true, true) }.posts.count > 440)
     }

@@ -346,9 +346,12 @@ public enum PipelineRules {
 extension RankingContext {
     /// How many posts this feed may hold. While the library is read it is made anew every few
     /// minutes, and choosing a thousand posts takes twice as long as choosing four hundred.
+    /// Those somebody has met do not count, or the rest would be kept from them until the end.
     var mostPosts: Int {
         let isWhole = feedIsFinished || evidenceFraction >= 1 && !isFirstChapter && !isStoryByStory
-        return isWhole ? configuration.maximumFeedPosts : min(configuration.maximumFeedPosts, 400)
+        let met = feedState.streamingReveal?.seenDepth ?? 0
+        return isWhole
+            ? configuration.maximumFeedPosts : min(configuration.maximumFeedPosts, 400 + met)
     }
 
     /// How many posts a full feed takes in at a time, each of them with something
