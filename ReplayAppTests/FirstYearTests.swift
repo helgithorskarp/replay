@@ -263,6 +263,46 @@ final class FirstYearTests: XCTestCase {
         }
     }
 
+    /// The feed begins with a year, and somebody puts the date of a scan right in Photos, which
+    /// is long before it. The scan leaves its post, and nothing else does.
+    @MainActor
+    func testAPictureThatIsFromBeforeTheYearNowLeavesItsPost() async {
+        let model = makeModel((1...9).map { Self.day(2021, $0) })
+        let one = model.persisted.feedState.queue[8]
+        func post(_ id: String, _ numbers: [Int]) -> PostSpec {
+            var post = one
+            (post.id, post.archetype, post.trackID) = (id, .photoDump, "song of \(id)")
+            post.orderedAssetIDs = numbers.map { "photo-\($0)" }
+            return post
+        }
+        model.persisted.feedState.queue = [
+            post("long", [0, 1, 2, 3]), post("two", [4, 5]), post("scans", [6, 7]), one,
+        ]
+        model.persisted.feedState.excludedDateRanges = [AppModel.everything(before: Self.start(2020))]
+        model.toggleLike(model.persisted.feedState.queue[0])
+        model.publishPersistedState()
+        var list = model.persisted.assets
+        for at in [1, 4, 6, 7] { list[at].creationDate = Self.day(1985, at) }
+        await model.reconcile(with: list)
+        let queue = model.persisted.feedState.queue
+        XCTAssertEqual(queue.map(\.id), ["long", "two", "post-8"])
+        XCTAssertEqual(queue.map(\.orderedAssetIDs), [
+            ["photo-0", "photo-2", "photo-3"], ["photo-5"], ["photo-8"],
+        ])
+        XCTAssertEqual(queue[0].trackID, "song of long")
+        XCTAssertTrue(model.isLiked(queue[0]))
+        XCTAssertEqual(queue[0].captionInputs?.startDate ?? Self.day(2021, 1), Self.day(2021, 1))
+
+        // Another year is another feed. What is left of the old one is as it was.
+        let late = makeModel([Self.day(2019), Self.day(2021), Self.day(2022)])
+        var over = late.persisted.feedState.queue[0]
+        (over.id, over.archetype, over.orderedAssetIDs) = ("over", .photoDump, ["photo-0", "photo-1"])
+        late.persisted.feedState.queue = [over, late.persisted.feedState.queue[2]]
+        begin(late, with: Self.start(2021))
+        late.applyCropHintsAndHardFilters()
+        XCTAssertEqual(late.persisted.feedState.queue.map(\.id), ["post-2"])
+    }
+
     /// The posts of that year are there, one tap away in Settings. One from before it is not.
     @MainActor
     func testHiddenPostsOfTheYearAreTheReason() {

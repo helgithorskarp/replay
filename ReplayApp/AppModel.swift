@@ -2857,6 +2857,8 @@ final class AppModel {
         let unavailableAssets = unavailableAssetIDs
         let heldPostID = heldDeletedPostID
         let ranges = persisted.feedState.excludedDateRanges
+        // Where another year was chosen this feed goes, and a new one is made.
+        let goesOn = !ranges.isEmpty && !PipelineRules.retiresQueue(persisted.feedState)
         let hiddenPosts = persisted.preferences.hiddenPostIDs
         // A pass that began before a story was hidden can bring it back under another
         // id, and an app that was ended before the feed was written has an older one, where
@@ -2875,10 +2877,15 @@ final class AppModel {
         persisted.feedState.queue = StreamingRevealPolicy.withoutWhatWasHidden(
             in: persisted.feedState.queue, postIDs: hiddenPosts, assetIDs: hiddenAssets,
             choices: persisted.feedState.readerChoices
-        ).compactMap { whole in
+        ).compactMap { told in
+            // Somebody put a date right, and that one is from before the year the feed begins
+            // with. The others stay, however few they are.
+            let whole = !goesOn ? told : choices.stillTold(told.telling(
+                only: { !isLeftOut($0) }, assets: assetsByID, deviceTimeZone: .current
+            ), of: told)
             // Nobody could read it, or it was deleted while the pass ran, and that is no
             // reason to take the others away. The post on screen waits until it is left.
-            guard !isHidden(whole),
+            guard let whole, !isHidden(whole),
                   let source = without(whole, {
                       unavailableAssets.contains($0)
                           && (whole.id != heldPostID || !goneWhileReading.contains($0))
