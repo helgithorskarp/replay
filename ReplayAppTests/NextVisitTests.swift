@@ -256,6 +256,25 @@ final class NextVisitTests: XCTestCase {
         }
     }
 
+    /// They loved it under another name, and deleted one of its photographs in Photos since. The
+    /// heart is on the rest of it, and that stays too.
+    func testAPostWithAHeartStaysWhenOneOfItsPhotographsWasDeleted() async throws {
+        let model = try await makeModel(met: 4)
+        model.photoAuthorization = .authorized
+        let rest = model.persisted.feedState.queue[2]
+        var state = model.persisted
+        state.feedState.readerChoices.love(
+            post("loved", rest.orderedAssetIDs + ["2-deleted"]), at: .now
+        )
+        model.replacePersistedStateForTesting(state)
+        XCTAssertTrue(model.isLiked(rest))
+        comeBack(to: model)
+        await catchUp(model)
+        XCTAssertEqual(model.persisted.feedState.queue.filter { $0.id == rest.id }, [rest])
+        XCTAssertEqual(told(model, 3), [all(of: 3)])
+        assertNothingTwice(model)
+    }
+
     /// What they come to while it is arranged, or in this visit, stays under their eyes. It has
     /// its turn at the visit after that.
     func testWhatIsReachedInThisVisitWaitsForTheNext() async throws {

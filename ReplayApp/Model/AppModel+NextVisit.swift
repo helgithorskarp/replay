@@ -25,7 +25,7 @@ extension AppModel {
         return ToldWhole(
             met: met.postIDs, in: queue, assets: assetsByStableID,
             away: away.union(pagesTheyAreAt(in: queue).flatMap(\.orderedAssetIDs)), deviceTimeZone: .current,
-            stays: state.likedPostIDs.union(queue.filter(state.readerChoices.hasAHeart).map(\.id))
+            stays: state.likedPostIDs.union(queue.filter(isLiked).map(\.id))
         )
     }
 
