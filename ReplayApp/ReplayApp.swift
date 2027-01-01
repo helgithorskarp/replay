@@ -123,6 +123,11 @@ private struct ReplayWindow: View {
             // the one in the asset catalogue never arrives by itself.
             .tint(ReplayStyle.ink)
             .task {
+                #if DEBUG
+                // The app that hosts the tests has the same library and defaults as they have,
+                // and would write its own pages into them.
+                guard NSClassFromString("XCTestCase") == nil else { return }
+                #endif
                 await model.start()
             }
             .onReceive(NotificationCenter.default.publisher(
