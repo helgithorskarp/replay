@@ -769,6 +769,32 @@ final class PassTests: XCTestCase {
         )
     }
 
+    /// They came to the end of the old feed while the new one was arranged. What they met stands in
+    /// front of it, so it is up as soon as the next few posts have been read, and not after twenty.
+    func testANewFeedIsUpAsSoonAsTheNextFewPostsAreRead() async throws {
+        let old = (0..<24).map { "old\($0)" }, new = (0..<30).map { "new\($0)" }
+        let (model, _) = try growingFeed(old, besides: new)
+        let plan = StoryPlan(assets: model.persisted.assets, trips: [], deviceTimeZone: .current)
+        _ = await model.readOn(posts: 14, width: { 4 }, isUrgent: true, passGen: model.passGeneration)
+        XCTAssertGreaterThanOrEqual(model.posts.count, 22)
+        for post in model.posts.prefix(6) { model.readerTurns(to: post.id) }
+        var met: [String] = []
+        let output = await model.rebuiltFeed(
+            readingThrough: model.posts.count + 2, storyByStory: plan, passGen: model.passGeneration,
+            placing: { _ in
+                // It was arranged for somebody who had met six.
+                let queue = self.arranged(model, with: new)
+                met = model.posts.map(\.id)
+                for id in met.dropFirst(6) { model.readerTurns(to: id) }
+                return queue
+            }
+        )
+        let queue = try XCTUnwrap(output).state.queue
+        XCTAssertLessThan(new.filter { !model.needsWords($0) }.count, 10)
+        XCTAssertEqual(Array(queue.prefix(met.count).map(\.id)), met)
+        XCTAssertGreaterThanOrEqual(model.clearedDepth(of: queue, isNew: true), met.count + 2)
+    }
+
     /// Whoever takes their time is given nothing ahead of a rebuild, and gets the same feed as
     /// ever. So does everybody on a phone that is hot or saves power.
     func testWhoeverTakesTheirTimeIsGivenNothingAhead() async throws {

@@ -170,9 +170,7 @@ extension AppModel {
         var isShortened = false
         for round in 0..<4 {
             guard !Task.isCancelled, passGen == passGeneration else { return nil }
-            // They go on meanwhile, and it has to be longer.
-            let isHurried = plan != nil && hurry != nil
-            if isHurried { depth = max(depth, posts.count + 2) }
+            let isHurried = plan != nil && hurry != nil, met = promisedPostIDs
             output.state.queue = output.state.queue.compactMap { post in
                 let theirs = had[post.id]
                 return without(post) {
@@ -181,6 +179,9 @@ extension AppModel {
                 } ?? theirs
             }
             if let fewer, !isShortened { depth = min(most, fewer(output.state.queue)) }
+            // What they met stands in front, then as many as they have left now, or the next few.
+            let next = output.state.queue.indices.filter { !met.contains(output.state.queue[$0].id) }
+            if isHurried, let last = next.prefix(max(4, posts.count - met.count)).last { depth = last + 1 }
             let coming = output.state.queue.filter { !settled.contains($0.id) }
             let longer = output.state.queue.filter {
                 settled.contains($0.id) && had[$0.id]?.orderedAssetIDs != $0.orderedAssetIDs
@@ -400,7 +401,6 @@ extension AppModel {
     }
 
     /// While a feed is arranged, somebody in a hurry gets the next posts of the one that is up.
-    /// Those they come to keep their places (`keepWhatWasReached`).
     private func readOnInAHurry(until isMade: OSAllocatedUnfairLock<Bool>, passGen: Int) async {
         guard feedIsProvisional, persisted.feedState.streamingReveal?.isOpen == true else { return }
         while !isMade.withLock({ $0 }), !Task.isCancelled, passGen == passGeneration {
