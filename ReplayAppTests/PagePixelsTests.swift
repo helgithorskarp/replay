@@ -304,7 +304,13 @@ final class PagePixelsTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         DisplayImageCache.shared.purge()
         try Data(#"{"hidden": ["another"]}"#.utf8).write(to: Self.changes)
-        let isBack = try await until { ids.allSatisfy { self.isCached($0, in: model) } }
+        // The app that hosts the tests has a library too. It hears of the change in another
+        // moment of the same second, and throws out what is in the cache by then.
+        var wereBack: Set<String> = []
+        let isBack = try await until {
+            wereBack.formUnion(ids.filter { self.isCached($0, in: model) })
+            return wereBack.count == ids.count
+        }
         XCTAssertTrue(isBack, "without a page being turned")
     }
 
