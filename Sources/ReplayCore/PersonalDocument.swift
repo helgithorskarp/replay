@@ -82,11 +82,19 @@ public enum PersonalDocument {
         // Most libraries have no such heart, and theirs is not held in memory twice.
         var assets = assets
         for at in assets.indices where assets[at].isFavorite {
-            guard let signal = signals[assets[at].stableID],
-                  isPresent(in: signal) || mayBePresent(in: signal) else { continue }
-            assets[at] = assets[at].withoutItsHeart
+            if without(papersIn: [assets[at].stableID], signals: signals).isEmpty {
+                assets[at] = assets[at].withoutItsHeart
+            }
         }
         return assets
+    }
+
+    /// The same for hearts that were given in the app.
+    static func without(papersIn loved: Set<String>, signals: [String: VisionSignals]) -> Set<String> {
+        guard !RuleSwitches.isDisabled("papers.titles") else { return loved }
+        return loved.filter { id in
+            signals[id].map { !isPresent(in: $0) && !mayBePresent(in: $0) } ?? true
+        }
     }
 
     /// Not a board that hangs there for everybody to read.

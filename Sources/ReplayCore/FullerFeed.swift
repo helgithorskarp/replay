@@ -2498,7 +2498,7 @@ extension FeedRanker {
         for ids in returning.compactMap({ chosen[$0] })
         where waitingAbove.isDisjoint(with: ids) && tellers(of: Set(ids)).isEmpty {
             let its = ids.filter { returning.contains($0) && isMissing($0) }
-            guard let event = its.lazy.compactMap({ context.eventOfAsset[$0] }).first,
+            guard let event = its.lazy.compactMap({ context.eventOfAsset[$0] ?? context.loved[$0] }).first,
                   let post = context.telling?(event, its)
                       ?? context.telling?(event, its.filter { context.eventOfAsset[$0] != nil })
             else { continue }

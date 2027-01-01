@@ -778,13 +778,16 @@ public enum ReplayPipeline {
         // stay in (pendingVision is not a verdict): streaming bootstrap still needs
         // them clustered and planned.
         let dedupeStart = ProcessInfo.processInfo.systemUptime
+        // A feed that stands shows what they loved already.
+        let lovedHere = feedIsFinished ? []
+            : Set(input.feedState.readerChoices.loved.flatMap(\.post.orderedAssetIDs))
         let dedupe = CoreDedupePolicy.run(
             assets: prefilter.includedAssets.map(\.asFound),
             sessions: sessions,
             signals: input.signals,
             configuration: input.configuration,
             calibration: prefilterCalibration,
-            plates: input.plates, given: guests?.given
+            plates: input.plates, given: guests?.given, loved: lovedHere
         )
         // The walls, asked of the guests alone, where nobody misses a camera's name.
         let arrived = guests.map {
@@ -799,7 +802,7 @@ public enum ReplayPipeline {
             CoreDedupePolicy.run(
                 assets: pictures, sessions: SessionClusterer.cluster(pictures),
                 signals: $0.input.signals, configuration: input.configuration,
-                plates: input.plates, given: $0.given
+                plates: input.plates, given: $0.given, loved: lovedHere
             )
         }
         finishStage("dedupe", since: dedupeStart)
@@ -1293,12 +1296,14 @@ public enum ReplayPipeline {
         let heartsAreNotes = CoreDedupePolicy.heartsAreNotes(assetsAsMarked, signals: input.signals)
         // What was marked since the feed was finished is the take that is kept now, and the
         // feed shows the other. Only the last pass can put it there.
-        let isLoved = Set(heartsAreNotes ? [] : dedupe.lovedAssetIDs + alreadyShownShotIDs.sorted()
-            .filter { includedAssetsByID[$0]?.isFavorite == true })
+        // A heart given in the app is never on a note.
+        func counts(_ id: String) -> Bool { !heartsAreNotes || lovedHere.contains(id) }
+        let isLoved = Set((dedupe.lovedAssetIDs + alreadyShownShotIDs.sorted()
+            .filter { includedAssetsByID[$0]?.isFavorite == true }).filter(counts))
             .subtracting(unavailableAssetIDs).subtracting(workingFeedState.hiddenAssetIDs)
         let loved = prefilter.includedAssets.filter { isLoved.contains($0.stableID) }
         let welcome = Set(sent?.availableAssetIDs ?? [])
-            .union(heartsAreNotes ? [] : sent?.lovedAssetIDs ?? [])
+            .union((sent?.lovedAssetIDs ?? []).filter(counts))
         let arrivals = pictures.filter { welcome.contains($0.stableID) }
         let lovedByID = Dictionary(uniqueKeysWithValues: (loved + arrivals).map { ($0.stableID, $0) })
         let (deliveries, nextWeek) = guests?

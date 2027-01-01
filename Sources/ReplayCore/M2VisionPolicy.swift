@@ -662,8 +662,10 @@ public enum CoreDedupePolicy {
     /// that guess whether anybody wants to see a drawing, a dark picture or one that somebody
     /// sent have none against it. What came off a screen is no guess about that, and
     /// a heart on somebody's papers is none (`PersonalDocument.withoutTheirHearts`).
-    private static func isMarked(_ asset: AssetRecord, signal: VisionSignals) -> Bool {
-        asset.isFavorite && !RuleSwitches.isDisabled("heart.opensWalls")
+    private static func isMarked(
+        _ asset: AssetRecord, signal: VisionSignals, in hearts: Set<String>
+    ) -> Bool {
+        hearts.contains(asset.stableID) && !RuleSwitches.isDisabled("heart.opensWalls")
             && !asset.isScreenshot && !asset.sourceHints.contains(.savedFromWeb)
             && !asset.sourceHints.contains(.screenRecording) && !recordsAScreen(signal)
     }
@@ -694,6 +696,9 @@ public enum CoreDedupePolicy {
     /// Stage-D Core policy. Vision utility and the adaptive bottom-percentile
     /// floor are recorded first. Remaining assets only compare within a session;
     /// explicit bursts collapse regardless of feature distance.
+    ///
+    /// - Parameter loved: what has a heart in the app. It counts here like one from Photos, and
+    ///   nowhere else: other rules ask what Photos says.
     public static func run(
         assets: [AssetRecord],
         sessions: [Session],
@@ -701,7 +706,8 @@ public enum CoreDedupePolicy {
         configuration: TuningConfiguration = .default,
         calibration: CalibrationPopulation? = nil,
         plates: [String: GreyPlate] = [:],
-        given: Set<String>? = nil
+        given: Set<String>? = nil,
+        loved: Set<String> = []
     ) -> DedupeResult {
         let sortedAssets = assets.sorted {
             $0.creationDate == $1.creationDate
@@ -709,6 +715,8 @@ public enum CoreDedupePolicy {
                 : $0.creationDate < $1.creationDate
         }
         let assetsByID = Dictionary(uniqueKeysWithValues: sortedAssets.map { ($0.stableID, $0) })
+        let hearts = Set(sortedAssets.lazy.filter(\.isFavorite).map(\.stableID))
+            .union(PersonalDocument.without(papersIn: loved, signals: signals))
         // Provenance context for the saved-media wall: when this library's real
         // captures almost always carry location, its absence is evidence. Capture
         // times of those photos feed the event-adjacency veto.
@@ -832,7 +840,7 @@ public enum CoreDedupePolicy {
                       present.allSatisfy(isAcquisitionSuspect)
                 else { continue }
                 for asset in present
-                where !asset.isFavorite && SavingSession.judged(asset, in: sittings) == asset {
+                where !hearts.contains(asset.stableID) && SavingSession.judged(asset, in: sittings) == asset {
                     members.insert(asset.stableID)
                 }
             }
@@ -936,7 +944,7 @@ public enum CoreDedupePolicy {
         let offAPage = cameOffAPage(among: sortedAssets)
         // A heart takes a picture out of those. It opens no other wall for them.
         let offAPageButForAHeart = sortedAssets.contains(where: \.isFavorite)
-            ? cameOffAPage(among: sortedAssets.map(\.withoutItsHeart)) : []
+            ? cameOffAPage(among: sortedAssets.map(\.withoutItsHeart)) : offAPage
         var marked: [String] = []
         // Only the few with a little writing on them are asked.
         lazy var isCut = CaptureShapes.isCut(among: sortedAssets)
@@ -968,7 +976,7 @@ public enum CoreDedupePolicy {
                PersonalDocument.isPresent(in: signal)
                 || PersonalDocument.isADrawingLikeAPaper(signal) {
                 dispositions[asset.stableID] = .junk(reason: .semanticUtility)
-                if Self.isMarked(asset, signal: signal), !PersonalDocument.isPresent(in: signal),
+                if Self.isMarked(asset, signal: signal, in: hearts), !PersonalDocument.isPresent(in: signal),
                    !offAPageButForAHeart.contains(asset.stableID) { marked.append(asset.stableID) }
                 continue
             }
@@ -979,7 +987,7 @@ public enum CoreDedupePolicy {
                 dispositions[asset.stableID] = .junk(reason: .savedImage)
                 continue
             }
-            if Self.isMarked(asset, signal: signal),
+            if Self.isMarked(asset, signal: signal, in: hearts),
                !offAPageButForAHeart.contains(asset.stableID) { marked.append(asset.stableID) }
             if LetteredPicture.isOne(
                 asset, signal: signal, plate: plates[asset.stableID], isCut: isCut(asset)
@@ -1227,7 +1235,7 @@ public enum CoreDedupePolicy {
             let dedupeScore: (String) -> Double = { id in
                 (signals[id]?.aestheticScore ?? 0.5)
                     + min(0.09, Double(signals[id]?.faceCount ?? 0) * 0.03)
-                    + ((assetsByID[id]?.isFavorite ?? false) ? 0.015 : 0)
+                    + (hearts.contains(id) ? 0.015 : 0)
             }
             // Faces change between "identical" frames, and collapsing a portrait burst to
             // one keeper leaves too little for a story, so a few of the best are kept when

@@ -53,6 +53,13 @@ struct HeartTests {
             assets: PersonalDocument.withoutTheirHearts(assets, signals: signals),
             sessions: [], signals: signals, configuration: configuration
         )
+        // One given in the app opens the same walls, and none for papers and screens.
+        for at in assets.indices { assets[at].isFavorite = false }
+        let here = CoreDedupePolicy.run(
+            assets: assets, sessions: [], signals: signals, configuration: configuration,
+            loved: loved ? ["it"] : []
+        )
+        #expect(here.lovedAssetIDs == result.lovedAssetIDs)
         return (
             result.decision(for: "it")?.disposition, result.lovedAssetIDs.contains("it")
         )
@@ -278,8 +285,15 @@ struct HeartTests {
 
     /// The same, or with `finished` the feed that stands there, opened again.
     private func state(
-        of assets: [AssetRecord], _ signals: [String: VisionSignals], finished: FeedState? = nil
+        of assets: [AssetRecord], _ signals: [String: VisionSignals], finished: FeedState? = nil,
+        loving: [[String]] = []
     ) -> FeedState {
+        var before = finished ?? FeedState()
+        for (number, ids) in loving.enumerated() {
+            var loved = post(ids, as: ids.count == 1 ? .heroShot : .montage)
+            loved.id = "loved-\(number)"
+            before.readerChoices.love(loved, at: Self.start)
+        }
         var configuration = TuningConfiguration.default
         let length = 64 + JunkProbe.assetScalars(
             asset: assets[0], signal: signals[assets[0].stableID]!
@@ -295,7 +309,7 @@ struct HeartTests {
             namedPlaces: [:], musicTracks: [MusicTrack(
                 id: "t", filename: "t.m4a", moodTags: [], bpm: 100, energy: 0.5, valence: 0.5,
                 loopable: true, license: "CC0"
-            )], feedState: finished ?? FeedState(),
+            )], feedState: before,
             configuration: configuration, seed: 1,
             visionScoringComplete: true,
             retainedQueueIsLocked: finished != nil, retainedQueueIsFinished: finished != nil
@@ -332,6 +346,62 @@ struct HeartTests {
         #expect(state(of: assets, signals, finished: read).queue.map(\.orderedAssetIDs) == before)
     }
 
+    // MARK: - Given in the app
+
+    /// A feed made anew for somebody who gave their hearts here and not in Photos. One picture
+    /// is refused by a wall that learns from the library, and of another the app keeps the take
+    /// beside it and tells neither. Both are there again, and no other post moves.
+    @Test func whatTheyLovedHereIsInAFeedMadeAnew() {
+        var (assets, signals) = days(areWide: true)
+        func add(
+            _ id: String, day: Double, after: Double = 0, looks: Double, axis: Int, notes: Bool = false
+        ) {
+            assets.append(AssetRecord(
+                stableID: id, creationDate: Self.start.addingTimeInterval(
+                    (day * 5 + 2) * 86_400 + after
+                ), hasCameraMetadata: true
+            ))
+            // Nothing finds it interesting.
+            var look = print(at: axis)
+            look[63] = 0.8
+            signals[id] = VisionSignals(
+                assetID: id, aestheticScore: looks, isUtility: notes,
+                sceneLabels: notes ? [SceneLabel("whiteboard", confidence: 0.8)]
+                    : [SceneLabel("structure", confidence: 0.8)],
+                featureVector: look
+            )
+        }
+        add("dim", day: 3, looks: 0.05, axis: 45)
+        add("kept", day: 9, looks: 0.6, axis: 46)
+        add("loved", day: 9, after: 1, looks: 0.55, axis: 46)
+        for number in 0..<2 {
+            add("pair-\(number)", day: 15, looks: 0.6, axis: 47 + number)
+            add("pair-\(number)'", day: 15, after: 1, looks: 0.55, axis: 47 + number)
+        }
+        let before = feed(of: assets, signals), old = Set(before.joined())
+        #expect(before.count > 5 && old.isDisjoint(with: ["dim", "kept", "loved", "pair-0", "pair-1"]))
+
+        let loving = [["dim"], ["loved"], ["pair-0'", "pair-1'"]]
+        func check(_ note: Comment) {
+            let after = state(of: assets, signals, loving: loving)
+            for ids in loving {
+                #expect(after.queue.count { Set($0.orderedAssetIDs).isSuperset(of: ids) } == 1, note)
+            }
+            for heart in after.readerChoices.loved {
+                #expect(after.queue.contains { $0.tellsAll(of: heart.post) }, note)
+            }
+            let new = Set(loving.joined())
+            #expect(after.queue.map(\.orderedAssetIDs).filter { new.isDisjoint(with: $0) } == before, note)
+        }
+        check("no heart in Photos")
+        // Hearts in Photos that mark notes say nothing about those given here.
+        for number in 0..<3 {
+            add("note-\(number)", day: Double(20 + number), looks: 0.6, axis: 50 + number, notes: true)
+            assets[assets.count - 1].isFavorite = true
+        }
+        check("hearts on notes in Photos")
+    }
+
     // MARK: - Takes
 
     /// The wall for near duplicates chooses as if there was no heart, and the post it makes
@@ -352,6 +422,15 @@ struct HeartTests {
         #expect(result.availableAssetIDs == ["sharp"])
         #expect(result.siblingsByKeptID == ["sharp": ["soft"]])
         #expect(result.lovedAssetIDs == ["soft"])
+        var plain = roll.assets
+        for at in plain.indices { plain[at].isFavorite = false }
+        #expect(CoreDedupePolicy.run(
+            assets: plain, sessions: [Session(
+                id: "s", assetIDs: roll.assets.map(\.stableID), startDate: Self.start,
+                endDate: Self.start, representativeCoordinate: nil, localTimeZoneIdentifier: nil
+            )],
+            signals: roll.signals, loved: ["soft"]
+        ) == result)
     }
 
     @Test func theFeedShowsTheTakeWithTheHeart() throws {
