@@ -34,6 +34,8 @@ struct StreamingRevealTests {
         // One that is looked at for long is one, and as long as it is they are in no hurry.
         #expect(turned([0, 1, 2, 12, 13, 14]).pace.seconds(at: start + .seconds(14)) == 1)
         #expect(turned([0, 1, 2, 3]).pace.seconds(at: start + .seconds(33)) == 30)
+        // The next one was ready, and is held back since: they stand at the loading page.
+        #expect(turned([0, 1, 2, 3]).pace.seconds(at: start + .seconds(33), hasMore: false) == 1)
         // The fourth was not there for twenty seconds.
         let waited = turned([0, 1, 2, 22], published: { $0 == 3 ? 3 : 20 })
         #expect(waited.pace.seconds(at: start + .seconds(22)) == 1)

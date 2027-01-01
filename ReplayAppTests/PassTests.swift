@@ -795,6 +795,50 @@ final class PassTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(model.clearedDepth(of: queue, isNew: true), met.count + 2)
     }
 
+    /// The next post was ready when they turned to the last one they have, and is held back since.
+    /// They stand at the loading page and do not rest on a picture, so they are still in a hurry.
+    func testWhoeverStandsAtTheLoadingPageIsStillInAHurry() async throws {
+        let old = (0..<24).map { "old\($0)" }, new = (0..<5).map { "new\($0)" }
+        let (model, comes) = try growingFeed(old, besides: new, slow: Set(new))
+        for depth in 1...8 {
+            model.persisted.feedState.streamingReveal = StreamingRevealPolicy.recordSeen(
+                state: try XCTUnwrap(model.persisted.feedState.streamingReveal), depth: depth,
+                assembledQueueIDs: model.persisted.feedState.queue.map(\.id), publishedDepth: 9,
+                configuration: AppModel.pipelineConfiguration, libraryIsComplete: false,
+                at: .now - .seconds(6 + 0.3 * Double(8 - depth))
+            )
+        }
+        XCTAssertEqual(model.posts.count, 8)
+        let making = Task {
+            await model.rebuiltFeed(
+                readingThrough: model.posts.count + 2, passGen: model.passGeneration,
+                placing: { _ in self.arranged(model, with: new) }
+            )
+        }
+        let goesOn = await until(within: 30) { model.posts.count >= 10 }
+        XCTAssertTrue(goesOn, "they stand still after \(model.posts.count) posts")
+        comes.withLock { $0 = true }
+        _ = await making.value
+    }
+
+    /// A rebuild reads, and ten posts in a row hold a photograph that cannot be shown. It is left out
+    /// of them, as it is at any other time, and nobody waits behind it until the rebuild is up.
+    func testWhatCannotBeShownHoldsNobodyUpWhileARebuildReads() async throws {
+        let old = (0..<24).map { "old\($0)" }, gone = Set(old[8..<18])
+        let (model, comes) = try growingFeed(old, besides: ["new"], slow: ["new"], gone: gone)
+        let thumb = Thumb(on: model, every: 0.2)
+        let hasRead = await until { seen(model) == 8 }
+        XCTAssertTrue(hasRead)
+        let reading = Task { await model.read(["new"], width: { 4 }, passGen: model.passGeneration) }
+        let goesOn = await until(within: 30) { seen(model) >= 12 }
+        XCTAssertTrue(goesOn, "they stand still after \(seen(model)) posts")
+        XCTAssertTrue(gone.isDisjoint(with: thumb.reached.map { String($0.dropFirst(5)) }))
+        XCTAssertEqual(thumb.moved, 0)
+        comes.withLock { $0 = true }
+        _ = await reading.value
+        thumb.stop()
+    }
+
     /// Whoever takes their time is given nothing ahead of a rebuild, and gets the same feed as
     /// ever. So does everybody on a phone that is hot or saves power.
     func testWhoeverTakesTheirTimeIsGivenNothingAhead() async throws {

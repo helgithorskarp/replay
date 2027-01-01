@@ -57,13 +57,11 @@ extension AppModel {
         return queue.firstIndex { $0.id == here }.map { $0 + 1 } ?? 0
     }
 
-    /// The seconds a post gets from somebody who goes through the first feed faster than it is
-    /// made. Nil for everybody else, and on a phone that is not to work harder.
+    /// The seconds somebody gives a post who may outrun the first feed. Nil if the phone must be spared.
     var hurry: Double? {
         guard feedIsProvisional, isSceneActive, !PhoneState.isHot, !PhoneState.isSavingPower,
-              let reveal = persisted.feedState.streamingReveal, reveal.isOpen,
-              let pace = reveal.pace.seconds(), pace < 5 else { return nil }
-        return pace
+              let reveal = persisted.feedState.streamingReveal, reveal.isOpen else { return nil }
+        return reveal.pace.seconds(hasMore: posts.count > reveal.seenDepth).flatMap { $0 < 5 ? $0 : nil }
     }
 
     /// The app was left in the middle of work it was given to do in front of

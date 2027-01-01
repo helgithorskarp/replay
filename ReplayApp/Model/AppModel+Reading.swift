@@ -385,14 +385,18 @@ extension AppModel {
 
     /// The last rebuild of a first scan reads the whole feed before it takes the old
     /// one's place, which can be hundreds of photographs. Somebody at the end of the
-    /// old one gets its next posts meanwhile, each as soon as it has been read. So does
-    /// whoever is in a hurry, and past one that still waits for a photograph.
+    /// old one gets its next posts meanwhile, each as soon as it has been read.
+    /// So does whoever is in a hurry, and past one that still waits for a photograph.
     func showWhatWasJustRead(beyond depth: Int = 0, isUrgent: Bool = false) {
         guard visionPassAttemptedAll || isUrgent || hurry != nil, feedIsProvisional,
               let reveal = persisted.feedState.streamingReveal, reveal.isOpen else { return }
-        let queue = persisted.feedState.queue, ready = clearedDepth
+        let ready = clearedDepth
         if hurry != nil, ready < reveal.seenDepth + 2, ready >= reveal.revealedPostIDs.count {
-            let order = StreamingRevealPolicy.passing(
+            // As in `readOn`, what was read and cannot be shown is left out.
+            let read = persisted.feedState.queue.dropFirst(ready).prefix(8)
+                .filter { !isCleared($0) && left(of: $0).isEmpty }.map(\.id)
+            if !read.isEmpty { cut(Set(read)) { !isCleared($0, isNew: false) } }
+            let queue = persisted.feedState.queue, order = StreamingRevealPolicy.passing(
                 queue, at: ready, window: Self.pipelineConfiguration.occasionSpacingPositions
             ) { isCleared($0) }
             if order != queue { setQueue(order) }
@@ -416,14 +420,16 @@ extension AppModel {
     /// When they have no other, not of those that wait for what was `begun`.
     private func nextInAHurry(besides begun: Set<String>) -> [String] {
         guard let hurry, let seen = persisted.feedState.streamingReveal?.seenDepth else { return [] }
-        func left(of post: PostSpec) -> [String] {
-            unread(among: post.orderedAssetIDs)
-                .filter { !begun.contains($0) && persisted.ioFailureReasons[$0] == nil }
-        }
         let isShort = clearedDepth < seen + 2
         return persisted.feedState.queue.dropFirst(seen).lazy
-            .filter { !isShort || self.isCleared($0) || !left(of: $0).isEmpty }
-            .prefix(Int(min(16, 10 / max(0.1, hurry)))).flatMap(left)
+            .filter { !isShort || self.isCleared($0) || !self.left(of: $0, besides: begun).isEmpty }
+            .prefix(Int(min(16, 10 / max(0.1, hurry)))).flatMap { self.left(of: $0, besides: begun) }
+    }
+
+    /// What nobody has tried to read of a post.
+    private func left(of post: PostSpec, besides begun: Set<String> = []) -> [String] {
+        unread(among: post.orderedAssetIDs)
+            .filter { !begun.contains($0) && persisted.ioFailureReasons[$0] == nil }
     }
 
     private var promisedPostIDs: Set<String> {
@@ -569,8 +575,7 @@ extension AppModel {
                 lanes = wanted
                 if hurry != nil { showWhatWasJustRead(beyond: clearedDepth) }
                 while running < lanes, !isOutdated() {
-                    let first = left.isEmpty ? [] : nextInAHurry(besides: begun)
-                    if !first.isEmpty {
+                    if !left.isEmpty, case let first = nextInAHurry(besides: begun), !first.isEmpty {
                         onAPage.formUnion(first)
                         waiting = first.compactMap { assetsByStableID[$0] }[...]
                             + waiting.filter { !first.contains($0.stableID) }
@@ -681,8 +686,7 @@ extension AppModel {
                     return
                 }
                 running -= 1
-                left.remove(result.assetID)
-                if left.isEmpty { waiting = [] }
+                if left.remove(result.assetID) != nil, left.isEmpty { waiting = [] }
                 // It stays unread, and is no download that failed. So does one of which its
                 // file was about to say who took it.
                 let isUnheard = result.fileWasFetched && result.hasCameraMake == nil

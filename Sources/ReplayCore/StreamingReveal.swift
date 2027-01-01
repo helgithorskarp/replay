@@ -42,7 +42,6 @@ public struct StreamingRevealState: Codable, Hashable, Sendable {
     /// this is how a whole read prefix evaporating stays visible afterwards.
     public var prunedPostCount: Int
     public internal(set) var pace = ReaderPace()
-
     private enum CodingKeys: String, CodingKey {
         case revealedPostIDs, comingPostIDs, violationCount, isOpen, seenDepth, movedPostCount, prunedPostCount
     }
@@ -103,11 +102,11 @@ public struct ReaderPace: Hashable, Sendable {
         (turned, hadMore) = (now, hasMore)
     }
 
-    /// Nil before their third turn. Who rests on a post longer than usual is in no hurry now.
-    public func seconds(at now: ContinuousClock.Instant = .now) -> Double? {
+    /// Nil before their third turn. Who rests on a post, and `hasMore`, is in no hurry now.
+    public func seconds(at now: ContinuousClock.Instant = .now, hasMore: Bool = true) -> Double? {
         guard stays.count > 1, let turned else { return nil }
         let usual = stays.sorted()[stays.count / 2]
-        return hadMore ? max(usual, turned.duration(to: now) / .seconds(1)) : usual
+        return hadMore && hasMore ? max(usual, turned.duration(to: now) / .seconds(1)) : usual
     }
 }
 
