@@ -45,8 +45,13 @@ extension AppModel {
             async let looking: Void = lookAtChapter(
                 scan, door: door, plan: plan, passGen: passGen
             )
+            let hearing = Task(priority: .userInitiated) {
+                await hearWhoTookThem(plan.chapter, passGen: passGen)
+            }
             let outcome = await openTheDoor(door, on: scan, plan: plan, passGen: passGen)
             scan.line.close()
+            // Nobody waits for a file that does not come.
+            hearing.cancel()
             await looking
             switch outcome {
             case .opened:
@@ -146,6 +151,43 @@ extension AppModel {
             let coming = Array(line.upcoming(line.count))
             var known = looked.union(coming)
             line = LookLine(wanted.filter { known.insert($0).inserted } + coming)
+        }
+    }
+
+    /// Beside the looking it is heard who took the pictures that may have been sent. The first
+    /// arrangement would open with some of them, and each that its file speaks against costs
+    /// another arrangement. On the phone a file says it in some milliseconds.
+    private func hearWhoTookThem(_ frames: [String], passGen: Int) async {
+        let pictures = picturesToRead
+        var left = frames.filter { assetsByStableID[$0].map(Self.wantsItsCamera) == true }[...]
+        var unheard = 0
+        while !left.isEmpty, unheard < 3 {
+            var next = left.prefix(16).makeIterator(), heard: [(id: String, said: FileOrigin)] = []
+            left = left.dropFirst(16)
+            await withTaskGroup(of: (id: String, said: FileOrigin).self) { lanes in
+                // Two at a time, because the looking asks Photos as well.
+                for id in [next.next(), next.next()].compactMap(\.self) {
+                    lanes.addTask { (id, await pictures.file(id, false)) }
+                }
+                while let one = await lanes.next(), !Task.isCancelled {
+                    heard.append(one)
+                    unheard = UnopenedFiles.shared.isFileUnheard(one.id) ? unheard + 1 : 0
+                    if let id = next.next() {
+                        lanes.addTask { (id, await pictures.file(id, false)) }
+                    }
+                }
+            }
+            guard !Task.isCancelled, passGen == passGeneration else { return }
+            var headers: [String: Bool] = [:]
+            for (id, said) in heard {
+                if let hasMake = said.hasMake { headers[id] = hasMake }
+                if let origin = said.origin { stagedOrigins[id] = origin }
+                if let clock = said.clock { stagedClocks[id] = clock }
+                // An arrangement that has begun knows nothing of it, and what has been heard is
+                // not asked again when the picture is read.
+                if said.hasMake == false || said.origin != nil { picturesInDoubt.doubt(id) }
+            }
+            applyCameraMetadataUpdates(&headers)
         }
     }
 
@@ -418,7 +460,10 @@ extension AppModel {
     }
 
     struct ChapterPlan: Sendable {
-        /// Those of the chapter that nobody has looked at yet.
+        /// All of it, in the order it is looked at. Somebody who comes back to a wait has had
+        /// some of it looked at already.
+        var chapter: [String]
+        /// Those that nobody has looked at yet.
         var frames: [String]
         /// How many photographs of this library could be in a chapter.
         var readable: Int
@@ -448,7 +493,7 @@ extension AppModel {
                 assets: assets, limit: limit, framesPerOccasion: framesPerOccasion
             )
             return ChapterPlan(
-                frames: frames.filter { !looked.contains($0) },
+                chapter: frames, frames: frames.filter { !looked.contains($0) },
                 readable: assets.count,
                 isWholeLibrary: frames.count >= assets.count
             )

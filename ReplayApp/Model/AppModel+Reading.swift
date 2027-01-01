@@ -246,7 +246,11 @@ extension AppModel {
                 asked = asked.filter { persisted.signals[$0]?.expression != nil }
             }
             let happier = unasked.isEmpty ? [] : whereSomebodyIsHappier(in: takes)
-            if lesson.isWorthArranging(inRound: round) || !happier.isEmpty
+            // Who took one of them may have been heard beside it (`hearWhoTookThem`).
+            let isInDoubt = first.contains {
+                $0.orderedAssetIDs.contains { picturesInDoubt.isOpen($0, inLatest: true) }
+            }
+            if lesson.isWorthArranging(inRound: round) || isInDoubt || !happier.isEmpty
                 || FeedRanker.somethingFillsThePhone(
                     in: fuller, assetsByID: assetsByStableID, signals: persisted.signals,
                     on: devicePage

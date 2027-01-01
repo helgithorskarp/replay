@@ -423,6 +423,85 @@ final class FirstWaitTests: XCTestCase {
         )
     }
 
+    /// Every evening is a small picture without a place, and its file says that no camera took
+    /// it. Where that is heard before the feed is arranged, nobody reads one of them for
+    /// nothing. Where it is heard so many milliseconds after the arrangement has begun, none of
+    /// them is among the first posts all the same.
+    ///
+    /// All of it was looked at before, as when somebody comes back to a wait.
+    func testWhoTookTheSmallPicturesIsHeardBesideTheLooking() async throws {
+        for late in [nil, 0, 30, 90] as [Int?] {
+            let (model, sent) = try phoneWithSentPictures()
+            let begun = OSAllocatedUnfairLock<ContinuousClock.Instant?>(initialState: nil)
+            model.picturesToRead.file = { id, _ in
+                while let late, !Task.isCancelled {
+                    if let at = begun.withLock({ $0 }), .now >= at + .milliseconds(late) { break }
+                    try? await Task.sleep(for: .milliseconds(2))
+                }
+                return (sent.contains(id) ? false : nil, nil, nil)
+            }
+            // An arrangement begins when the prints are there.
+            model.embeddingLoad = Task { @MainActor in
+                for _ in 0..<(late == nil ? 400 : 1) where sent.contains(where: {
+                    model.assetsByStableID[$0]?.hasCameraMetadata == nil
+                }) { try? await Task.sleep(for: .milliseconds(5)) }
+                begun.withLock { $0 = .now }
+            }
+            _ = await model.makeFirstChapter(passGen: model.passGeneration)
+            XCTAssertEqual(model.phase, .ready)
+            XCTAssertGreaterThanOrEqual(model.posts.count, 5)
+            let told = Set(model.posts.flatMap(\.orderedAssetIDs))
+            XCTAssertTrue(sent.isDisjoint(with: told), "\(late ?? -1)")
+            if late == nil {
+                XCTAssertTrue(opened.withLock { $0 }.isDisjoint(with: sent))
+            }
+        }
+    }
+
+    /// Photos says nothing about the first two files. Nobody waits for them, and when the feed
+    /// opens they are called off.
+    func testAFileThatSaysNothingHoldsUpNobody() async throws {
+        let (model, sent) = try phoneWithSentPictures()
+        let asked = OSAllocatedUnfairLock(initialState: (begun: 0, calledOff: 0))
+        model.picturesToRead.file = { id, _ in
+            let number = asked.withLock { $0.begun += 1; return $0.begun }
+            // Whoever reads the first posts asks later, and is answered.
+            guard number <= 2 else { return (sent.contains(id) ? false : nil, nil, nil) }
+            try? await Task.sleep(for: .seconds(60))
+            if Task.isCancelled { asked.withLock { $0.calledOff += 1 } }
+            return (nil, nil, nil)
+        }
+        model.embeddingLoad = Task { @MainActor in
+            for _ in 0..<400 where asked.withLock({ $0.begun }) < 2 {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        let began = ContinuousClock.now
+        _ = await model.makeFirstChapter(passGen: model.passGeneration)
+        XCTAssertEqual(model.phase, .ready)
+        XCTAssertLessThan(ContinuousClock.now - began, .seconds(30))
+        XCTAssertTrue(sent.isDisjoint(with: model.posts.flatMap(\.orderedAssetIDs)))
+        for _ in 0..<100 where asked.withLock({ $0.calledOff }) < 2 {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(asked.withLock { $0.calledOff }, 2)
+    }
+
+    /// Every evening of these twenty days is a small picture without a place, and nobody has
+    /// asked its file who took it.
+    private func phoneWithSentPictures() throws -> (AppModel, Set<String>) {
+        let model = try newPhone(days: 20)
+        for at in model.persisted.assets.indices
+        where model.persisted.assets[at].stableID.hasSuffix("evening") {
+            model.persisted.assets[at].coordinate = nil
+            model.persisted.assets[at].pixelWidth = 1_200
+            model.persisted.assets[at].pixelHeight = 1_600
+            model.persisted.assets[at].hasCameraMetadata = nil
+        }
+        model.rebuildAssetIndex()
+        return (model, Set(model.assetsByStableID.keys.filter { $0.hasSuffix("evening") }))
+    }
+
     /// Each day stands in one post, and so the feed opens when fewer of them are read. The
     /// others keep their places and their pictures when the rest of the library is known.
     func testAFirstFeedOpensOnWholeDaysAndKeepsThem() async throws {
