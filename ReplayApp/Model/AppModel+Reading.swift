@@ -526,7 +526,7 @@ extension AppModel {
         let asked = Double(ids.count)
         Task { await FirstOpenTrace.shared.mark("reading.begun", ["photographs": asked]) }
         var waiting = ids.compactMap { assetsByStableID[$0] }[...]
-        /// Without these nobody reads on, however much of a hurry they are in.
+        /// Its own wishes. They take turns with those of somebody in a hurry, or it would never end.
         var left = Set(waiting.map(\.stableID))
         var coming: [String: OnItsWay] = [:]
         var lesson = Lesson.nothing
@@ -575,10 +575,10 @@ extension AppModel {
                 lanes = wanted
                 if hurry != nil { showWhatWasJustRead(beyond: clearedDepth) }
                 while running < lanes, !isOutdated() {
-                    if !left.isEmpty, case let first = nextInAHurry(besides: begun), !first.isEmpty {
-                        onAPage.formUnion(first)
-                        waiting = first.compactMap { assetsByStableID[$0] }[...]
-                            + waiting.filter { !first.contains($0.stableID) }
+                    if !left.isEmpty, waiting.isEmpty || begun.count.isMultiple(of: 2),
+                       let id = nextInAHurry(besides: begun).first, let next = assetsByStableID[id] {
+                        onAPage.insert(id)
+                        waiting = ([next] + waiting.filter { $0.stableID != id })[...]
                     }
                     guard let record = waiting.first else { break }
                     sendForTheNext()

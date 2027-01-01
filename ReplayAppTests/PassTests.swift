@@ -839,6 +839,31 @@ final class PassTests: XCTestCase {
         thumb.stop()
     }
 
+    /// Somebody in a hurry always wants more. What a rebuild asks itself takes turns with that, or it
+    /// would not be up before they have read everything the old feed holds.
+    func testARebuildIsNotKeptWaitingByWhoeverGoesOnMeanwhile() async throws {
+        let old = (0..<24).map { "old\($0)" }, new = (0..<5).map { "new\($0)" }
+        let (model, _) = try growingFeed(old, besides: new)
+        for depth in 1...8 {
+            model.persisted.feedState.streamingReveal = StreamingRevealPolicy.recordSeen(
+                state: try XCTUnwrap(model.persisted.feedState.streamingReveal), depth: depth,
+                assembledQueueIDs: model.persisted.feedState.queue.map(\.id), publishedDepth: 8,
+                configuration: AppModel.pipelineConfiguration, libraryIsComplete: false,
+                at: .now - .seconds(0.2 * Double(8 - depth))
+            )
+        }
+        let asked = OSAllocatedUnfairLock(initialState: [String]()), photograph = model.picturesToRead.photograph
+        model.picturesToRead.photograph = { id, mayFetch in
+            asked.withLock { $0.append(id) }
+            return await photograph(id, mayFetch)
+        }
+        _ = await model.read(new, width: { 1 }, passGen: model.passGeneration)
+        let order = asked.withLock { $0 }
+        XCTAssertEqual(order.first, "old8", "and they do not wait for the rebuild")
+        XCTAssertEqual(order.prefix(10).filter(new.contains), new)
+        XCTAssertGreaterThanOrEqual(model.posts.count, 11)
+    }
+
     /// Whoever takes their time is given nothing ahead of a rebuild, and gets the same feed as
     /// ever. So does everybody on a phone that is hot or saves power.
     func testWhoeverTakesTheirTimeIsGivenNothingAhead() async throws {
