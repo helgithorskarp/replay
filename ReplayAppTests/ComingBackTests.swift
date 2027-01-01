@@ -1275,6 +1275,16 @@ final class ComingBackTests: XCTestCase {
         model.replacePersistedStateForTesting(state)
         XCTAssertEqual(model.feedSummary, "0 posts so far, from 1 of 3 photos")
         XCTAssertEqual(model.libraryRead, "1 of 3 photos")
+        XCTAssertEqual(model.whatIsDoneBehindTheLastPost, "Still looking for more posts")
+        // All seen but the screenshot, which nobody looks at, and still at work.
+        model.persisted.checkpoint.scoredAssetIDs = ["a", "b"]
+        model.visionPassAttemptedAll = true
+        XCTAssertEqual(model.libraryRead, "2 of 3 photos")
+        XCTAssertEqual(model.whatIsDoneBehindTheLastPost, "Putting the last posts together")
+        // The last one was seen a moment ago, and some posts are still being read.
+        model.persisted.checkpoint.scoredAssetIDs = ["a", "b", "c"]
+        model.visionPassAttemptedAll = false
+        XCTAssertEqual(model.whatIsDoneBehindTheLastPost, "Putting the last posts together")
     }
 }
 #endif

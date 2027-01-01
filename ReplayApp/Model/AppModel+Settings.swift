@@ -101,6 +101,12 @@ extension AppModel {
             : "New posts appear here by themselves.")
     }
 
+    /// Above it. Once it has seen them all, somebody would wonder what it is still looking for.
+    var whatIsDoneBehindTheLastPost: String {
+        visionPassAttemptedAll || unscoredAssetCount == 0
+            ? "Putting the last posts together" : "Still looking for more posts"
+    }
+
     /// Under the title of the last page. Who gets there after a few posts wonders what
     /// became of the other photographs.
     var whatIsBehindTheFeed: String {

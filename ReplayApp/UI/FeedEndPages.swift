@@ -6,11 +6,12 @@ import SwiftUI
 /// (see the pager), so there is nothing to tap.
 struct LoadingMorePageView: View {
     @Environment(AppModel.self) private var model
+    @State private var title: String?
     @State private var isStandingStill = false
 
     var body: some View {
         MessageScreen(
-            title: "Still looking for more posts",
+            title: title ?? model.whatIsDoneBehindTheLastPost,
             detail: model.whileTheRestIsLookedAt(isStandingStill: isStandingStill),
             earth: .feed
         )
@@ -19,6 +20,8 @@ struct LoadingMorePageView: View {
         .task {
             while !Task.isCancelled {
                 UIApplication.shared.isIdleTimerDisabled = model.needsScreen
+                let isDone = model.whatIsDoneBehindTheLastPost
+                if title != isDone { title = isDone }
                 if isStandingStill != model.isCoolingDown { isStandingStill = model.isCoolingDown }
                 try? await Task.sleep(for: .seconds(1))
             }

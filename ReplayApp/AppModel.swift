@@ -1165,6 +1165,7 @@ final class AppModel {
             await leave(stop, passGen: passGen)
             return
         }
+        visionPassAttemptedAll = true
 
         // The later stages also ask between steps whether the pass was abandoned: a
         // cancelled pass that ran on would stamp `lastCompletedAt` for a feed its
@@ -1176,7 +1177,6 @@ final class AppModel {
         applyCameraMetadataUpdates(&stagedCameraHeaders)
 
         if await passShouldLeave(passGen: passGen, at: "finalRebuild") { return }
-        visionPassAttemptedAll = true
         // The whole feed is read before any of it takes the old one's place. Until
         // then somebody has to have enough of the old one.
         _ = await readOn(
