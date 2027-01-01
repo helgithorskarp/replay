@@ -7,7 +7,8 @@ import Foundation
 public struct ToldWhole: Sendable {
     /// Those that were met half told, and what else the feed tells of their days.
     public private(set) var posts: Set<String> = []
-    /// Of several about one day all but the largest.
+    /// Of several about one day all but the largest, where one post can show what they all do.
+    /// Those of a very full day stand, and it is cut anew with them (`FeedRanker.tellInParts`).
     private(set) var pieces: Set<String> = []
     /// The days these tell, and those that wait.
     private var days: Set<Int> = [], waiting: Set<Int> = []
@@ -33,10 +34,13 @@ public struct ToldWhole: Sendable {
             .map { (id: $0.id, size: $0.orderedAssetIDs.count, days: days($0.orderedAssetIDs)) }
             .filter { far.isDisjoint(with: $0.days) }
         let told = free.filter { met.contains($0.id) }.reduce(into: Set<Int>()) { $0.formUnion($1.days) }
-        var taken: Set<Int> = []
-        for post in free.sorted(by: { ($1.size, $0.id) < ($0.size, $1.id) }) where post.days.isSubset(of: told) {
+        let theirs = free.filter { $0.days.isSubset(of: told) }
+        var taken: Set<Int> = [], pictures: [Int: Int] = [:]
+        for post in theirs { post.days.forEach { pictures[$0, default: 0] += post.size } }
+        for post in theirs.sorted(by: { ($1.size, $0.id) < ($0.size, $1.id) }) {
             posts.insert(post.id)
-            if !taken.isDisjoint(with: post.days) { pieces.insert(post.id) }
+            if !taken.isDisjoint(with: post.days),
+               post.days.allSatisfy({ pictures[$0, default: 0] < FeedRanker.tooFull }) { pieces.insert(post.id) }
             taken.formUnion(post.days)
         }
         self.days = taken
@@ -84,13 +88,14 @@ public struct ToldWhole: Sendable {
             }
         }
         // A very full day is told in its parts, and was met cut in others. Together they take the
-        // place of all of those, unless a picture of one is missing.
+        // place of all of those, unless a picture of one is missing. One that is as it was stays.
         for day in parts.values {
-            let tells = Set(day.flatMap(\.post.orderedAssetIDs)), before = day.flatMap(\.theirs)
-            let told = Set(before.flatMap(\.orderedAssetIDs))
-            guard tells.count >= FeedRanker.tooFull, tells.isSuperset(of: told),
-                  tells.count > told.count || day.count > Set(before.map(\.id)).count else { continue }
-            comes.formUnion(day.map(\.post.id))
+            let tells = Set(day.flatMap(\.post.orderedAssetIDs))
+            guard tells.count >= FeedRanker.tooFull,
+                  tells.isSuperset(of: day.flatMap(\.theirs).flatMap(\.orderedAssetIDs)) else { continue }
+            comes.formUnion(day.filter { part in
+                !part.theirs.contains { Set($0.orderedAssetIDs) == Set(part.post.orderedAssetIDs) }
+            }.map(\.post.id))
         }
         let new = result.filter { comes.contains($0.id) }
         return (new, Set(new.flatMap(\.orderedAssetIDs).compactMap { owner[$0]?.id }), waits)
@@ -125,6 +130,7 @@ extension ReplayPipelineInput {
     public mutating func tellWhole(_ whole: ToldWhole) {
         let theirs = Set(feedState.queue.lazy.filter { whole.posts.contains($0.id) }.flatMap(\.orderedAssetIDs))
         feedState.queue.removeAll { whole.pieces.contains($0.id) }
+        metInPart = whole.posts
         feedState.tellingHistory = feedState.tellingHistory.mapValues { records in
             records.filter { theirs.isDisjoint(with: $0.assetIDs) }
         }.filter { !$0.value.isEmpty }

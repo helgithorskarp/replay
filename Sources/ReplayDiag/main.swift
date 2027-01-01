@@ -555,6 +555,42 @@ if openingFrames != nil,
         + " photographs and their place through the rest of the scan")
     out.rankingResult.posts = out.state.queue
 }
+// REPLAY_NEXT_VISIT=1   they come back after that, and the days they met half told are told
+// whole, as the app does it (`ToldWhole`). The output is the feed they find then.
+if environment["REPLAY_NEXT_VISIT"] == "1",
+   let shown = environment["REPLAY_OPENING_SHOWN"].flatMap(Int.init) {
+    let before = out.state.queue
+    let assets = Dictionary(leveredAssets.map { ($0.stableID, $0) }, uniquingKeysWith: { one, _ in one })
+    let whole = ToldWhole(
+        met: Set(before.prefix(shown).map(\.id)), in: before, assets: assets, away: [],
+        deviceTimeZone: input.deviceTimeZone, stays: []
+    )
+    input.feedState = out.state
+    input.feedState.streamingReveal = nil
+    input.retainedQueueIsFinished = true
+    input.tellWhole(whole)
+    out = ReplayPipeline.run(input)
+    let arranged = out.state.queue
+    var leftOut: Set<String> = []
+    func tell() -> (new: [PostSpec], gone: Set<String>) {
+        let told = whole.told(
+            by: arranged.filter { leftOut.isDisjoint(with: $0.orderedAssetIDs) }, in: before, now: whole,
+            assets: assets, hidden: leftOut
+        )
+        return (told.new, told.gone)
+    }
+    var (new, gone) = tell()
+    while case let again = whole.repeats(
+        in: new, of: arranged, gone: gone, beside: before, assets: assets, signals: input.signals,
+        plates: input.plates, configuration: configuration
+    ), !again.isEmpty {
+        leftOut.formUnion(again)
+        (new, gone) = tell()
+    }
+    print("next visit: \(new.count) posts in place of \(gone.count)")
+    out.state.queue = before.filter { !gone.contains($0.id) } + new
+    out.rankingResult.posts = out.state.queue
+}
 // REPLAY_GIVEN=<path>   the feed a simulated reader was given by
 // `replay-stream-sim` (`REPLAY_SIM_FEED`), instead of the one made here.
 if let path = environment["REPLAY_GIVEN"] {

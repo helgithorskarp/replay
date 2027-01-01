@@ -87,6 +87,37 @@ struct ToldWholeTests {
         #expect(feed([morning, evening], stays: ["more"]) == ["met", "more", "b"])
         #expect(feed([post("morning", ids([0, 1, 3, 6, 7])), post("evening", ids([9, 10, 12, 13, 15, 18, 19]))])
             == ["met", "more", "b"])
+        // They knew all of it, and one post had a picture of the morning beside the evening. The
+        // one that is as it was keeps its place.
+        let known = [post("noon", ids(4..<10)), post("dawn", ids(1..<4)), post("late", ids([0] + Array(10..<16)))]
+        let whole = ToldWhole(met: ["noon"], in: known, assets: assets, away: [], deviceTimeZone: zone, stays: [])
+        let (new, gone, _) = whole.told(
+            by: [known[0], post("dawn", ids(0..<4)), post("late", ids(10..<16))], in: known, now: whole,
+            assets: assets, hidden: []
+        )
+        #expect(new.map(\.id) == ["dawn", "late"] && gone == ["dawn", "late"])
+        #expect(whole.told(by: known, in: known, now: whole, assets: assets, hidden: []).new.isEmpty)
+    }
+
+    /// The largest takes in what the others show as long as one post has room for it. The posts
+    /// of a longer day all stay where they are, and are cut anew with what else there is.
+    @Test
+    func `What is more than one post can show is not in pieces`() {
+        let assets = assets(days: 2, each: 20)
+        func pieces(_ sizes: [Int]) -> Set<String> {
+            var from = 0
+            let queue = sizes.enumerated().map { place, size -> PostSpec in
+                defer { from += size }
+                return post("p\(place)", (from..<from + size).map { "0-\($0)" })
+            } + [post("b", ["1-0"])]
+            let whole = ToldWhole(met: ["p0"], in: queue, assets: assets, away: [], deviceTimeZone: zone, stays: [])
+            #expect(whole.posts == Set(queue.dropLast().map(\.id)))
+            return whole.pieces
+        }
+        #expect(pieces([4, 7, 1]) == ["p0", "p2"])
+        #expect(pieces([5, 7, 1]).isEmpty)
+        #expect(pieces([6, 7]).isEmpty)
+        #expect(pieces([14]).isEmpty)
     }
 
     @Test
@@ -222,6 +253,7 @@ struct ToldWholeTests {
         )
         input.tellWhole(whole(["a"], in: queue))
         #expect(input.feedState.queue.map(\.id) == ["a", "b"])
+        #expect(input.metInPart == ["a", "c"])
         #expect(Set(input.feedState.tellingHistory.values.joined().flatMap(\.assetIDs)) == ["1-0"])
     }
 

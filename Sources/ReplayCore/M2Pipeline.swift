@@ -37,6 +37,9 @@ public struct ReplayPipelineInput: Sendable {
     /// signals are those of stories known to their end, which are told as in a finished feed.
     /// What spans months waits until all of it is known.
     public var isStoryByStory = false
+    /// Posts of the queue that somebody met half told. This run may change them for the parts
+    /// of their day (`ToldWhole`).
+    var metInPart: Set<String> = []
     /// Pinned statistical population for every distribution-calibrated
     /// threshold (see `CalibrationPopulation`). nil computes the statistics
     /// from the live inputs — the historical behavior, and the right one
@@ -1329,6 +1332,7 @@ public enum ReplayPipeline {
                 isFirstChapter: input.isFirstChapter,
                 opensInPieces: input.opensInPieces,
                 isStoryByStory: input.isStoryByStory,
+                metInPart: input.metInPart,
                 feedIsFinished: feedIsFinished,
                 newAssetIDs: input.newAssetIDs,
                 werePicked: werePicked,

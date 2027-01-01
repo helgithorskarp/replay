@@ -92,8 +92,8 @@ struct WholeDayTests {
         _ posts: [[Shot]], leaving left: [Shot] = [], choices: ReaderChoices = ReaderChoices(),
         liked: Set<String> = [], gone: Set<String> = [], hidden: [Shot] = [], first: Bool = false,
         places: [Int: String] = [:], towns: PlaceNameResolver? = nil, holidays: [Int: String] = [:],
-        promised: [Shot] = [], standing: [Shot] = [], now: Double = 60 * 24 * 60, venues: [Int: String] = [:],
-        otherPhones: Set<Int> = []
+        promised: [Shot] = [], standing: [Shot] = [], met: [[Shot]] = [], now: Double = 60 * 24 * 60,
+        venues: [Int: String] = [:], otherPhones: Set<Int> = []
     ) -> (before: [PostSpec], after: [PostSpec]) {
         // Somebody lives at one place and has been taking a picture a week there.
         var assets = (1...40).map { week in
@@ -103,7 +103,7 @@ struct WholeDayTests {
             )
         }
         var signals: [String: VisionSignals] = [:], worth: [String: Double] = [:], events: [String: String] = [:]
-        for shot in promised + standing + posts.flatMap({ $0 }) + left + hidden {
+        for shot in promised + standing + (met + posts).flatMap({ $0 }) + left + hidden {
             assets.append(AssetRecord(
                 stableID: shot.id, creationDate: Self.start.addingTimeInterval(shot.minute * 60),
                 coordinate: shot.isSent || shot.isLost ? nil : Coordinate(latitude: (shot.isOut ? 12 : 10) + shot.north, longitude: 20),
@@ -138,12 +138,15 @@ struct WholeDayTests {
         if !promised.isEmpty { state.queue = [Self.post("promised", promised, place: nil).spec] }
         // Or the feed is finished and has this one, and nobody has come to it yet.
         if !standing.isEmpty { state.queue = [Self.post("standing", standing, place: nil).spec] }
+        // Or they met these half told, and this is the run that tells their days whole.
+        if !met.isEmpty { state.queue = met.enumerated().map { Self.post("met\($0)", $1, place: nil).spec } }
         let byID = Dictionary(uniqueKeysWithValues: assets.map { ($0.stableID, $0) })
         let identity = PlaceIdentity.build(assets: assets, deviceTimeZone: .gmt)
         var context = RankingContext(
             assets: assets, signals: signals, clusters: [], feedState: state,
             referenceDate: Self.start.addingTimeInterval(now * 60), deviceTimeZone: .gmt,
-            configuration: configuration, isFirstChapter: first, isStoryByStory: !promised.isEmpty,
+            configuration: configuration, isFirstChapter: first, isStoryByStory: !promised.isEmpty || !met.isEmpty,
+            metInPart: met.isEmpty ? [] : Set(state.queue.map(\.id)),
             placeIdentity: identity,
             placeNamer: towns.map {
                 PlaceNamer(
@@ -154,7 +157,7 @@ struct WholeDayTests {
             sameShot: SameShot.Context(assets: byID, signals: signals, configuration: configuration),
             offered: Set(left.map(\.id)).subtracting(hidden.map(\.id)), telling: { _, _ in nil }
         )
-        context.feedIsFinished = !standing.isEmpty
+        context.feedIsFinished = !standing.isEmpty || !met.isEmpty
         var prepared = posts.enumerated().map {
             Self.post("p\($0)", $1, place: places[$0], isRead: towns == nil, holiday: holidays[$0])
         }
@@ -204,7 +207,7 @@ struct WholeDayTests {
         for index in otherPhones { prepared[index].spec.provenance.eventIDs = ["day-elsewhere"] }
         let parts = FeedRanker.tellInParts(
             selected: &selected, prepared: &prepared, descriptors: &descriptors, candidateAssetSets: &sets,
-            candidateRecipes: &recipes, assetsByID: byID, context: context
+            candidateRecipes: &recipes, fuller: &fuller, assetsByID: byID, context: context
         )
         let after = told()
         // Only what somebody hid does not come back with the rest of its day.
@@ -912,13 +915,53 @@ struct WholeDayTests {
     }
 
     /// Some of what was hidden may stand among much else. By itself it would be back, so when
-    /// the day is cut the reader sees the rest of it.
+    /// the day is cut it goes, and nothing that was taken beside it goes with it: that is a part
+    /// without it, or stands in the one before where it is too little for a post.
     @Test func whatWasHiddenIsNoPartByItself() {
+        let day = Self.wedding, dressing = day.dressing.map(\.id), dancing = day.dancing.map(\.id)
+        func parts(hiding count: Int) -> Set<Set<String>> {
+            let hidden = ReaderChoices(hidden: [HiddenChoice(
+                post: Self.post("gone", Array(day.dancing.prefix(count)), place: nil).spec, hiddenAt: Self.start, isStory: true
+            )])
+            return Set(pictures(feed([day.dressing + day.dancing], choices: hidden).after).map(Set.init))
+        }
+        #expect(parts(hiding: 4) == [Set(dressing), Set(dancing.dropFirst(4))])
+        #expect(parts(hiding: 6) == [Set(dressing + dancing.dropFirst(6))])
+        #expect(parts(hiding: 3) == [Set(dressing), Set(dancing)])
+    }
+
+    /// Somebody read a post that mixed the dressing with some of the church, while nothing else
+    /// of that day was known. At the next visit the day is cut with it. It goes on as the part
+    /// that it showed most of, and the church is told once and not in two posts at the same time.
+    @Test func whatWasMetIsCutWithTheRestOfItsDay() {
         let day = Self.wedding
-        let hidden = ReaderChoices(hidden: [HiddenChoice(
-            post: Self.post("gone", Array(day.dancing.prefix(4)), place: nil).spec, hiddenAt: Self.start, isStory: true
-        )])
-        #expect(pictures(feed([day.dressing + day.dancing], choices: hidden).after).map(Set.init)
-            == [Set(day.dressing.map(\.id))])
+        func every(_ rest: Int) -> [Shot] { day.church.enumerated().filter { $0.offset % 2 == rest }.map(\.element) }
+        let parts = Set([day.dressing, day.church, day.dancing].map { Set($0.map(\.id)) })
+        let after = feed([every(1) + day.dancing], met: [day.dressing + every(0)]).after
+        #expect(Set(pictures(after).map(Set.init)) == parts)
+        #expect(after[0].id == "met0" && after[0].orderedAssetIDs == day.dressing.map(\.id))
+        #expect(after[0].captionInputs?.assetCount == day.dressing.count)
+        // Two were met, and one of them had a picture of the morning beside the church.
+        let both = feed([day.dancing], met: [[day.church[0], day.dressing[2]] + day.church[1...], day.dressing.filter { $0.id != "dress2" }]).after
+        #expect(both[0].orderedAssetIDs == day.church.map(\.id) && both[1].orderedAssetIDs[0] == "dress0")
+        #expect(Set(pictures(both).map(Set.init)) == parts)
+        // They met all of it, and this run has only another day to tell.
+        let other = Self.shots(2, "other", from: -9_000, axis: 27)
+        let all = feed([other], met: [day.dressing + every(0), every(1) + day.dancing]).after
+        #expect(Set(pictures(all).map(Set.init)) == parts.union([Set(other.map(\.id))]))
+    }
+
+    /// Posts that were met stay as they are where none tells the hours of another, where one post
+    /// could show it all, and where this run is not the one that tells the day whole.
+    @Test func whatWasMetStaysWhereNothingIsToldTwice() {
+        let day = Self.wedding
+        func isLeft(_ posts: [[Shot]], met: [[Shot]]) -> Bool {
+            let (before, after) = feed(posts, met: met)
+            return pictures(before) == pictures(after) && before.map(\.id) == after.map(\.id)
+        }
+        #expect(isLeft([day.church], met: [day.dressing, day.dancing]))
+        let few = [day.dressing[0], day.church[0], day.church[2], day.church[4]], others = [day.church[1], day.church[3], day.church[5]]
+        #expect(isLeft([others], met: [few]))
+        #expect(feed([Array(day.church.suffix(4)) + day.dancing], standing: day.dressing + day.church.prefix(4)).after.count == 2)
     }
 }

@@ -111,6 +111,8 @@ public struct RankingContext: Sendable {
     var opensInPieces: Bool
     /// `ReplayPipelineInput.isStoryByStory`.
     public var isStoryByStory: Bool
+    /// `ReplayPipelineInput.metInPart`.
+    var metInPart: Set<String>
     /// The queue in `feedState` is a finished feed, and what is ranked here may only
     /// join it.
     public var feedIsFinished: Bool
@@ -193,6 +195,7 @@ public struct RankingContext: Sendable {
         isFirstChapter: Bool = false,
         opensInPieces: Bool = false,
         isStoryByStory: Bool = false,
+        metInPart: Set<String> = [],
         feedIsFinished: Bool = false,
         newAssetIDs: Set<String> = [],
         werePicked: Bool = false,
@@ -251,6 +254,7 @@ public struct RankingContext: Sendable {
         self.isFirstChapter = isFirstChapter
         self.opensInPieces = opensInPieces
         self.isStoryByStory = isStoryByStory
+        self.metInPart = metInPart
         self.feedIsFinished = feedIsFinished
         self.newAssetIDs = newAssetIDs
         self.werePicked = werePicked
@@ -2032,7 +2036,7 @@ public enum FeedRanker {
         let turned = tellInParts(
             selected: &selected, prepared: &prepared, descriptors: &descriptors,
             candidateAssetSets: &candidateAssetSets, candidateRecipes: &candidateRecipes,
-            assetsByID: withHearts, context: context
+            fuller: &fuller, assetsByID: withHearts, context: context
         )
         turned.gone.forEach {
             rejectionReasons[prepared[$0].candidate.id, default: []].insert("told-by-the-parts-of-its-day")
