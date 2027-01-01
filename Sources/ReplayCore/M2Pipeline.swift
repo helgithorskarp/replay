@@ -400,8 +400,17 @@ public enum ReplayPipeline {
         )
         let held = PipelineRules.retiresQueue(state) ? [] : state.queue.flatMap(\.orderedAssetIDs)
         input.feedState.hiddenAssetIDs.formUnion(others[0].subtracting(held))
+        let here = Set(input.assets.lazy.map(\.stableID))
         for (story, takes) in zip(stories, others.dropFirst()) {
             input.feedState.readerChoices.hidden[story].otherTakes = takes
+            // Whoever hides a post of one picture means the picture. Beside others of its day it
+            // would be on the screen again.
+            let choice = state.readerChoices.hidden[story], own = here.intersection(choice.assetIDs)
+            guard own.count == 1 || choice.assetIDs.count == 1,
+                  !RuleSwitches.isDisabled("hide.onePicture") else { continue }
+            input.feedState.hiddenAssetIDs.formUnion(
+                own.union(takes).union(choice.keptOut ?? []).subtracting(held)
+            )
         }
     }
 

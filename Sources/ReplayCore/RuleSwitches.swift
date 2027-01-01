@@ -191,7 +191,7 @@ public enum RuleSwitches {
         "reader.navigationChain", "reader.theBillIsNotTheVenue",
         // shot (9): the witnesses `SameShot` adds to clock and print, and the camera
         // whose clock was set to another time zone.
-        "shot.allWhereTheyStood", "shot.hiddenTakes", "shot.madeOutOf",
+        "shot.allWhereTheyStood", "shot.hiddenTakes", "shot.madeOutOf", "hide.onePicture",
         "shot.oneMoment", "shot.plates", "shot.sceneAgain", "shot.sitting", "shot.still",
         "shot.twoCameraClocks",
         // sizes (4): what makes an album of pictures in the size of a page.

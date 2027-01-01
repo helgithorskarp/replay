@@ -46,6 +46,58 @@ struct M2PipelineTests {
         }
     }
 
+    /// A post of one picture was hidden, and in the next feed the picture stood in the middle of
+    /// its day. Whoever hides a post of two means that post: one of them beside three others is
+    /// another.
+    @Test func aHiddenPostOfOnePictureIsThatPicture() {
+        var roll = Roll()
+        for day in 0..<12 {
+            for picture in 0..<6 {
+                let at = Double(day * 3 * 86_400 + picture * 1_500), look = 6 * day + picture
+                roll.add("\(day) \(picture)", at: at, print: look, faces: 1, camera: true)
+                roll.add("\(day) \(picture) again", at: at + 3, print: look, off: 0.3, faces: 1,
+                         camera: true)
+            }
+        }
+        var input = ReplayPipelineInput(
+            assets: roll.assets, signals: roll.signals, referenceDate: m2PRDate(2026, 1, 1),
+            deviceTimeZone: .gmt, namedPlaces: [:], musicTracks: [m2PRTrack()], seed: 7
+        )
+        func shown() -> [Set<String>] {
+            ReplayPipeline.run(input).state.queue.map { Set($0.orderedAssetIDs) }
+        }
+        let before = shown()
+        /// One picture out of each post of four and more, and another one of it.
+        let days = before.filter { $0.count >= 4 }.map { Array($0.sorted().prefix(2)) }
+        #expect(days.count >= 2)
+        func hide(_ ids: [String]) {
+            input.feedState.readerChoices.hide(HiddenChoice(
+                post: .sample(id: ids[0], assetIDs: ids), hiddenAt: input.referenceDate, isStory: true
+            ))
+        }
+        days.forEach { hide([$0[0]]) }
+        let hidden = input.feedState
+        let after = shown()
+        for day in days {
+            let take = day[0].hasSuffix(" again") ? String(day[0].dropLast(6)) : day[0]
+            #expect(after.allSatisfy { $0.isDisjoint(with: [take, take + " again"]) })
+            #expect(after.contains { $0.contains(day[1]) }, "the rest of the day is told")
+        }
+        #expect(hidden.hiddenAssetIDs.isEmpty)
+        // Its file went, and another of it is kept out with it.
+        input.feedState = FeedState()
+        days.forEach { hide(["gone " + $0[0]]) }
+        input.feedState.handOn([:], putAway: Dictionary(
+            uniqueKeysWithValues: days.map { ("gone " + $0[0], [$0[0]]) }
+        ))
+        let again = shown()
+        #expect(days.allSatisfy { day in again.allSatisfy { !$0.contains(day[0]) } })
+        // Two pictures are a story, and it may be told of in part.
+        input.feedState = FeedState()
+        days.forEach { hide($0) }
+        #expect(shown().contains { post in days.contains { !post.isDisjoint(with: $0) } })
+    }
+
     /// Somebody puts a picture away and deletes it in Photos. What it kept out stays out.
     @Test func whoeverDeletesAHiddenPictureDoesNotAskForTheOthers() {
         var roll = Roll()
