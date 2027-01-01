@@ -96,6 +96,28 @@ struct PageDaysTests {
         ])
     }
 
+    /// Somebody puts the place of a picture right in Photos, and with it the day.
+    @Test func aPlaceThatWasPutRightHasItsOwnClock() throws {
+        // Half past ten in the evening, and the next morning where it really was.
+        let told = try told([(0, "Etc/GMT"), (0.01, "Etc/GMT")].map { Shot(at: nil, day: $0 + 0.4375, zone: $1) })
+        #expect(told.post.headline == "June 1, 2024")
+        var known = told.assets
+        for id in known.keys {
+            let sea = Coordinate(latitude: -50, longitude: 120)
+            known[id]?.coordinate = sea
+            known[id]?.timeZoneIdentifier = CoreTimeZoneResolver.identifier(for: sea)
+        }
+        #expect(try told.post.spokenTimeZone(of: #require(known["m0"])).secondsFromGMT() == 8 * 3_600)
+        var whole = told.post
+        whole.orderedAssetIDs.append("")
+        whole.archetype = .heroShot
+        let again = whole.removing([""], assets: known, deviceTimeZone: .gmt, configuration: .default)
+        #expect(again?.headline == "June 2, 2024")
+        // One whose place nobody touched keeps the clock it was told by.
+        let same = try told.post.spokenTimeZone(of: #require(told.assets["m0"]))
+        #expect(same.secondsFromGMT() == 0)
+    }
+
     /// From nine in the evening until one is one evening. With a night's sleep it is two days.
     @Test func aPartyPastMidnightIsOfOneDay() throws {
         for (hours, last) in [([9, 10.5, 12.5, 13], "June 1, 2024"), ([9, 10.5, 15, 15.5], "June 2, 2024")] {

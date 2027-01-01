@@ -6542,6 +6542,7 @@ public enum PostCandidateGenerator {
             )
         )
         inputs.dayWitness?.zones = timeFacts.zones
+        inputs.keepClocks(of: assets)
         if SavingSession.areAll(assets, in: context.savingSessions),
            !RuleSwitches.isDisabled("caption.savedDay") {
             inputs.savedIn = context.savingSessions

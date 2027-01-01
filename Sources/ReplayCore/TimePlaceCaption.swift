@@ -636,6 +636,7 @@ enum CaptionOccasionFacts {
         inputs.dayWitness?.zones?.merge(
             CaptionTimeResolver.zones(of: assets, neighborZoneIdentifier: { _ in zone })
         ) { _, new in new }
+        inputs.keepClocks(of: assets)
     }
 
     /// When those of the pictures were taken that show the feast of their day.
@@ -980,5 +981,14 @@ extension CaptionInputs {
                 .flatMap(LocalClock.zone)
                 ?? deviceFallback
         )
+    }
+
+    /// A then and now, or a post of the week in which somebody moved, goes by two clocks, and
+    /// the one of the post is that of its first picture. See `HomeClock`.
+    mutating func keepClocks(of assets: [AssetRecord]) {
+        for asset in assets where dayWitness?.zones?[asset.stableID] == nil {
+            guard let zone = asset.journeyZone, zone != deviceTimeZoneIdentifier else { continue }
+            dayWitness?.zones?[asset.stableID] = zone
+        }
     }
 }

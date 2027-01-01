@@ -129,13 +129,17 @@ enum HomeClock {
     static let daysThatTell = 10, weeksThatTell = 6
     /// People move. What counts is where they lived in the last year.
     static let lately: TimeInterval = 365 * 86_400
-    /// Within these hours of a picture at home nobody is far away.
+    /// Within these hours of a picture at home, now or before they moved, nobody is far away.
     static let onTheWay: TimeInterval = 6 * 3_600
     /// Between a picture at home and the next one elsewhere they were at home, unless it is
     /// so long that they may have moved.
     static let longestGap: TimeInterval = 60 * 86_400
     /// So many days with a place before and after one say whether that one was a visit.
     static let daysAround = 10
+    /// They lived where they spent three in four of the days with a place of some twelve months,
+    /// if some of these lie in ten of the months. No journey does that, however long, and no
+    /// two summers far away, and hardly ever what somebody sends them.
+    static let shareOfAYear = 0.75, monthsOfAYear = 10
 
     /// Where a picture was taken, and which of the library's clocks that place has.
     private struct Place {
@@ -145,8 +149,12 @@ enum HomeClock {
         var day: Int { Int((date.timeIntervalSinceReferenceDate / 86_400).rounded(.down)) }
     }
 
+    /// Where they lived before they moved, from the first day with a place there to the last.
+    private typealias FormerHome = (days: ClosedRange<Date>, clock: Int, zone: String)
+
     /// These pictures and the zone they go by where they name none. That is the phone's own
-    /// at home and wherever nobody can say where home is.
+    /// at home and wherever nobody can say where home is. One from a time when they lived
+    /// elsewhere goes by the clock there.
     static func told(
         _ assets: [AssetRecord], phone: TimeZone, today: Date
     ) -> (assets: [AssetRecord], zone: TimeZone) {
@@ -174,17 +182,64 @@ enum HomeClock {
                 others.append(asset.creationDate)
             }
         }
-        guard let home = home(of: places, until: today), home.clock != 0,
-              let zone = TimeZone(identifier: home.zone) else { return (assets, phone) }
-        places.sort { $0.date < $1.date }
-        let left = whenTheyLeft(home.clock, zone, for: phone, places: places, others: others, today: today)
-        guard fits(zone, better: phone, others.filter { $0 < left }) else { return (assets, phone) }
+        places.sort { ($0.date, $0.zone) < ($1.date, $1.zone) }
+        var now = (zone: phone, clock: 0), left = Date.distantFuture
+        if let home = home(of: places, until: today), home.clock != 0,
+           let zone = TimeZone(identifier: home.zone) {
+            let since = whenTheyLeft(home.clock, zone, for: phone, places: places, others: others, today: today)
+            if fits(zone, better: phone, others.filter { $0 < since }) { (now, left) = ((zone, home.clock), since) }
+        }
+        let homes = formerHomes(in: places, now: now.clock).filter { home in
+            TimeZone(identifier: home.zone).map {
+                fits($0, better: now.zone, others.filter(home.days.contains))
+            } ?? false
+        }
+        guard now.clock != 0 || !homes.isEmpty else { return (assets, phone) }
+        // Where there was another home, each picture says which clock it goes by.
         return (assets.map { asset in
-            guard asset.creationDate >= left, asset.timeZoneIdentifier == nil else { return asset }
+            let isOfNow = asset.creationDate >= left
+            guard asset.timeZoneIdentifier == nil, isOfNow || !homes.isEmpty else { return asset }
+            let home = homes.first { $0.days.contains(asset.creationDate) }
             var asset = asset
-            asset.journeyZone = phone.identifier
+            asset.journeyZone = home?.zone ?? (isOfNow ? phone : now.zone).identifier
             return asset
-        }, zone)
+        }, now.zone)
+    }
+
+    private static func formerHomes(in places: [Place], now: Int) -> [FormerHome] {
+        func month(_ place: Place) -> Int { Int((Double(place.day) / 30).rounded(.down)) }
+        guard let first = places.first.map(month), let last = places.last.map(month),
+              places.contains(where: { $0.clock != now }) else { return [] }
+        let months = Dictionary(grouping: places, by: month).mapValues { places in
+            Dictionary(grouping: places, by: \.clock).mapValues { Set($0.map(\.day)).count }
+        }
+        var homes: [FormerHome] = []
+        for start in first - 12...last {
+            let year = (start..<start + 12).compactMap { months[$0] }
+            let days = year.reduce(into: [:]) { days, month in days.merge(month) { $0 + $1 } }
+            let enough = shareOfAYear * Double(days.values.reduce(0, +))
+            guard let clock = days.first(where: { Double($0.value) >= enough })?.key, clock != now,
+                  year.count(where: { $0[clock] != nil }) >= monthsOfAYear else { continue }
+            func isThere(_ place: Place) -> Bool {
+                place.clock == clock && start..<start + 12 ~= month(place)
+            }
+            // And up to the first day with a place elsewhere on either side.
+            guard var from = places.firstIndex(where: isThere), var to = places.lastIndex(where: isThere)
+            else { continue }
+            func goesOn(_ one: Int, _ next: Int) -> Bool {
+                places[next].clock == clock && places[next].date.timeIntervalSince(places[one].date) <= longestGap
+            }
+            while from > 0, places[from - 1].clock == clock, goesOn(from - 1, from) { from -= 1 }
+            while to + 1 < places.count, goesOn(to, to + 1) { to += 1 }
+            var stay = places[from].date - onTheWay...places[to].date + onTheWay
+            if let before = homes.last, before.clock == clock, before.days.upperBound >= stay.lowerBound {
+                stay = before.days.lowerBound...max(before.days.upperBound, stay.upperBound)
+                homes.removeLast()
+            }
+            let zones = Dictionary(grouping: places[from...to].filter { $0.clock == clock }, by: \.zone).mapValues(\.count)
+            homes.append((stay, clock, zones.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key ?? ""))
+        }
+        return homes
     }
 
     /// Where more than half of the days with a place were spent.

@@ -158,11 +158,16 @@ extension PostSpec {
     private var isToldWithZones: Bool { captionInputs?.dayWitness?.zones != nil }
 
     /// The zone this picture was told by, or nil for the phone's. A post from before that was
-    /// kept knows its two ends and what has a place.
+    /// kept knows its two ends and what has a place. Whoever has given the picture another place
+    /// in Photos since has put its clock right too.
     private func toldZoneIdentifier(of asset: AssetRecord) -> String? {
         let own = isToldWithZones
             ? captionInputs?.dayWitness?.zones?[asset.stableID] : ReplayMath.placeTimeZoneIdentifier(for: asset)
-        if let own { return own }
+        if let own {
+            guard let place = asset.coordinate, ReplayGeography.isValid(place),
+                  asset.timeZoneIdentifier != own else { return own }
+            return CoreTimeZoneResolver.identifier(for: place)
+        }
         // Then and now lie years apart, and the one says nothing about the other's clock.
         guard archetype != .thenAndNow, let told = captionInputs else { return nil }
         func away(_ date: Date) -> Double { abs(asset.creationDate.timeIntervalSince(date)) }
@@ -229,6 +234,7 @@ extension PostSpec {
         inputs.dayWitness?.zones?.merge(
             CaptionTimeResolver.zones(of: more, neighborZoneIdentifier: { _ in zone })
         ) { told, _ in told }
+        inputs.keepClocks(of: more)
         var post = self
         post.captionInputs = inputs
         return post
