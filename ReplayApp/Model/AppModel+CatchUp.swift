@@ -184,9 +184,21 @@ extension AppModel {
         for id in gone { persisted.signals.removeValue(forKey: id) }
         persisted.checkpoint.scoredAssetIDs.subtract(gone)
         rebuildAssetIndex()
+        let before = persisted.feedState.queue.map(\.id)
         trimDeletedPhotographs()
+        goOnBehindWhatWent(from: before)
         publishPersistedState()
         saveSoon()
+    }
+
+    /// The post they left the app at is gone. They go on at the next one, as they would have
+    /// with the app in front of them.
+    private func goOnBehindWhatWent(from before: [String]) {
+        let now = persisted.feedState.queue.map(\.id)
+        guard let place = launchResumePostID, !now.contains(place),
+              let next = FeedPagerRules.place(of: place, in: before, now: now) else { return }
+        launchResumePostID = now[next]
+        UserDefaults.standard.set(now[next], forKey: Self.resumePostIDDefaultsKey)
     }
 
     /// What `question` answers, or nil once `limit` has passed. A fetch cannot
@@ -791,10 +803,12 @@ extension AppModel {
             since: persisted.feedState.readThroughAt
         )
         // Whoever turned back to what they read yesterday still has the post this visit opened on
-        // behind it, and what stands between the two.
+        // behind it, and what stands between the two. Whoever has not turned a page yet is at the
+        // one on the screen, and nobody has written that down.
         let places = [
             UserDefaults.standard.string(forKey: Self.resumePostIDDefaultsKey),
             UserDefaults.standard.stringArray(forKey: Self.openingDefaultsKey)?.first,
+            onScreenPostID,
         ].compactMap(\.self)
         let place = queue.last { places.contains($0.id) }?.id
         let kept = queue.filter { readAt[$0.id] != nil || places.contains($0.id) }

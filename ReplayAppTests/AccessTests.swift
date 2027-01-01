@@ -90,6 +90,29 @@ final class AccessTests: XCTestCase {
         try await phone.end()
     }
 
+    /// They left the app at a post, deleted its photographs in Photos, and iOS ended the app
+    /// meanwhile. They go on at the next post, and not at the beginning of the visit.
+    func testAfterAnEndTheAppGoesOnBehindAPostThatWasDeleted() async throws {
+        let (all, _) = try await tenDays()
+        let phone = try await newPhone(with: all, access: "all")
+        XCTAssertGreaterThan(phone.posts.count, 3)
+        for _ in 0..<2 { XCTAssertTrue(phone.swipe(by: 1)) }
+        let (left, next) = (phone.posts[2], phone.posts[3].id)
+        XCTAssertEqual(phone.page, left.id)
+        await phone.leave()
+        try await phone.end()
+        give(all.subtracting(left.orderedAssetIDs), "all", to: phone)
+        await phone.open()
+        XCTAssertEqual(phone.page, next)
+        XCTAssertFalse(phone.posts.contains { $0.id == left.id })
+        // Ended once more before they turned a page, it is still that one.
+        await phone.leave()
+        try await phone.end()
+        await phone.open()
+        XCTAssertEqual(phone.page, next)
+        try await phone.end()
+    }
+
     /// Listing a large library takes a moment, and somebody is on the home screen and back in it.
     func testAGlanceAwayWhileItIsListedCostsNobodyTheirFirstFeed() async throws {
         let (all, picked) = try await tenDays()

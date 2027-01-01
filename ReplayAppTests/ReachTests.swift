@@ -1302,6 +1302,27 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(model.postsAboveTheOpening, above)
     }
 
+    /// They looked at the first post, turned no page, and put the phone on its charger. What came
+    /// out of iCloud meanwhile follows that post, and the feed does not end behind it.
+    @MainActor
+    func testWhoHasNotTurnedAPageYetIsStillAtTheBeginning() async throws {
+        let keys = [AppModel.openingDefaultsKey, AppModel.resumePostIDDefaultsKey]
+        keys.forEach(UserDefaults.standard.removeObject)
+        let model = try makeSixteenDays()
+        model.persisted.checkpoint.lastCompletedAt = .now
+        DeferredFetchGate.shared.pretended = Self.home
+        let isMade = await model.remakeFeed(passGen: model.passGeneration)
+        XCTAssertTrue(isMade)
+        // The remake began a visit. Here nobody has opened one yet.
+        keys.forEach(UserDefaults.standard.removeObject)
+        let first = try XCTUnwrap(model.persisted.feedState.queue.first?.id)
+        model.didShowPost(id: first)
+        model.setSceneActive(false)
+        await model.redraftUnread(passGen: model.passGeneration)
+        XCTAssertEqual(model.persisted.feedState.queue.first?.id, first)
+        XCTAssertGreaterThan(model.persisted.feedState.queue.count, 4)
+    }
+
     /// The unread posts are arranged once more while nobody looks. Somebody looked in
     /// meanwhile and is away again: the order is theirs, and not that of the time before.
     @MainActor
