@@ -217,6 +217,10 @@ final class AppModel {
     /// pass has asked for. See `mayFetchItsFile`.
     @ObservationIgnored var filesToRead = FetchesToRead()
     @ObservationIgnored var askedForTheirFile: Set<String> = []
+    /// Films that were asked who made them and named nobody. One that only iCloud has, or of a
+    /// phone that writes its version and not its name, says the same every time. Once is
+    /// enough until the app is started again.
+    @ObservationIgnored var filmsThatNameNobody: Set<String> = []
     /// Only the tests put in another one.
     @ObservationIgnored var vision = VisionAdapter()
     /// And here another photo library.
@@ -1895,6 +1899,7 @@ final class AppModel {
         let unresolved = persisted.assets.filter { record in
             record.hasCameraMetadata == nil
                 && updates[record.stableID] == nil
+                && !filmsThatNameNobody.contains(record.stableID)
                 && persisted.checkpoint.scoredAssetIDs.contains(record.stableID)
         }
         guard !unresolved.isEmpty else {
@@ -1921,7 +1926,11 @@ final class AppModel {
             // Everything the file says, not the camera alone: once the header
             // counts as read, nobody opens it again to ask who made it.
             let probe = await photoLibrary.provenanceProbe(assetID: record.stableID)
-            if let hasMake = probe.hasMake { updates[record.stableID] = hasMake }
+            if let hasMake = probe.hasMake {
+                updates[record.stableID] = hasMake
+            } else if record.mediaType == .video {
+                filmsThatNameNobody.insert(record.stableID)
+            }
             if let origin = probe.origin { stagedOrigins[record.stableID] = origin }
             if let clock = probe.clock { stagedClocks[record.stableID] = clock }
         }

@@ -522,6 +522,27 @@ final class ComingBackTests: XCTestCase {
         )
     }
 
+    /// A film that names nobody says the same every time. It is opened once, and not again
+    /// after every look at the library.
+    @MainActor
+    func testAFilmThatNamesNobodyIsAskedOnce() async {
+        let model = finishedModel()
+        for at in model.persisted.assets.indices {
+            model.persisted.assets[at].mediaType = .video
+            model.persisted.assets[at].hasCameraMetadata = nil
+        }
+        let films = Set(model.persisted.assets.map(\.stableID))
+        model.persisted.checkpoint.scoredAssetIDs = films
+        var headers: [String: Bool] = [:]
+        await model.backfillCameraHeaders(into: &headers)
+        XCTAssertTrue(headers.isEmpty)
+        XCTAssertEqual(model.filmsThatNameNobody, films)
+        // The place it stopped at is kept as long as there is one to ask.
+        model.persisted.checkpoint.cameraHeaderCursor = 1
+        await model.backfillCameraHeaders(into: &headers)
+        XCTAssertEqual(model.persisted.checkpoint.cameraHeaderCursor, 0)
+    }
+
     /// The clock a file names is kept as well, and gives way to the one of a place.
     @MainActor
     func testTheClockAFileNamedOutlivesANewListOfTheLibrary() async {
