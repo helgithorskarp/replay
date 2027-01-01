@@ -430,6 +430,25 @@ struct StreamingRevealTests {
         #expect(StreamingRevealPolicy.afterQueueRetirement(opened)?.keptPostIDs == [])
     }
 
+    /// A quick reader meets a later post before the rest of the opening has been read. It is
+    /// theirs from then on, and the next arrangement keeps the opening behind it.
+    @Test
+    func aPostThatWasReadyFirstStandsBeforeTheRestOfTheOpening() {
+        let assembly = (0..<40).map { "p\($0)" }, promised = DeviceFeedDefaults.openingPosts
+        let opened = StreamingRevealPolicy.open(
+            StreamingRevealState(), assembledQueueIDs: assembly, publishedDepth: 5
+        )
+        let early = assembly[promised + 1]
+        let passed = assembly.prefix(5) + [early] + assembly.dropFirst(5).filter { $0 != early }
+        let met = StreamingRevealPolicy.recordSeen(
+            state: opened, depth: 6, assembledQueueIDs: Array(passed),
+            publishedDepth: 6, configuration: TuningConfiguration(), libraryIsComplete: false
+        )
+        #expect(met.revealedPostIDs == Array(passed.prefix(6)))
+        #expect(met.keptPostIDs == Array(passed.prefix(promised + 1)))
+        #expect(met.violationCount == 0)
+    }
+
     @Test
     func pinningRestoresTheLockedPrefixAndKeepsTheTail() {
         let posts = ["a", "b", "c", "d"].map { streamingRevealPost(id: $0) }

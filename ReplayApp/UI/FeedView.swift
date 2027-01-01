@@ -1390,6 +1390,8 @@ struct FeedPagerView: UIViewRepresentable {
                 // Here and not only in `didShowPost`, which the binding reaches
                 // one update later: long enough for a sheet to open.
                 parent?.model.cancelShare(unlessShowing: id)
+                // Back from the card behind it nothing has changed for the binding.
+                parent?.model.readerIsAtTheEnd = false
                 activeState.activePostID = id
                 lastKnownID = id
                 if !isOwed, parent?.visiblePostID != id {

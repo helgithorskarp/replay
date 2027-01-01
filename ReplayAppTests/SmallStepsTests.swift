@@ -182,6 +182,25 @@ final class SmallStepsTests: XCTestCase {
         }
     }
 
+    /// Whoever goes back from the loading page to the last post does not wait any more, and
+    /// resting there is no hurry.
+    func testWhoeverGoesBackFromTheLoadingPageIsNotWaiting() async throws {
+        let model = model(story(4), finished: false, promised: 3)
+        model.persisted.feedState.queue.removeLast()
+        model.publishPersistedState()
+        let window = try open(model)
+        try await turn(to: 1, in: window, of: model)
+        try await turn(to: 2, in: window, of: model)
+        let feed = try XCTUnwrap(pager(in: window)), page = feed.bounds.height
+        feed.contentOffset.y = page * 3
+        feed.delegate?.scrollViewDidEndDecelerating?(feed)
+        XCTAssertTrue(model.readerIsAtTheEnd)
+        feed.contentOffset.y = page * 2
+        feed.delegate?.scrollViewDidEndDecelerating?(feed)
+        XCTAssertFalse(model.readerIsAtTheEnd)
+        XCTAssertEqual(model.onScreenPostID, model.posts.last?.id)
+    }
+
     /// Whoever pulls the last post back into sight at that moment is on their way to it.
     func testWhoeverTurnsBackFromTheLoadingPageGoesBack() async throws {
         let model = model(story(4), finished: false, promised: 3)
