@@ -273,7 +273,19 @@ final class FirstYearTests: XCTestCase {
             var post = one
             (post.id, post.archetype, post.trackID) = (id, .photoDump, "song of \(id)")
             post.orderedAssetIDs = numbers.map { "photo-\($0)" }
+            let inputs = said(numbers)
+            (post.captionInputs, post.headline) = (inputs, heading(inputs))
             return post
+        }
+        func said(_ numbers: [Int]) -> CaptionInputs {
+            CaptionInputs(
+                startDate: Self.day(2021, numbers.first! + 1), endDate: Self.day(2021, numbers.last! + 1),
+                season: .spring, deviceTimeZoneIdentifier: TimeZone.current.identifier,
+                assetCount: numbers.count
+            )
+        }
+        func heading(_ inputs: CaptionInputs) -> String {
+            TimePlaceCaption.write(inputs: inputs).copy.headline
         }
         model.persisted.feedState.queue = [
             post("long", [0, 1, 2, 3]), post("two", [4, 5]), post("scans", [6, 7]), one,
@@ -291,7 +303,12 @@ final class FirstYearTests: XCTestCase {
         ])
         XCTAssertEqual(queue[0].trackID, "song of long")
         XCTAssertTrue(model.isLiked(queue[0]))
-        XCTAssertEqual(queue[0].captionInputs?.startDate ?? Self.day(2021, 1), Self.day(2021, 1))
+        // The one with the heart says its own days, though the whole of it is kept with the heart.
+        for (post, numbers) in [(queue[0], [0, 2, 3]), (queue[1], [5])] {
+            XCTAssertEqual(post.captionInputs?.startDate, said(numbers).startDate, post.id)
+            XCTAssertEqual(post.captionInputs?.endDate, said(numbers).endDate, post.id)
+            XCTAssertEqual(post.headline, heading(said(numbers)), post.id)
+        }
 
         // Another year is another feed. What is left of the old one is as it was.
         let late = makeModel([Self.day(2019), Self.day(2021), Self.day(2022)])

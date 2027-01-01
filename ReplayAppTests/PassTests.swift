@@ -1865,6 +1865,41 @@ final class PassTests: XCTestCase {
         for post in back { XCTAssertEqual(post.captionInputs?.startDate, right, post.id) }
     }
 
+    /// A post waits for a picture that nobody has read yet, and the date of that one is put right
+    /// in Photos. The post says the day of what it shows, and the whole of it is told for later.
+    func testAPostThatWaitsForAPictureSaysTheDayOfWhatItShows() async throws {
+        let ids = ["a", "b", "c"]
+        let model = makeModel(
+            ids.enumerated().map { Self.photograph($1, minute: $0 * 5) }, posts: [ids], read: ["a", "c"]
+        )
+        model.photoAuthorization = .authorized
+        let day = Calendar.current.startOfDay(for: .now.addingTimeInterval(-90 * 86_400)) + 43_200
+        for at in ids.indices { model.persisted.assets[at].creationDate = day + Double(at * 300) }
+        model.rebuildAssetIndex()
+        let inputs = CaptionInputs(
+            startDate: day, endDate: day + 600, season: .spring,
+            deviceTimeZoneIdentifier: TimeZone.current.identifier, assetCount: 3
+        )
+        let heading = TimePlaceCaption.write(inputs: inputs).copy.headline
+        model.persisted.feedState.queue[0].captionInputs = inputs
+        model.persisted.feedState.queue[0].headline = heading
+        model.persisted.checkpoint.shortened = [
+            ShortenedPost(whole: model.persisted.feedState.queue[0], after: nil),
+        ]
+        model.persisted.feedState.queue[0].orderedAssetIDs = ["a", "c"]
+        model.publishPersistedState()
+        var list = model.persisted.assets
+        list[1].creationDate = day - 400 * 86_400
+        await model.reconcile(with: list)
+        let post = try XCTUnwrap(model.persisted.feedState.queue.first)
+        XCTAssertEqual(post.orderedAssetIDs, ["a", "c"])
+        XCTAssertEqual(post.captionInputs?.startDate, day)
+        XCTAssertEqual(post.headline, heading)
+        let whole = try XCTUnwrap(model.persisted.checkpoint.shortened?.first?.whole)
+        XCTAssertEqual(whole.orderedAssetIDs, ids)
+        XCTAssertEqual(whole.captionInputs?.startDate, list[1].creationDate)
+    }
+
     /// Cropped on another device, so the new picture is only in iCloud. It is read when there
     /// is Wi-Fi, and until then its post is what it was.
     func testACropThatIsOnlyInICloudIsReadWhenThereIsWiFi() async throws {

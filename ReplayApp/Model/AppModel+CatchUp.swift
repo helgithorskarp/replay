@@ -379,10 +379,10 @@ extension AppModel {
         }.value
         func now(_ post: PostSpec) -> PostSpec {
             var post = post
-            // Of one name there can be a post and the whole of it.
+            // Of one name there can be a post and the whole of it, which says other days.
             guard let new = again.first(where: {
                 $0.id == post.id && $0.orderedAssetIDs == post.orderedAssetIDs
-            }) ?? again.first(where: { $0.id == post.id }) else { return post }
+            }) else { return post }
             (post.headline, post.subhead) = (new.headline, new.subhead)
             (post.captionInputs, post.captionFamily) = (new.captionInputs, new.captionFamily)
             post.captionNamesNothing = new.captionNamesNothing
