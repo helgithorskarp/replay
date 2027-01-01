@@ -209,6 +209,32 @@ final class PageGroundTests: XCTestCase {
         }
     }
 
+    /// A date over two months is the longest there is. Beside the capsule of a narrow phone it
+    /// still says its year, at every ordinary text size: two years do not look the same.
+    @MainActor
+    func testTheLongestDateKeepsItsYear() throws {
+        for screen in [375.0, 320.0] {
+            for size in DynamicTypeSize.allCases where !size.isAccessibilitySize {
+                let drawn = try ["2024", "2025"].map { year in
+                    let renderer = ImageRenderer(
+                        content: FeedPostCopy(
+                            place: nil, date: "28 September to 3 October \(year)", isOnAPicture: false
+                        )
+                        .environment(\.dynamicTypeSize, size)
+                        .frame(
+                            width: screen - ReplayStyle.margin - CaptionPlace.besideTheCapsule,
+                            height: 40
+                        )
+                        .background(.black)
+                    )
+                    renderer.scale = 3
+                    return try XCTUnwrap(renderer.uiImage?.pngData())
+                }
+                XCTAssertNotEqual(drawn[0], drawn[1], "no year at \(screen), \(size)")
+            }
+        }
+    }
+
     /// The first and the last day of two years are more than one line holds beside the
     /// capsule. They stay off the marks and off the edge of a picture, and in the shade.
     @MainActor

@@ -270,7 +270,10 @@ struct FeedPostCopy: View {
                 // other comes. The date keeps its room, or the place would move.
                 let goes = Animation.easeOut(duration: 0.1)
                 let comes = Animation.easeOut(duration: 0.2).delay(0.1)
-                turning(large?.date ?? date, font: ReplayStyle.small, lines: large == nil ? 1 : 2)
+                turning(
+                    large?.date ?? date, font: ReplayStyle.small, lines: large == nil ? 1 : 2,
+                    smallest: large == nil ? Self.smallestDate : 0.85
+                )
                     .opacity(count == nil ? 1 : 0)
                     .animation(count == nil ? comes : goes, value: count == nil)
                     .accessibilityHidden(count != nil)
@@ -306,16 +309,22 @@ struct FeedPostCopy: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// A date over two months is the longest thing on the line. On a narrow phone with large
+    /// text it gets this small before its year is cut off.
+    private static let smallestDate: CGFloat = 0.55
+
     /// What stands over the date on the pages of one post, if that is not the same on all.
     static func places(of captions: [DisplayCaption]) -> [String] {
         Set(captions.map(\.place)).count > 1 ? Set(captions.compactMap(\.place)).sorted() : []
     }
 
     /// Words that may be others on the next page, with room for all of these.
-    private func turning(_ words: String, font: Font, lines: Int, rooms: [String] = []) -> some View {
+    private func turning(
+        _ words: String, font: Font, lines: Int, smallest: CGFloat = 0.85, rooms: [String] = []
+    ) -> some View {
         ZStack(alignment: .bottomLeading) {
             ForEach(rooms, id: \.self) { line($0, font: font, lines: lines).hidden() }
-            line(words, font: font, lines: lines)
+            line(words, font: font, lines: lines, smallest: smallest)
                 .id(words)
                 .transition(reduceMotion ? .identity : .asymmetric(
                     insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.1)),
