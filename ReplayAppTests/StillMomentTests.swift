@@ -304,6 +304,8 @@ final class StillMomentTests: XCTestCase {
         let view = try XCTUnwrap(still("lake")), frame = view.convert(view.bounds, to: nil)
         let begins = try await until(3) { self.isMoving(view) }
         XCTAssertTrue(begins)
+        // Until the system has heard of the move, the layer says where it will end.
+        CATransaction.flush()
         XCTAssertEqual(size(view), 1.05, accuracy: 0.002, "from where it stood")
         var last = CGFloat(2)
         while isMoving(view) {

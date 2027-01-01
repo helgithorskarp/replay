@@ -121,10 +121,12 @@ final class OldFeedTests: XCTestCase {
         let unread = phone.posts.contains { post in
             read.allSatisfy { $0.isDisjoint(with: post.orderedAssetIDs) }
         }
-        if unread, let first = phone.posts.prefix(5).firstIndex(where: {
+        // What they read last stands above the page the visit opens on.
+        let here = phone.posts.firstIndex { $0.id == phone.page } ?? 0
+        if unread, let first = phone.posts.dropFirst(here).prefix(5).firstIndex(where: {
             read.contains(Set($0.orderedAssetIDs))
         }) {
-            faults.append("the next day: a post that was read stands at \(first + 1)")
+            faults.append("the next day: a post that was read is the \(first - here + 1). of the visit")
         }
         told = "epoch \(facts.epoch), \(facts.queue.count) posts became \(after.count),"
             + " \(phone.model.lovedPosts.count) loved, \(phone.model.hiddenItems.count) hidden,"
