@@ -433,12 +433,19 @@ extension AppModel {
 
     /// What nobody has read of the posts somebody in a hurry comes to in the next ten seconds.
     /// When they have no other, not of those that wait for what was `begun`.
-    private func nextInAHurry(besides begun: Set<String>) -> [String] {
+    ///
+    /// - Parameter isHere: only of those for which nothing has to come out of iCloud.
+    private func nextInAHurry(besides begun: Set<String>, onThePhone isHere: Bool = false) -> [String] {
         guard let hurry, let seen = persisted.feedState.streamingReveal?.seenDepth else { return [] }
         let isShort = clearedDepth < seen + 2
         return persisted.feedState.queue.dropFirst(seen).lazy
             .filter { !isShort || self.isCleared($0) || !self.left(of: $0, besides: begun).isEmpty }
-            .prefix(Int(min(16, 10 / max(0.1, hurry)))).flatMap { self.left(of: $0, besides: begun) }
+            .prefix(Int(min(16, 10 / max(0.1, hurry))))
+            .filter {
+                !isHere || self.isOnThePhone($0)
+                    && !$0.orderedAssetIDs.contains(where: self.mayFetchItsFile)
+            }
+            .flatMap { self.left(of: $0, besides: begun) }
     }
 
     /// What nobody has tried to read of a post.
@@ -589,12 +596,18 @@ extension AppModel {
                 lanesReading += wanted - lanes
                 lanes = wanted
                 if hurry != nil { showWhatWasJustRead(beyond: clearedDepth) }
-                while running < lanes, !isOutdated() {
-                    if !left.isEmpty, waiting.isEmpty || begun.count.isMultiple(of: 2),
-                       let id = nextInAHurry(besides: begun).first, let next = assetsByStableID[id] {
+                while !isOutdated() {
+                    // To wait for iCloud is no work. Where every lane does, somebody in a hurry
+                    // gets one more, for what is on the phone.
+                    let isBeside = running == lanes && running > 0
+                        && running == films.count + sent.values.count(where: \.isComing)
+                    guard running < lanes || isBeside else { break }
+                    if !left.isEmpty, isBeside || waiting.isEmpty || begun.count.isMultiple(of: 2),
+                       let id = nextInAHurry(besides: begun, onThePhone: isBeside).first,
+                       let next = assetsByStableID[id] {
                         onAPage.insert(id)
                         waiting = ([next] + waiting.filter { $0.stableID != id })[...]
-                    }
+                    } else if isBeside { break }
                     guard let record = waiting.first else { break }
                     sendForTheNext()
                     waiting.removeFirst()
@@ -854,6 +867,7 @@ extension AppModel {
     struct OnItsWay {
         var picture: Task<ReadablePicture?, Never>?
         var file: Task<FileAnswer, Never>?
+        var isComing: Bool { picture != nil || file != nil }
 
         func cancel() {
             picture?.cancel()

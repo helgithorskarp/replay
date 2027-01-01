@@ -763,6 +763,30 @@ final class PassTests: XCTestCase {
         thumb.stop()
     }
 
+    /// Four pictures wait for iCloud, one in every lane there is. What is on the phone is read
+    /// beside them.
+    func testPicturesThatWaitForICloudLeaveALaneForThePhone() async throws {
+        let away = Set((8..<12).map { "old\($0)" })
+        let (model, comes) = try growingFeed((0..<20).map { "old\($0)" }, slow: away)
+        model.persisted.checkpoint.copies = away
+        DeferredFetchGate.shared.pretended = Self.home
+        let thumb = Thumb(on: model, every: 0.2)
+        let hasRead = await until { seen(model) == 8 }
+        XCTAssertTrue(hasRead)
+        let reading = Task {
+            await model.readOn(posts: 4, width: { 4 }, isUrgent: true, passGen: model.passGeneration)
+        }
+        let goesOn = await until(within: 30) { seen(model) >= 14 }
+        XCTAssertTrue(goesOn, "they stand still after \(seen(model)) posts")
+        XCTAssertTrue(thumb.reached.allSatisfy { !away.contains(String($0.dropFirst(5))) })
+        comes.withLock { $0 = true }
+        _ = await reading.value
+        let areThere = await until { away.isSubset(of: thumb.reached.map { String($0.dropFirst(5)) }) }
+        XCTAssertTrue(areThere, "they come when they have been read")
+        XCTAssertEqual(thumb.moved, 0)
+        thumb.stop()
+    }
+
     /// Reading takes a post out, and somebody is through with nearly all they have. What may not
     /// be shown is left out, and the feed is not arranged once more before they get it.
     func testAFeedSomebodyIsShortOfIsArrangedOnce() async throws {
