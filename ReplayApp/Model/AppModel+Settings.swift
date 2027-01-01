@@ -10,15 +10,17 @@ extension AppModel {
         // The index is kept for when the photographs come back, and until then
         // there is nothing of it to see.
         guard !libraryLooksEmpty else { return "0 posts from \(librarySays(0))" }
-        // The one on screen stays until it is left, also when its photographs were taken away.
-        let posts = Self.counted(posts.count { post in
-            post.orderedAssetIDs.contains { assetsByStableID[$0] != nil }
-        }, "post")
+        let posts = Self.counted(postsWithPhotographs, "post")
         if let read = libraryRead { return "\(posts) so far, from \(read)" }
         let since = firstYearName.map { " since \($0)" } ?? ""
         let all = librarySays(librarySize) + since
         guard deferredAssetCount > 0 else { return "\(posts) from \(all)" }
         return "\(posts) from \(photosLookedAt.formatted()) of \(all)"
+    }
+
+    /// The one on screen stays until it is left, also when its photographs were taken away.
+    var postsWithPhotographs: Int {
+        posts.count { $0.orderedAssetIDs.contains { assetsByStableID[$0] != nil } }
     }
 
     /// "937 of 2,614 photos and videos", and nil once Replay is done with them.

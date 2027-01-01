@@ -41,6 +41,7 @@ struct FinPageView: View {
 
     private var words: MessageScreen.Words {
         let backToTop = MessageScreen.Action("Back to the top") { model.requestBackToTop() }
+        guard !model.isWaitedForAtTheEnd else { return .looking(other: backToTop) }
         guard model.photoAuthorization == .limited else {
             return .init(
                 title: "Your life, so far",
@@ -49,8 +50,6 @@ struct FinPageView: View {
                 share: { model.shareTheEarth() }
             )
         }
-        // They may have just picked some, and be standing here to see them.
-        guard !model.isLookingAtPhotos else { return .looking(other: backToTop) }
         return .init(
             title: "That’s the last post",
             detail: model.whatIsBehindTheFeed,

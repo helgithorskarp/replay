@@ -315,6 +315,12 @@ enum EmptyFeed: Equatable {
 }
 
 extension AppModel {
+    /// Photographs are being read, and whoever stands behind the last post waits for theirs: they
+    /// have just picked some, or every post went with its photographs.
+    var isWaitedForAtTheEnd: Bool {
+        isLookingAtPhotos && (photoAuthorization == .limited || postsWithPhotographs == 0)
+    }
+
     var emptyFeed: EmptyFeed {
         _ = persistedStateRevision
         if isLookingAtPhotos { return .looking }

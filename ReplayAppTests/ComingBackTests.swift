@@ -1004,6 +1004,29 @@ final class ComingBackTests: XCTestCase {
         XCTAssertEqual(model.emptyFeed, .inICloud(most: false))
     }
 
+    /// Every photograph of the feed went while somebody looked at a post, and others came. That
+    /// post stays until they turn the page, and behind it is not the end of their life so far.
+    @MainActor
+    func testBehindTheLastPostThatIsGoneItSaysThatItLooks() {
+        let model = finishedModel(posts: 2)
+        model.photoAuthorization = .authorized
+        model.isLookingAtPhotos = true
+        XCTAssertFalse(model.isWaitedForAtTheEnd, "there is a feed, and nobody is told to wait")
+        model.setSceneActive(true)
+        model.onScreenPostID = model.posts.first?.id
+        var state = model.persisted
+        state.assets = [AssetRecord(stableID: "new", creationDate: .now)]
+        model.replacePersistedStateForTesting(state)
+        XCTAssertEqual(model.postsWithPhotographs, 0)
+        XCTAssertTrue(model.isWaitedForAtTheEnd)
+        model.isLookingAtPhotos = false
+        XCTAssertFalse(model.isWaitedForAtTheEnd)
+        // Whoever picks some stands there to see them, whatever is above.
+        model.isLookingAtPhotos = true
+        model.photoAuthorization = .limited
+        XCTAssertTrue(model.isWaitedForAtTheEnd)
+    }
+
     /// After a few posts somebody asks what became of the rest. After many nobody does.
     @MainActor
     func testTheLastPageOfAShortFeedSaysWhatStaysOut() {
