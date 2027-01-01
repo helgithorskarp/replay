@@ -72,7 +72,7 @@ struct SharedPost: Sendable, Equatable {
         let whole = block.height * glass.width / block.width
         // A hair too high is not worth a line of ground at the sides.
         let height = whole < most * 1.002 ? whole : most, scale = height / block.height
-        let widest = 1 / (page.pictures.map(\.crop.width).max() ?? 1)
+        let widest = 1 / (page.pictures.map(across).max() ?? 1)
         var wider = min(glass.width / (block.width * scale), widest)
         var crops = page.pictures.compactMap { window($0, wider: wider) }
         if crops.count < page.pictures.count { (wider, crops) = (1, page.pictures.map(\.crop)) }
@@ -89,17 +89,24 @@ struct SharedPost: Sendable, Equatable {
         return post
     }
 
+    /// What may be seen of a photograph, all but its paper, and how much of its width is.
+    private func seen(_ picture: PagePicture) -> NormalizedRect { frames[picture.assetID]?.inside ?? .full }
+    private func across(_ picture: PagePicture) -> Double { picture.crop.width / seen(picture).width }
+
     /// A wider window around the old one, with no edge through a head that was whole.
     private func window(_ picture: PagePicture, wider: Double) -> NormalizedRect? {
-        let crop = picture.crop, width = min(1, crop.width * wider)
+        let crop = picture.crop, seen = seen(picture), edge = seen.x + seen.width
+        let width = min(seen.width, crop.width * wider)
         func cut(_ start: Double, _ end: Double) -> Int {
             (frames[picture.assetID].map(Self.faces) ?? []).count {
                 // There is more head than its box says.
                 let head = ($0.x - 0.35 * $0.width)...($0.x + 1.35 * $0.width)
-                return start > 0.001 && head.contains(start) || end < 0.999 && head.contains(end)
+                return start > seen.x + 0.001 && head.contains(start)
+                    || end < edge - 0.001 && head.contains(end)
             }
         }
-        let low = max(0, crop.x + crop.width - width), high = max(low, min(crop.x, 1 - width))
+        let low = max(seen.x, crop.x + crop.width - width)
+        let high = max(low, min(crop.x, edge - width))
         return [min(high, max(low, crop.x - (width - crop.width) / 2)), low, high]
             .first { cut($0, $0 + width) <= cut(crop.x, crop.x + crop.width) }
             .map { NormalizedRect(x: $0, y: crop.y, width: width, height: crop.height) }
@@ -120,7 +127,7 @@ struct SharedPost: Sendable, Equatable {
         guard page.pictures.count > 1, let rows else { return nil }
         let glass = Self.glass, block = page.bounds
         let whole = block.height * glass.width / block.width
-        let sides = fitted(whole * (page.pictures.map(\.crop.width).max() ?? 1), foot: whole)
+        let sides = fitted(whole * (page.pictures.map(across).max() ?? 1), foot: whole)
         let tall = sides.isWide ? sides : fitted(whole, foot: whole)
         // Of each row and each loss the best that can stay.
         let pulls = rows.map { row in

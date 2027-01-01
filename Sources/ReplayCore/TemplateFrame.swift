@@ -67,10 +67,35 @@ public struct TemplateFrame: Hashable, Sendable {
         )
     }
 
+    /// The picture inside the paper of a scanned print, as a part of the whole. Nil without paper.
+    public var inside: NormalizedRect? { isVideo ? nil : framing?.inside?.rect }
+
+    /// That picture as a photograph of its own, for whoever plans a page. Any other as it is.
+    var withoutPaper: TemplateFrame {
+        guard let inside, let framing else { return self }
+        var frame = part(inside)
+        frame.framing?.light = framing.light
+        frame.meanLinearRGB = framing.inside?.meanLinearRGB
+        frame.pixelWidth = pixelWidth.map { Int((Double($0) * inside.width).rounded()) }
+        frame.looks = looks
+        return frame
+    }
+
     /// The same photograph before anything in it was measured.
     var unmeasured: TemplateFrame {
         var frame = self
         frame.framing = nil
         return frame
+    }
+}
+
+extension NormalizedRect {
+    /// A part of the picture inside, as a part of the whole photograph.
+    func within(_ inside: NormalizedRect?) -> NormalizedRect {
+        guard let inside else { return self }
+        return NormalizedRect(
+            x: inside.x + x * inside.width, y: inside.y + y * inside.height,
+            width: width * inside.width, height: height * inside.height
+        )
     }
 }

@@ -12,9 +12,10 @@ public struct TileWindow: Hashable, Sendable {
     public let keepsEverybody: Bool
 
     /// The best window of the shape `aspect` in this picture.
-    public init(of frame: TemplateFrame, aspect: Double) {
+    public init(of whole: TemplateFrame, aspect: Double) {
+        let frame = whole.withoutPaper
         if let window = CropWindow.solve(frame, aspect: aspect, keeping: 0) {
-            rect = window.rect
+            rect = window.rect.within(whole.inside)
             keepsEverybody = true
             return
         }
@@ -48,9 +49,9 @@ public struct TileWindow: Hashable, Sendable {
             }
             if score > best.score { best = (start, score, cuts) }
         }
-        rect = sideways
+        rect = (sideways
             ? NormalizedRect(x: best.start, y: 0, width: keep, height: 1)
-            : NormalizedRect(x: 0, y: best.start, width: 1, height: keep)
+            : NormalizedRect(x: 0, y: best.start, width: 1, height: keep)).within(whole.inside)
         // What was never measured may hide somebody, but nobody known is lost.
         keepsEverybody = frame.framing == nil && !best.cuts
     }

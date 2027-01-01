@@ -22,8 +22,13 @@ enum FramingReader {
         ask([faces, people, animals, words, attention, objects], about: image)
         let gaze = attention.results?.first.flatMap(pull)
         let mass = objects.results?.first.flatMap(pull)
+        let (width, height) = (PhotoFraming.lightWidth, PhotoFraming.lightHeight)
+        let inside = inside(image), across = Double(image.width), down = Double(image.height)
+        let picture = inside.flatMap { image.cropping(to: CGRect(
+            x: $0.x * across, y: $0.y * down, width: $0.width * across, height: $0.height * down
+        )) } ?? image
         guard faces.results != nil, let looked = gaze ?? mass, let stood = mass ?? gaze,
-              let light = light(of: image) else { return nil }
+              let small = pixels(of: picture, width, height, quality: .high) else { return nil }
         return PhotoFraming(
             faces: boxes(faces.results, atLeast: 0.5),
             people: boxes(people.results, atLeast: 0.6),
@@ -33,8 +38,51 @@ enum FramingReader {
             attentionRows: PhotoFraming.profile(looked.rows),
             objectColumns: PhotoFraming.profile(stood.columns),
             objectRows: PhotoFraming.profile(stood.rows),
-            light: light
+            light: PhotoFraming.light(rgba: small, width: width, height: height),
+            inside: inside.map { .init(rect: $0, meanLinearRGB: PhotoFraming.meanLinearRGB(rgba: small)) }
         )
+    }
+
+    /// The picture inside the paper of a scanned print: a band of one even colour along all four
+    /// sides that ends in one straight step. A sky, a night, a wall or two bars are no paper.
+    nonisolated static func inside(_ image: CGImage) -> ReplayCore.NormalizedRect? {
+        // Lines of a copy half as large as the one that was read, and only those at its sides.
+        let scale = min(1, 512 / Double(max(image.width, image.height)))
+        let width = Int(Double(image.width) * scale), height = Int(Double(image.height) * scale)
+        guard min(width, height) >= 64 else { return nil }
+        var paper: [Double] = [], rims: [Double] = []
+        for (sideways, far) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (depth, length) = sideways ? (width, height) : (height, width)
+            let most = depth * 8 / 100, strip = most + 3
+            // Core Graphics counts from the bottom.
+            guard let pixels = pixels(
+                of: image, sideways ? strip : width, sideways ? height : strip, quality: .low,
+                at: CGRect(x: sideways && far ? strip - width : 0,
+                           y: sideways || far ? 0 : strip - height, width: width, height: height)
+            ) else { return nil }
+            let (inwards, along) = sideways ? (1, strip) : (width, 1)
+            // The ends of a line lie in the paper of the other sides.
+            let middle = length / 10..<length - length / 10
+            func value(_ line: Int, _ place: Int, _ channel: Int) -> Double {
+                Double(pixels[((far ? strip - 1 - line : line) * inwards + place * along) * 4 + channel])
+            }
+            func share(of line: Int, _ isMeant: (Double) -> Bool) -> Double {
+                Double(middle.count { place in
+                    isMeant((0..<3).reduce(0) { max($0, abs(value(line, place, $1) - paper[$1])) })
+                }) / Double(middle.count)
+            }
+            // The outermost line may be the edge of the scanner.
+            if paper.isEmpty { paper = (0..<3).map { channel in
+                middle.reduce(0) { $0 + value(1, $1, channel) } / Double(middle.count)
+            } }
+            var lines = 1
+            while lines <= most, share(of: lines, { $0 <= 14 }) >= 0.97 { lines += 1 }
+            // In the next line paper and picture can be mixed, so it goes too.
+            guard lines >= max(2, depth / 200), lines <= most,
+                  share(of: lines + 1, { $0 > 20 }) >= 0.6 else { return nil }
+            rims.append(Double(lines + 1) / Double(depth))
+        }
+        return .init(x: rims[2], y: rims[0], width: 1 - rims[2] - rims[3], height: 1 - rims[0] - rims[1])
     }
 
     /// The same with what stands in front, where the scan saw an animal nobody found.
@@ -193,8 +241,11 @@ enum FramingReader {
         return (columns, rows)
     }
 
-    nonisolated private static func light(of image: CGImage) -> [UInt8]? {
-        let width = PhotoFraming.lightWidth, height = PhotoFraming.lightHeight
+    /// A small copy, four bytes to the pixel. `place` is where all of the picture would lie in it.
+    nonisolated private static func pixels(
+        of image: CGImage, _ width: Int, _ height: Int, quality: CGInterpolationQuality,
+        at place: CGRect? = nil
+    ) -> [UInt8]? {
         var pixels = [UInt8](repeating: 0, count: width * height * 4)
         let drawn = pixels.withUnsafeMutableBytes { bytes -> Bool in
             guard let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -203,11 +254,10 @@ enum FramingReader {
                       bitsPerComponent: 8, bytesPerRow: width * 4, space: space,
                       bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
                   ) else { return false }
-            context.interpolationQuality = .high
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            context.interpolationQuality = quality
+            context.draw(image, in: place ?? CGRect(x: 0, y: 0, width: width, height: height))
             return true
         }
-        return drawn
-            ? PhotoFraming.light(rgba: pixels, width: width, height: height) : nil
+        return drawn ? pixels : nil
     }
 }

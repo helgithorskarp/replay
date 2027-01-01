@@ -141,9 +141,9 @@ struct FeedLesson: ViewModifier {
         return position >= 5 && !knows(hasSeenAPlaceKey) ? .place : nil
     }
 
-    /// A picture alone on its page with more than a tenth of it cut away.
+    /// A picture alone on its page with more than a tenth of it cut away, its paper aside.
     static func hidesPartOfItself(_ pictures: [PagePicture]) -> Bool {
         guard pictures.count == 1, let crop = pictures.first?.crop else { return false }
-        return crop.width * crop.height < 0.9
+        return min(crop.width, crop.height) < 0.9 * max(crop.width, crop.height)
     }
 }

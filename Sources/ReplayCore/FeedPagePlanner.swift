@@ -47,7 +47,7 @@ public enum FeedPagePlanner {
         templateFrame: (String) -> TemplateFrame?
     ) -> [PlannedPage] {
         let ids = post.orderedAssetIDs
-        let frames = ids.map(templateFrame)
+        let whole = ids.map(templateFrame), frames = whole.map { $0?.withoutPaper }
         func compose(
             _ places: [Int], _ shape: PageShape, after previous: PageComposition? = nil
         ) -> PageComposition? {
@@ -73,7 +73,8 @@ public enum FeedPagePlanner {
             return PlannedPage(
                 shape: planned.shape,
                 assetIDs: planned.frames.map { ids[$0] },
-                composition: composition ?? .unknown,
+                composition: composition?.onPaper(of: planned.frames.compactMap { whole[$0] })
+                    ?? .unknown,
                 mount: .derived(from: shown.compactMap(\.meanLinearRGB)),
                 shade: composition.map { .needed(by: $0, frames: shown, on: page) } ?? .full
             )

@@ -496,7 +496,7 @@ public enum CropWindow {
     }
 }
 
-private extension TemplateFrame {
+extension TemplateFrame {
     /// What a page shows of it, as a photograph of its own.
     func part(_ shown: NormalizedRect) -> TemplateFrame {
         func seen(_ boxes: [NormalizedRect]) -> [NormalizedRect] {
@@ -507,10 +507,10 @@ private extension TemplateFrame {
                 )
             }.filter { $0.x < 1 && $0.x + $0.width > 0 && $0.y < 1 && $0.y + $0.height > 0 }
         }
-        func rows(_ bins: [UInt8]) -> [UInt8] {
+        func pull(_ bins: [UInt8], _ start: Double, _ length: Double) -> [UInt8] {
             bins.indices.map { index in
-                let row = shown.y + (Double(index) + 0.5) / Double(bins.count) * shown.height
-                return bins[min(bins.count - 1, Int(row * Double(bins.count)))]
+                let place = start + (Double(index) + 0.5) / Double(bins.count) * length
+                return bins[min(bins.count - 1, Int(place * Double(bins.count)))]
             }
         }
         // Of a clip nobody looked at, the faces the scan found are known.
@@ -521,7 +521,10 @@ private extension TemplateFrame {
                 PhotoFraming(
                     faces: seen($0.faces), people: seen($0.people), animals: seen($0.animals),
                     inFront: $0.inFront.map(seen), words: seen($0.words),
-                    attentionRows: rows($0.attentionRows), objectRows: rows($0.objectRows)
+                    attentionColumns: pull($0.attentionColumns, shown.x, shown.width),
+                    attentionRows: pull($0.attentionRows, shown.y, shown.height),
+                    objectColumns: pull($0.objectColumns, shown.x, shown.width),
+                    objectRows: pull($0.objectRows, shown.y, shown.height)
                 )
             }
         )

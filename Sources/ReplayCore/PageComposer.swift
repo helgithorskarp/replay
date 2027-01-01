@@ -21,6 +21,16 @@ public struct PageComposition: Hashable, Sendable {
         self.crops = crops
     }
 
+    /// The same page with its windows as parts of the whole photographs, paper and all. A
+    /// panorama in its paper does not glide: both its ends are paper.
+    func onPaper(of whole: [TemplateFrame]) -> PageComposition {
+        guard whole.contains(where: { $0.inside != nil }) else { return self }
+        return PageComposition(
+            name: name, rects: strip.map { [$0.rect] } ?? rects,
+            crops: zip(strip.map { [$0.crop] } ?? crops, whole).map { $0.within($1.inside) }
+        )
+    }
+
     /// For a picture nobody can measure: the whole of it, wherever it fits.
     static let unknown = PageComposition(name: "unknown", rects: [.full], crops: [.full])
 
