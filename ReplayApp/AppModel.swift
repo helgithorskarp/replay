@@ -1932,7 +1932,9 @@ final class AppModel {
     /// Bump it when the reader fixes a wrong answer, not when it only gets faster.
     ///
     /// 2: videos are read from the original file; a transcode or render carries no
-    /// camera make.
+    /// camera make. Not raised when the fields of other phones were learnt: such a film
+    /// loses little by an old "no", and every clip somebody was sent would count as
+    /// unread until its file has been opened again.
     static let cameraHeaderReaderVersion = 2
 
     /// Clears the video verdicts of an older reader back to `nil`, once: the version

@@ -202,6 +202,32 @@ final class SmallStepsTests: XCTestCase {
         XCTAssertEqual(model.onScreenPostID, model.posts.last?.id)
     }
 
+    /// Whoever passes the time among their loved posts still waits at the end of the feed: the
+    /// phone stays awake, and the next posts are made for somebody in a hurry.
+    func testWhoeverTurnsLovedPostsStillWaitsAtTheLoadingPage() async throws {
+        let model = model(story(4), finished: false, promised: 3)
+        model.persisted.feedState.queue.removeLast()
+        model.publishPersistedState()
+        let window = try open(model)
+        try await turn(to: 1, in: window, of: model)
+        try await turn(to: 2, in: window, of: model)
+        let feed = try XCTUnwrap(pager(in: window))
+        feed.contentOffset.y = feed.bounds.height * 3
+        feed.delegate?.scrollViewDidEndDecelerating?(feed)
+        XCTAssertTrue(model.readerIsAtTheEnd)
+        model.lovedShelf = Array(model.posts.prefix(2))
+        let isOpen = try await until {
+            self.pagers(in: window).contains { $0 !== feed && $0.contentSize.height > 1 }
+        }
+        XCTAssertTrue(isOpen)
+        let loved = try XCTUnwrap(pagers(in: window).first { $0 !== feed })
+        loved.contentOffset.y = loved.bounds.height
+        loved.delegate?.scrollViewDidEndDecelerating?(loved)
+        XCTAssertTrue(model.readerIsAtTheEnd)
+        model.lovedShelf = nil
+        XCTAssertTrue(model.readerIsAtTheEnd)
+    }
+
     /// Whoever pulls the last post back into sight at that moment is on their way to it.
     func testWhoeverTurnsBackFromTheLoadingPageGoesBack() async throws {
         let model = model(story(4), finished: false, promised: 3)
