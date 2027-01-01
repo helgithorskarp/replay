@@ -43,7 +43,7 @@ final class ShareUITests: XCTestCase {
     }
 
     private var menuPost: XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label MATCHES 'Post, .+ with its words'")).firstMatch
+        app.buttons.matching(NSPredicate(format: "label MATCHES 'This post, .+ with its words'")).firstMatch
     }
 
     private var sheet: XCUIElement {

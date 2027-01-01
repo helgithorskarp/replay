@@ -879,7 +879,7 @@ final class SessionPlayerUITests: XCTestCase {
         if bars.contains("Hidden") { return .hidden }
         if bars.contains("Settings") { return .settings }
         if frames["Hide this post"] != nil { return .menu }
-        if frames.keys.contains(where: { $0.hasPrefix("All ") || $0.hasPrefix("Post, ") }),
+        if frames.keys.contains(where: { $0.hasPrefix("All ") || $0.hasPrefix("This post, ") }),
            frames.keys.contains(where: { $0.hasPrefix("This ") }) { return .shareMenu }
         if frames["Back to the photo"] != nil { return .earth }
         if let at = loved.first?.0 { return .lovedPost(at) }

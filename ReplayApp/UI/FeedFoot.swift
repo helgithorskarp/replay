@@ -198,8 +198,8 @@ private struct ShareMenu: View, Equatable {
             ForEach(AppModel.shareScopes(for: kind, pages: pages), id: \.self) { scope in
                 switch scope {
                 case .post:
-                    Button("Post", systemImage: "text.below.photo") { share(.post) }
-                        .accessibilityLabel("Post, \(count == 1 ? "one picture" : "\(count) pictures") with its words")
+                    Button("This post", systemImage: "text.below.photo") { share(.post) }
+                        .accessibilityLabel("This post, \(count == 1 ? "one picture" : "\(count) pictures") with its words")
                 case .page: Button(title, systemImage: symbol) { share(.page) }
                 case .all: Button("All \(everything ?? "")", systemImage: "photo.stack") { share(.all) }
                 }
