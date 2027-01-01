@@ -123,12 +123,55 @@ struct VisitOrderTests {
     /// Six hours lie between two visits, and what was read before them belongs to the first.
     @Test
     func aPauseEndsWhatWasReadTheLastTime() {
-        let posts = "abcdefgh".map { post(String($0)) }
+        let posts = "abcdefghij".map { post(String($0)) }
         let order = visit(posts, read: [
-            (posts[0], 1.6), (posts[1], 1.55), (posts[2], 1.2), (posts[3], 1),
+            (posts[0], 1.6), (posts[1], 1.55), (posts[2], 1.2), (posts[3], 1.1), (posts[4], 1),
         ])
-        #expect(order.posts == ["c", "d", "e", "f", "g", "h", "a", "b"])
-        #expect(order.opensOn == "e")
+        #expect(order.posts == ["c", "d", "e", "f", "g", "h", "i", "j", "a", "b"])
+        #expect(order.opensOn == "f")
+    }
+
+    /// They read four posts in the evening, and had the app open for a moment at breakfast and
+    /// again at noon. What they look for now is a post of the evening. The week before is over.
+    @Test
+    func aGlanceIsNoVisit() {
+        let posts = "abcdefghijklmn".map { post(String($0)) }
+        let evening: [(PostSpec, Double?)] = [
+            (posts[1], 1.43), (posts[2], 1.42), (posts[3], 1.41), (posts[4], 1.4),
+        ]
+        let order = visit(posts, read: [(posts[0], 8)] + evening + [(posts[5], 1), (posts[6], 0.7)])
+        #expect(order.posts == "bcdefghijklmna".map(String.init))
+        #expect(order.opensOn == "h")
+        // Two posts are a glance too, and three are not.
+        let two = visit(posts, read: evening + [(posts[5], 1), (posts[6], 0.999)])
+        #expect(two.posts.prefix(7) == ["b", "c", "d", "e", "f", "g", "a"])
+        let three = visit(posts, read: evening + [(posts[5], 1), (posts[6], 0.999), (posts[7], 0.998)])
+        #expect(three.posts.prefix(4) == ["f", "g", "h", "a"])
+    }
+
+    /// Their iPhone was set a year ahead for an evening, and is right again. What they read
+    /// then was not read last. It is met again some day, also on its own day and when something
+    /// joins it.
+    @Test
+    func nobodyKnowsWhenItWasOfAClockThatRanAhead() {
+        let posts = "abcdefghij".map { post(String($0)) }
+        let ahead: [(PostSpec, Double?)] = [(posts[8], -365), (posts[9], -364.99)]
+        let yesterday: [(PostSpec, Double?)] = [(posts[0], 1.01), (posts[1], 1)]
+        let order = visit(posts, read: ahead + yesterday)
+        #expect(order.posts == "abcdefghij".map(String.init))
+        #expect(order.opensOn == "c")
+        // One of them is of this day a year ago.
+        #expect(visit(posts, daysAgo: ["i": 365], read: ahead + yesterday).opensOn == "i")
+
+        var state = FeedState(queue: posts, tellingHistory: history(ahead + yesterday))
+        state.queue[9].orderedAssetIDs.append("j-late")
+        let grown = VisitOrder.visit(
+            queue: state.queue,
+            assets: records(posts).merging(records([post("late", assets: ["j-late"])], daysAgo: ["late": 0.5])) { $1 },
+            tellingHistory: state.tellingHistory, lastVisitAt: now.addingTimeInterval(-day),
+            longestPause: day / 4, now: now, deviceTimeZone: zone
+        )
+        #expect(grown.opensOn == "j")
     }
 
     /// They have read nearly all of it in one evening. There is a feed below all the same, and

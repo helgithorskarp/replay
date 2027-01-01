@@ -125,6 +125,9 @@ public enum VisitOrder {
     /// feed. Never more than half of the feed stands above, and nothing does when nothing is
     /// unread: then the feed begins again.
     ///
+    /// Whoever opened the app at breakfast and put it away has read one post since. That is a
+    /// glance, and what they read the evening before still stands above it.
+    ///
     /// - Parameter longestPause: two posts read further apart than this were read in two visits.
     /// - Returns: the feed, and the post the visit opens on.
     public static func visit(
@@ -149,16 +152,23 @@ public enum VisitOrder {
         }
         var above: [PostSpec] = []
         var next: Date?
+        var ofThisVisit = 0
         for (date, post) in read.reversed() where post.id != opening {
-            guard above.count < posts.count / 2, date > .distantPast,
-                  next.map({ $0.timeIntervalSince(date) <= longestPause }) ?? true
-            else { break }
+            guard above.count < posts.count / 2, date > .distantPast else { break }
+            if let next, next.timeIntervalSince(date) > longestPause {
+                guard ofThisVisit <= aGlance else { break }
+                ofThisVisit = 0
+            }
             above.append(post)
+            ofThisVisit += 1
             next = date
         }
         let ids = Set(above.map(\.id))
         return (above.reversed() + posts.filter { !ids.contains($0.id) }, opening)
     }
+
+    /// The posts that somebody has on the screen who only looks in.
+    private static let aGlance = 2
 
     /// The order of a visit, what of it was read, the oldest reading first, and whether that is
     /// all there is.
@@ -173,18 +183,19 @@ public enum VisitOrder {
         deviceTimeZone: TimeZone
     ) -> (posts: [PostSpec], read: [(date: Date, post: PostSpec)], isReadThrough: Bool) {
         guard !RuleSwitches.isDisabled("feed.visitOrder") else { return (queue, [], true) }
+        // The clock ran ahead while they read these: nobody knows when that was.
+        func readDates(since: Date? = nil) -> [String: Date] {
+            Self.readDates(queue: queue, tellingHistory: tellingHistory, since: since)
+                .mapValues { $0 > now ? .distantPast : $0 }
+        }
         // Nobody is offered a day twice, whichever feed they read it in.
-        var readAt = readDates(queue: queue, tellingHistory: tellingHistory)
+        var readAt = readDates()
         let hardDays = HardDays(assets: assets, signals: signals)
         let anniversary = anniversaryPost(
             in: queue, assets: assets, hardDays: hardDays, readAt: readAt,
             now: now, deviceTimeZone: deviceTimeZone
         )
-        if let readThroughAt {
-            readAt = readDates(
-                queue: queue, tellingHistory: tellingHistory, since: readThroughAt
-            )
-        }
+        if let readThroughAt { readAt = readDates(since: readThroughAt) }
         // A post grows with its day, and what joined it since they had it on the screen they have
         // not seen. An older picture that a post holds now is no news, or a feed that is made
         // anew would begin with what they have read. Of a clock that runs ahead every picture
