@@ -631,8 +631,13 @@ final class PassTests: XCTestCase {
                         shown = model.posts.map(\.id)
                         if !shown.starts(with: reached) { moved += 1 }
                     }
-                    guard let next = shown.dropFirst(reached.count).first,
-                          ContinuousClock.now - turned > .seconds(gap) else { continue }
+                    guard ContinuousClock.now - turned > .seconds(gap) else { continue }
+                    // Without a next one they turn to the loading page.
+                    guard let next = shown.dropFirst(reached.count).first else {
+                        model.readerIsAtTheEnd = true
+                        continue
+                    }
+                    model.readerIsAtTheEnd = false
                     model.readerTurns(to: next)
                     reached.append(next)
                     turned = .now
@@ -681,6 +686,21 @@ final class PassTests: XCTestCase {
         PhoneState.tell(["REPLAY_HEAT": "nominal", "REPLAY_LOW_POWER": "0"])
         addTeardownBlock { @MainActor in PhoneState.tell() }
         return (model, comes)
+    }
+
+    /// Somebody has turned to one post after the other, a fifth of a second each, and to the last
+    /// of them so long `ago`. The feed had so many `published` then.
+    private func turned(
+        _ model: AppModel, to last: Int, published: Int, ago: Double = 0
+    ) throws {
+        for depth in 1...last {
+            model.persisted.feedState.streamingReveal = StreamingRevealPolicy.recordSeen(
+                state: try XCTUnwrap(model.persisted.feedState.streamingReveal), depth: depth,
+                assembledQueueIDs: model.persisted.feedState.queue.map(\.id),
+                publishedDepth: published, configuration: AppModel.pipelineConfiguration,
+                libraryIsComplete: false, at: .now - .seconds(ago + 0.2 * Double(last - depth))
+            )
+        }
     }
 
     private func seen(_ model: AppModel) -> Int {
@@ -809,6 +829,7 @@ final class PassTests: XCTestCase {
             )
         }
         XCTAssertEqual(model.posts.count, 8)
+        model.readerIsAtTheEnd = true
         let making = Task {
             await model.rebuiltFeed(
                 readingThrough: model.posts.count + 2, passGen: model.passGeneration,
@@ -852,6 +873,7 @@ final class PassTests: XCTestCase {
                 at: .now - .seconds(0.2 * Double(8 - depth))
             )
         }
+        model.readerIsAtTheEnd = true
         let asked = OSAllocatedUnfairLock(initialState: [String]()), photograph = model.picturesToRead.photograph
         model.picturesToRead.photograph = { id, mayFetch in
             asked.withLock { $0.append(id) }
@@ -864,22 +886,200 @@ final class PassTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(model.posts.count, 11)
     }
 
+    /// A picture of the old feed is still on its way out of iCloud when the new feed is done. Who
+    /// waits for that one does not wait for the picture, which stays unread and has not failed.
+    func testAPictureOfTheOldFeedDoesNotHoldUpTheNewOne() async throws {
+        let old = (0..<24).map { "old\($0)" }, new = (0..<3).map { "new\($0)" }
+        for (isArranged, isInICloud) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (model, _) = try growingFeed(old, besides: new, slow: ["old8"])
+            if isInICloud { model.persisted.checkpoint.copies = ["old8"] }
+            DeferredFetchGate.shared.pretended = Self.home
+            try turned(model, to: 8, published: 8)
+            model.readerIsAtTheEnd = true
+            let isDone = await ends(within: 20) {
+                if isArranged {
+                    _ = await model.rebuiltFeed(
+                        readingThrough: model.posts.count + new.count, passGen: model.passGeneration,
+                        placing: { _ in self.arranged(model, with: new) }
+                    )
+                } else {
+                    _ = await model.read(new, width: { 4 }, passGen: model.passGeneration)
+                }
+            }
+            XCTAssertTrue(isDone, "arranged \(isArranged), in iCloud \(isInICloud)")
+            XCTAssertEqual(new.filter(model.needsWords), [])
+            XCTAssertTrue(model.needsWords("old8"))
+            XCTAssertNil(model.persisted.ioFailureReasons["old8"])
+        }
+    }
+
+    /// One that is on the phone is there in a moment, and nobody reads it twice.
+    func testWhatIsNearlyReadForTheReaderIsReadToItsEnd() async throws {
+        for isArranged in [false, true] {
+            let (model, _) = try growingFeed((0..<24).map { "old\($0)" }, besides: ["new"])
+            try turned(model, to: 8, published: 8)
+            model.readerIsAtTheEnd = true
+            let photograph = model.picturesToRead.photograph
+            let times = OSAllocatedUnfairLock(initialState: 0)
+            model.picturesToRead.photograph = { id, mayFetch in
+                if id == "old8" {
+                    times.withLock { $0 += 1 }
+                    // Longer than it takes to arrange so few.
+                    try? await Task.sleep(for: .milliseconds(600))
+                }
+                return await photograph(id, mayFetch)
+            }
+            if isArranged {
+                _ = await model.rebuiltFeed(
+                    readingThrough: model.posts.count + 1, passGen: model.passGeneration,
+                    placing: { _ in self.arranged(model, with: ["new"]) }
+                )
+            } else {
+                _ = await model.read(["new"], width: { 2 }, passGen: model.passGeneration)
+            }
+            XCTAssertFalse(model.needsWords("new"), "arranged \(isArranged)")
+            XCTAssertFalse(model.needsWords("old8"), "arranged \(isArranged)")
+            XCTAssertEqual(times.withLock { $0 }, 1, "arranged \(isArranged)")
+        }
+    }
+
+    /// Somebody turned quickly to the last post there was, and rests on it. They are in no hurry
+    /// as long as they stay, and are in one behind it.
+    func testWhoeverRestsOnTheLastPostIsInNoHurry() async throws {
+        let (model, _) = try growingFeed((0..<24).map { "old\($0)" })
+        try turned(model, to: 8, published: 8, ago: 600)
+        XCTAssertNil(model.hurry, "there is no next one yet")
+        model.readerIsAtTheEnd = true
+        XCTAssertNotNil(model.hurry, "they wait behind it")
+        _ = await model.readOn(
+            posts: 6, width: { 4 }, isUrgent: true, passGen: model.passGeneration
+        )
+        XCTAssertGreaterThan(model.posts.count, 10)
+        XCTAssertNotNil(model.hurry, "these are ready, and it is another step to the screen")
+        model.readerIsAtTheEnd = false
+        XCTAssertNil(model.hurry, "the next one came while they looked at it")
+    }
+
+    /// Somebody waits at the loading page, and several posts are ready one right after the other.
+    /// All of them are put out, and not only the first.
+    func testAllThatIsReadyComesToWhoeverWaitsAtTheLoadingPage() async throws {
+        let (model, _) = try growingFeed((0..<24).map { "old\($0)" })
+        try turned(model, to: 8, published: 8, ago: 20)
+        model.readerIsAtTheEnd = true
+        // What the screen has, which hears of it only when it is told.
+        var told = model.persistedStateRevision, shown = model.posts.count
+        let screen = Task {
+            while !Task.isCancelled {
+                if told != model.persistedStateRevision {
+                    (told, shown) = (model.persistedStateRevision, model.posts.count)
+                }
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+        }
+        _ = await model.read(
+            (8..<14).map { "old\($0)" }, width: { 4 }, passGen: model.passGeneration
+        )
+        let isShown = await until(within: 2) { shown == model.posts.count }
+        screen.cancel()
+        XCTAssertGreaterThanOrEqual(model.posts.count, 14)
+        XCTAssertTrue(isShown, "\(model.posts.count) are ready, and \(shown) are on the screen")
+    }
+
+    /// Somebody reads on while the feed is arranged anew, and it tells what they meet meanwhile
+    /// again: the same days, or some of the same pictures. Those posts make room for the ones
+    /// they have met. So the next few are others, and unless these are read the whole feed is
+    /// thrown away.
+    func testANewFeedThatTellsAgainWhatTheyMetMeanwhileIsTaken() async throws {
+        for (tellsTheDays, rests) in [(true, false), (false, false), (true, true), (false, true)] {
+            let old = (0..<24).map { "old\($0)" }, new = (0..<40).map { "new\($0)" }
+            let (model, _) = try growingFeed(old, besides: new)
+            let plan = StoryPlan(assets: model.persisted.assets, trips: [], deviceTimeZone: .current)
+            func told(_ post: PostSpec, day: Int) -> PostSpec {
+                let noon = Date(timeIntervalSince1970: 1_600_041_600 + Double(day) * 86_400)
+                var post = post
+                post.captionInputs = CaptionInputs(
+                    startDate: noon, endDate: noon, season: .summer, assetCount: 1
+                )
+                return post
+            }
+            if tellsTheDays {
+                model.setQueue(model.persisted.feedState.queue.enumerated().map { told($1, day: $0) })
+            }
+            // They are on the sixth of eight, and on the twelfth of sixteen when it is arranged.
+            try turned(model, to: 6, published: 8)
+            let made = await model.rebuiltFeed(
+                readingThrough: model.posts.count + 2, storyByStory: plan,
+                passGen: model.passGeneration,
+                placing: { _ in
+                    let had = model.persisted.feedState.queue
+                    // The first eighteen are about the six they turn to meanwhile.
+                    let again = new.enumerated().map { at, id in
+                        tellsTheDays ? told(Self.post(of: [id]), day: at < 18 ? 6 + at % 6 : at + 90)
+                            : Self.post(of: at < 18 ? [id, "old\(6 + at % 6)"] : [id])
+                    }
+                    let shown = Set(again.flatMap(\.orderedAssetIDs))
+                    for id in old[8..<16] {
+                        model.persisted.signals[id]?.textReadLongestSide = 1_024
+                        model.persisted.signals[id]?.framing = PhotoFraming()
+                    }
+                    model.publishPersistedState()
+                    try? self.turned(model, to: 12, published: 16, ago: rests ? 8 : 0)
+                    return Array(had.prefix(6)) + again
+                        + had.dropFirst(6).filter { shown.isDisjoint(with: $0.orderedAssetIDs) }
+                }
+            )
+            let queue = try XCTUnwrap(made).state.queue
+            XCTAssertEqual(queue.prefix(12).map(\.id), old.prefix(12).map { "post-\($0)" })
+            // As `lengthenFeed` asks.
+            let depth = model.clearedDepth(of: queue, isNew: true)
+            XCTAssertGreaterThanOrEqual(
+                depth, rests ? model.posts.count : 14, "days \(tellsTheDays), rests \(rests)"
+            )
+        }
+    }
+
+    /// A whole row of pictures that nobody can read stands behind what they have met. Each is
+    /// asked for once, and the next posts are there all the same.
+    func testARowOfPicturesNobodyCanReadDoesNotCostTheNewFeed() async throws {
+        let old = (0..<24).map { "old\($0)" }, new = (0..<30).map { "new\($0)" }
+        let gone = Set(new.prefix(18))
+        let (model, _) = try growingFeed(old, besides: new, gone: gone)
+        let plan = StoryPlan(assets: model.persisted.assets, trips: [], deviceTimeZone: .current)
+        try turned(model, to: 7, published: 8)
+        let asked = OSAllocatedUnfairLock(initialState: [String]()), photograph = model.picturesToRead.photograph
+        model.picturesToRead.photograph = { id, mayFetch in
+            asked.withLock { $0.append(id) }
+            return await photograph(id, mayFetch)
+        }
+        let made = await model.rebuiltFeed(
+            readingThrough: model.posts.count + 2, storyByStory: plan, passGen: model.passGeneration,
+            placing: { _ in self.arranged(model, with: new) }
+        )
+        let vain = asked.withLock { $0 }.filter(gone.contains)
+        XCTAssertEqual(vain.count, Set(vain).count, "\(vain)")
+        let queue = try XCTUnwrap(made).state.queue
+        XCTAssertGreaterThanOrEqual(model.clearedDepth(of: queue, isNew: true), 9)
+        XCTAssertEqual(queue.dropFirst(7).first?.id, "post-new18")
+    }
+
     /// Whoever takes their time is given nothing ahead of a rebuild, and gets the same feed as
     /// ever. So does everybody on a phone that is hot or saves power.
     func testWhoeverTakesTheirTimeIsGivenNothingAhead() async throws {
         let old = (0..<24).map { "old\($0)" }, new = (0..<5).map { "new\($0)" }
-        for (pace, heat, saves, isGiven) in [
-            (6.0, "nominal", "0", false), (1.0, "serious", "0", false), (1.0, "nominal", "1", false),
-            (1.0, "nominal", "0", true),
+        // The last one turned quickly to a post behind which there was none, ten minutes ago.
+        for (pace, heat, saves, isGiven, ago) in [
+            (6.0, "nominal", "0", false, 0.0), (1.0, "serious", "0", false, 0), (1.0, "nominal", "1", false, 0),
+            (1.0, "nominal", "0", true, 0), (0.2, "nominal", "0", false, 600),
         ] {
             let (model, comes) = try growingFeed(old, besides: new, slow: Set(new))
             PhoneState.tell(["REPLAY_HEAT": heat, "REPLAY_LOW_POWER": saves])
             for depth in 1...5 {
                 model.persisted.feedState.streamingReveal = StreamingRevealPolicy.recordSeen(
                     state: try XCTUnwrap(model.persisted.feedState.streamingReveal), depth: depth,
-                    assembledQueueIDs: model.persisted.feedState.queue.map(\.id), publishedDepth: 8,
+                    assembledQueueIDs: model.persisted.feedState.queue.map(\.id),
+                    publishedDepth: ago > 0 ? 5 : 8,
                     configuration: AppModel.pipelineConfiguration, libraryIsComplete: false,
-                    at: .now - .seconds(pace * Double(5 - depth))
+                    at: .now - .seconds(ago + pace * Double(5 - depth))
                 )
             }
             var times = 0, arrangement: [String] = []
@@ -895,7 +1095,7 @@ final class PassTests: XCTestCase {
                 )
             }
             let isMore = await until(within: isGiven ? 30 : 2) { model.posts.count > 8 }
-            XCTAssertEqual(isMore, isGiven, "\(pace) seconds a post, \(heat), \(saves)")
+            XCTAssertEqual(isMore, isGiven, "\(pace) seconds a post, \(heat), \(saves), \(ago)")
             comes.withLock { $0 = true }
             let made = await making.value
             model.apply(try XCTUnwrap(made))

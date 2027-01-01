@@ -102,11 +102,12 @@ public struct ReaderPace: Hashable, Sendable {
         (turned, hadMore) = (now, hasMore)
     }
 
-    /// Nil before their third turn. Who rests on a post, and `hasMore`, is in no hurry now.
-    public func seconds(at now: ContinuousClock.Instant = .now, hasMore: Bool = true) -> Double? {
+    /// Nil before their third turn. Who rests on a post is in no hurry now, whether there is a next
+    /// one or not. Who `isWaiting` for it behind the last one looks at none.
+    public func seconds(at now: ContinuousClock.Instant = .now, isWaiting: Bool = false) -> Double? {
         guard stays.count > 1, let turned else { return nil }
         let usual = stays.sorted()[stays.count / 2]
-        return hadMore && hasMore ? max(usual, turned.duration(to: now) / .seconds(1)) : usual
+        return isWaiting ? usual : max(usual, turned.duration(to: now) / .seconds(1))
     }
 }
 

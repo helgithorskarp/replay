@@ -139,13 +139,18 @@ extension AppModel {
         @MainActor func arranged() async -> ReplayPipelineOutput {
             picturesInDoubt.arrangementBegins()
             let isMade = OSAllocatedUnfairLock(initialState: false)
-            async let others: Void = readOnInAHurry(until: isMade, passGen: passGen)
-            var output = await runPipeline(
-                asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base,
-                near: part, madeOf: known, isStoryByStory: plan != nil, tellingWhole: whole
-            )
+            let others = Task { await readOnInAHurry(until: isMade, passGen: passGen) }
+            var output = await withTaskCancellationHandler {
+                await runPipeline(
+                    asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base,
+                    near: part, madeOf: known, isStoryByStory: plan != nil, tellingWhole: whole
+                )
+            } onCancel: { others.cancel() }
             isMade.withLock { $0 = true }
-            await others
+            // What was begun for them gets a second, as in `read`. Then it stays unread.
+            _ = await Self.answer(within: .seconds(1)) { await others.value }
+            others.cancel()
+            await others.value
             // A story of an earlier sketch keeps its worth: nothing else is on that scale.
             if phase == .indexing, let worth = output.rankingResult.worth {
                 sketchWorth.merge(worth) { $1 }
@@ -163,19 +168,28 @@ extension AppModel {
             uniquingKeysWith: { first, _ in first }
         )
         let couldFetch = mayFetchToRead
+        // Whoever was in a hurry once has been given posts ahead of it.
+        var isHurried = plan != nil && hurry != nil, tried: Set<String> = []
         var output = await arranged()
         var asked: Set<String> = []
         var depth = most
         // Nobody waits for the others any more. Those that are read are finished as always.
         var isShortened = false
-        for round in 0..<4 {
+        for round in 0..<12 {
             guard !Task.isCancelled, passGen == passGeneration else { return nil }
-            let isHurried = plan != nil && hurry != nil, met = promisedPostIDs
+            isHurried = isHurried || plan != nil && hurry != nil
+            // Arranging is what takes long, and for them it is not done again.
+            guard round < 4 || isHurried else { break }
+            // What they met goes in front, and what tells it again makes room. So the next few are
+            // others now, and those are read: without them the whole feed would be thrown away.
+            if isHurried { keepWhatWasReached(since: promised, in: &output) }
+            let met = promisedPostIDs
             output.state.queue = output.state.queue.compactMap { post in
                 let theirs = had[post.id]
                 return without(post) {
                     theirs?.orderedAssetIDs.contains($0) != true && (wasRefused($0)
-                        || isHurried && picturesInDoubt.holdsBack($0, inLatest: true))
+                        || isHurried && (picturesInDoubt.holdsBack($0, inLatest: true)
+                            || tried.contains($0) && !isCleared($0, isNew: true)))
                 } ?? theirs
             }
             if let fewer, !isShortened { depth = min(most, fewer(output.state.queue)) }
@@ -215,6 +229,7 @@ extension AppModel {
                 isOutdated: { isOutdated() || mayStop && isEnough() }, passGen: passGen
             )
             if isOutdated() { return nil }
+            tried.formUnion(unread)
             if mayStop, isEnough() {
                 depth = min(depth, depthInHand(of: output.state.queue.prefix(depth)))
                 isShortened = true
@@ -527,7 +542,7 @@ extension AppModel {
         Task { await FirstOpenTrace.shared.mark("reading.begun", ["photographs": asked]) }
         var waiting = ids.compactMap { assetsByStableID[$0] }[...]
         /// Its own wishes. They take turns with those of somebody in a hurry, or it would never end.
-        var left = Set(waiting.map(\.stableID))
+        var left = Set(waiting.map(\.stableID)), moments = 4
         var coming: [String: OnItsWay] = [:]
         var lesson = Lesson.nothing
         var headers: [String: Bool] = [:]
@@ -667,6 +682,14 @@ extension AppModel {
                     for id in filmsOnTheirWay.withLock({ $0 }) { films[id]?.cancel() }
                 }
                 if answer == nil, !isCalledOff {
+                    // Its own are read, and what was begun beside them for somebody in a hurry gets
+                    // a second. It stays unread then: iCloud may take a minute for it, and a whole
+                    // feed would wait.
+                    if left.isEmpty { moments -= 1 }
+                    guard moments > 0 else {
+                        group.cancelAll()
+                        return
+                    }
                     tick()
                     if running == 0 {
                         // Standing still on purpose is not a pass that hangs.

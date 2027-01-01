@@ -34,13 +34,15 @@ struct StreamingRevealTests {
         // One that is looked at for long is one, and as long as it is they are in no hurry.
         #expect(turned([0, 1, 2, 12, 13, 14]).pace.seconds(at: start + .seconds(14)) == 1)
         #expect(turned([0, 1, 2, 3]).pace.seconds(at: start + .seconds(33)) == 30)
-        // The next one was ready, and is held back since: they stand at the loading page.
-        #expect(turned([0, 1, 2, 3]).pace.seconds(at: start + .seconds(33), hasMore: false) == 1)
+        // They stand at the loading page, and look at none.
+        #expect(turned([0, 1, 2, 3]).pace.seconds(at: start + .seconds(33), isWaiting: true) == 1)
         // The fourth was not there for twenty seconds.
         let waited = turned([0, 1, 2, 22], published: { $0 == 3 ? 3 : 20 })
         #expect(waited.pace.seconds(at: start + .seconds(22)) == 1)
-        let waits = turned([0, 1, 2], published: { max(3, $0) })
-        #expect(waits.pace.seconds(at: start + .seconds(60)) == 1)
+        // Behind the last one they wait. Who stays on it rests, though there is no next one.
+        let last = turned([0, 1, 2], published: { max(3, $0) })
+        #expect(last.pace.seconds(at: start + .seconds(60), isWaiting: true) == 1)
+        #expect(last.pace.seconds(at: start + .seconds(60)) == 58)
         // A turn to a page they know is none.
         var state = turned([0, 1, 2])
         state = StreamingRevealPolicy.recordSeen(

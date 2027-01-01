@@ -61,7 +61,8 @@ extension AppModel {
     var hurry: Double? {
         guard feedIsProvisional, isSceneActive, !PhoneState.isHot, !PhoneState.isSavingPower,
               let reveal = persisted.feedState.streamingReveal, reveal.isOpen else { return nil }
-        return reveal.pace.seconds(hasMore: posts.count > reveal.seenDepth).flatMap { $0 < 5 ? $0 : nil }
+        // Not by how many posts are ready: those come to the screen only while they are in a hurry.
+        return reveal.pace.seconds(isWaiting: readerIsAtTheEnd).flatMap { $0 < 5 ? $0 : nil }
     }
 
     /// The app was left in the middle of work it was given to do in front of
