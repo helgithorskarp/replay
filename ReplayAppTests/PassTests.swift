@@ -2103,6 +2103,111 @@ final class PassTests: XCTestCase {
         XCTAssertFalse(model.whenTheRestJoins.contains("iCloud didn’t answer"))
     }
 
+    /// `count` originals in iCloud, with their prints, or they would be looked at again for them.
+    /// Those in `broken` never come.
+    private func awayModel(
+        _ count: Int, broken: @escaping ([String]) -> Set<String>
+    ) async throws -> (AppModel, [String]) {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, _, ids) = try await libraryModel(count, read: false)
+        for id in ids { try? await model.persistence.appendEmbedding(assetID: id, vector: [1, 0]) }
+        model.persisted.checkpoint.copies = Set(ids)
+        model.persisted.checkpoint.waysOfAsking = AppModel.waysOfAsking
+        let never = broken(ids)
+        let pictures = Self.pictures(away: Set(ids))
+        model.picturesToRead.photograph = { id, mayFetch in
+            never.contains(id) ? nil : await pictures.photograph(id, mayFetch)
+        }
+        return (model, ids)
+    }
+
+    private func saysThatICloudIsSilent(_ model: AppModel) -> Bool {
+        model.whenTheRestJoins.contains("iCloud didn’t answer")
+    }
+
+    /// The others came over this Wi-Fi, and these never do. However often somebody taps, that is
+    /// not the fault of their Wi-Fi.
+    func testBrokenOriginalsAreNotTheFaultOfTheWiFi() async throws {
+        for (count, places) in [(6, [2]), (16, [1, 5, 9, 13])] {
+            let (model, ids) = try await awayModel(count) { ids in Set(places.map { ids[$0] }) }
+            for tap in 1...3 {
+                _ = await model.fetchWaitingPhotos()
+                await ended(model)
+                XCTAssertEqual(model.deferredAssetCount, places.count, "\(ids.count), tap \(tap)")
+                XCTAssertFalse(
+                    saysThatICloudIsSilent(model), "\(count), tap \(tap): \(model.whenTheRestJoins)"
+                )
+            }
+        }
+    }
+
+    /// A new photograph is reason for a pass that asks iCloud for nothing. It has learned nothing
+    /// about it either.
+    func testAPassThatAsksNobodyLeavesWhatWasSaidOfICloud() async throws {
+        let (model, ids) = try await awayModel(6) { Set($0) }
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        _ = await model.fetchWaitingPhotos()
+        await ended(model)
+        XCTAssertTrue(saysThatICloudIsSilent(model), model.whenTheRestJoins)
+        for _ in 0..<2 {
+            await model.indexLibrary(reason: .libraryChange)
+            await ended(model)
+            XCTAssertNil(model.askedICloudAtChange, "nobody was asked")
+            XCTAssertEqual(model.deferredAssetCount, ids.count)
+            XCTAssertTrue(saysThatICloudIsSilent(model), model.whenTheRestJoins)
+        }
+        // Without Wi-Fi it is Wi-Fi that they wait for, and the next one is as silent.
+        DeferredFetchGate.shared.pretended = Self.underground
+        XCTAssertFalse(saysThatICloudIsSilent(model), model.whenTheRestJoins)
+        DeferredFetchGate.shared.pretended = Self.home
+        XCTAssertFalse(saysThatICloudIsSilent(model), "nobody has asked over this one")
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertTrue(saysThatICloudIsSilent(model), model.whenTheRestJoins)
+    }
+
+    /// It did not come, and then somebody opened it in Photos. What still waits was never asked
+    /// for. And what an earlier program heard of iCloud is nothing to say on a train.
+    func testOnlyWhatStillWaitsSpeaksOfICloud() {
+        DeferredFetchGate.shared.pretended = Self.home
+        let model = makeModel(["a", "b"].map { Self.photograph($0) }, posts: [["a"], ["b"]])
+        model.persisted.ioFailureReasons["b"] = AppModel.deferredFetchReason
+        model.letItWait("a", wasAsked: true)
+        XCTAssertTrue(saysThatICloudIsSilent(model), model.whenTheRestJoins)
+        model.persisted.ioFailureReasons["a"] = nil
+        XCTAssertFalse(saysThatICloudIsSilent(model), model.whenTheRestJoins)
+
+        model.persisted.ioFailureReasons["a"] = AppModel.failedFetchReason
+        DeferredFetchGate.shared.pretended = Self.underground
+        model.picturesNobodyGot = PicturesNobodyGot(askedAt: ["a": .now])
+        model.picturesNobodyGot.noteFirstConnection(DeferredFetchGate.shared.now)
+        XCTAssertFalse(saysThatICloudIsSilent(model), model.whenTheRestJoins)
+    }
+
+    /// A film is large, and that one does not come in time says nothing about iCloud. The poster
+    /// of a clip nobody has looked at is as small as a photograph.
+    func testAFilmThatDoesNotComeIsNotTheFaultOfTheWiFi() {
+        DeferredFetchGate.shared.pretended = Self.home
+        let clip = AssetRecord(
+            stableID: "clip", creationDate: .now, mediaType: .video,
+            duration: 90, pixelWidth: 1_920, pixelHeight: 1_080
+        )
+        let model = makeModel([clip], posts: [["clip"]], copies: ["clip"])
+        model.askedICloudAtChange = DeferredFetchGate.shared.changes
+        model.letItWait("clip", wasAsked: true)
+        XCTAssertFalse(model.fetchesToRead.connectionIsDead)
+        XCTAssertTrue(model.whenTheRestJoins.hasPrefix("1 video is only in iCloud"))
+        XCTAssertFalse(saysThatICloudIsSilent(model), model.whenTheRestJoins)
+
+        let unseen = makeModel([clip], posts: [])
+        unseen.askedICloudAtChange = DeferredFetchGate.shared.changes
+        unseen.persisted.ioFailureReasons["clip"] = AppModel.failedFetchReason
+        unseen.noteFetch(of: "clip", came: false)
+        unseen.noteInVain("clip")
+        XCTAssertTrue(saysThatICloudIsSilent(unseen), unseen.whenTheRestJoins)
+    }
+
     /// The same Wi-Fi, and its internet is back, which nobody can see. Plugging in the charger is
     /// reason enough to ask again, and all of them come.
     func testTheChargerBringsWhatTheSameWiFiDidNot() async throws {

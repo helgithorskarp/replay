@@ -215,10 +215,24 @@ extension AppModel {
     /// Nothing came when iCloud was asked the last time, or nothing any more, and it is still
     /// the same network. The next try starts from the beginning, and another network has one.
     var iCloudDidNotAnswer: Bool {
-        guard !isIndexing, askedICloudAtChange == DeferredFetchGate.shared.changes else { return false }
-        return fetchesFailedInARow >= Self.failedFetchesInARow || fetchesToRead.connectionIsDead
-            || !picturesNobodyGot.isAnswered
-                && (fetchesFailedInARow > 0 || !picturesNobodyGot.ids.isEmpty)
+        let gate = DeferredFetchGate.shared, inDoubt = picturesNobodyGot.ids
+        guard !isIndexing, gate.lastKnownReading.hasUnmeteredNetwork else { return false }
+        // They stay in doubt behind a pass that asked for nothing, until something comes.
+        if inDoubt.contains(where: {
+            picturesNobodyGot.isInDoubt($0, over: gate.now) && speaksOfICloud($0)
+        }) { return true }
+        // So many in a row are the connection, unless all of them were put off before.
+        return askedICloudAtChange == gate.changes
+            && (picturesNobodyGot.isAnswered || inDoubt.isEmpty)
+            && (fetchesFailedInARow >= Self.failedFetchesInARow || fetchesToRead.connectionIsDead)
+    }
+
+    /// Whether iCloud is silent when this one does not come. One that was put off for a day did
+    /// not come while others did, and may be broken. A film is large and can be too slow. Of a
+    /// clip nobody has looked at only the poster was asked for, and that is a small picture.
+    private func speaksOfICloud(_ id: String) -> Bool {
+        persisted.ioFailureReasons[id] != nil && persisted.checkpoint.didNotComeAt?[id] == nil
+            && !(assetsByStableID[id]?.mediaType == .video && isCopy(id))
     }
 
     /// Behind the lock screen iCloud answers nobody, and when the app wakes up all the
