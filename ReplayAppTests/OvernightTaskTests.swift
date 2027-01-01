@@ -8,8 +8,41 @@ import XCTest
 /// test does not fail, it ends the process.
 @MainActor
 final class OvernightTaskTests: XCTestCase {
+    override func tearDown() async throws { PretendPhone.removeLibraryFile() }
 
     func testTheAppSurvivesBeingStartedAndStoppedByTheSystem() async throws {
+        try await spendTheNight(with: AppModel(photoLibrary: PhotoLibraryAdapter()))
+    }
+
+    /// iOS wants the time back while the pass waits for the list of the library, or before there
+    /// is a pass, while it is asked what is new. That cannot be called off, and iOS ends an app
+    /// that keeps the time.
+    func testTheTimeIsGivenBackWhilePhotosIsSilent() async throws {
+        for isPrepared in [true, false] { try await spendASilentNight(isPrepared: isPrepared) }
+    }
+
+    private func spendASilentNight(isPrepared: Bool) async throws {
+        let phone = try PretendPhone()
+        phone.access = "all"
+        if isPrepared { phone.listing = 40 } else { phone.naming = 40 }
+        phone.writeLibrary()
+        func makeModel() -> AppModel {
+            let model = AppModel(photoLibrary: PhotoLibraryAdapter())
+            model.persistence = AppPersistence(root: phone.folder)
+            return model
+        }
+        // There is something to do.
+        let before = makeModel()
+        before.stateLoaded = true
+        before.persisted.checkpoint.lastCompletedAt = .now
+        before.persisted.checkpoint.hasDeferredLibraryChange = true
+        _ = await before.savePersisted()
+        try await spendTheNight(with: makeModel(), stoppedAfter: 2, isPrepared: isPrepared)
+    }
+
+    private func spendTheNight(
+        with model: AppModel, stoppedAfter time: TimeInterval? = nil, isPrepared: Bool = true
+    ) async throws {
         let scheduler = BGTaskScheduler.shared
         let register = #selector(BGTaskScheduler.register(forTaskWithIdentifier:using:launchHandler:))
         let method = try XCTUnwrap(class_getInstanceMethod(type(of: scheduler), register))
@@ -25,11 +58,10 @@ final class OvernightTaskTests: XCTestCase {
         defer { method_setImplementation(method, real) }
 
         let overnight = BackgroundIndexing()
-        let model = AppModel(photoLibrary: PhotoLibraryAdapter())
         overnight.register(appModel: model)
 
         // `using: nil` means a queue of the system's own.
-        let night = PretendNight(on: chosen ?? .global())
+        let night = PretendNight(on: chosen ?? .global(), stopsAfter: time, isPrepared: isPrepared)
         nonisolated(unsafe) let started = try XCTUnwrap(launch)
         nonisolated(unsafe) let task: BGProcessingTask = night.task
         night.queue.async { started(task) }
@@ -39,14 +71,17 @@ final class OvernightTaskTests: XCTestCase {
 }
 
 /// A task nobody can make but the system, with its two ends in our hands. It runs
-/// out of time the moment the app has said what to do about that.
+/// out of time the moment the app has said what to do about that, or so long after the
+/// work has begun.
 private final class PretendNight: @unchecked Sendable {
     let queue: DispatchQueue
     let ended = XCTestExpectation(description: "the task was given back")
     private(set) var wasStopped = false
     private(set) var task: BGProcessingTask!
 
-    init(on queue: DispatchQueue) {
+    private var ways = 0
+
+    init(on queue: DispatchQueue, stopsAfter time: TimeInterval?, isPrepared: Bool) {
         self.queue = queue
         let kind: AnyClass = objc_allocateClassPair(
             BGProcessingTask.self, "PretendNight\(UUID().uuidString)", 0
@@ -55,8 +90,18 @@ private final class PretendNight: @unchecked Sendable {
             [unowned self] _, handler in
             guard let handler, !wasStopped else { return }
             nonisolated(unsafe) let stop = handler
-            DispatchQueue.global().sync { stop() }
-            wasStopped = true
+            guard let time else {
+                DispatchQueue.global().sync { stop() }
+                wasStopped = true
+                return
+            }
+            // The first is for the time before there is a pass.
+            ways += 1
+            guard ways == (isPrepared ? 2 : 1) else { return }
+            DispatchQueue.global().asyncAfter(deadline: .now() + time) { [self] in
+                wasStopped = true
+                stop()
+            }
         }
         let ends: @convention(block) (AnyObject, Bool) -> Void = { [ended] _, _ in ended.fulfill() }
         class_addMethod(

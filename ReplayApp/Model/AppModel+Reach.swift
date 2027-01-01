@@ -36,11 +36,29 @@ extension AppModel {
     /// - Returns: how many.
     @discardableResult
     func putBackWhatNobodyLookedAt() -> Int {
-        var again = 0
+        putBack { id, reason in
+            reason == Self.deferredFetchReason
+                || reason == Self.unopenedReason && UnopenedFiles.shared.isPartUnheard(id)
+        }.count
+    }
+
+    /// Only those that Photos said nothing about.
+    ///
+    /// - Parameter toAnybody: and nothing to anybody else at the time.
+    @discardableResult
+    func putBackWhatPhotosDidNotSay(toAnybody: Bool = false) -> [String] {
+        putBack { id, reason in
+            reason == Self.unopenedReason && UnopenedFiles.shared.isPartUnheard(id)
+                && !(toAnybody && UnopenedFiles.shared.wasAskedInVain(id))
+        }
+    }
+
+    private func putBack(_ isMeant: (_ id: String, _ reason: String) -> Bool) -> [String] {
+        var again: [String] = []
         for (id, reason) in persisted.ioFailureReasons
-        where reason == Self.deferredFetchReason && persisted.signals[id] == nil {
+        where persisted.signals[id] == nil && isMeant(id, reason) {
             guard persisted.checkpoint.scoredAssetIDs.remove(id) != nil else { continue }
-            again += 1
+            again.append(id)
             // They count as waiting until they have been found. A feed that was never
             // finished leaves out whatever has a reason, and has to forget it.
             if persisted.checkpoint.lastCompletedAt == nil {
@@ -66,7 +84,9 @@ extension AppModel {
     /// One was looked at. Without a network that brings a larger picture of it, it goes
     /// on waiting.
     func noteLooked(at id: String, isCopy: Bool) {
-        guard isCopy else {
+        // That Photos was silent about the original does not say where it is. It is asked for
+        // again before the photograph is shown.
+        guard isCopy, !UnopenedFiles.shared.isUnheard(id) else {
             persisted.checkpoint.copies?.remove(id)
             return
         }
@@ -244,8 +264,10 @@ extension AppModel {
     ///
     /// - Parameter wasAsked: iCloud was, and had nothing. Otherwise nobody could ask it.
     func letItWait(_ id: String, wasAsked: Bool) {
-        rememberCopy(id)
-        guard !UnopenedFiles.shared.contains(id) else {
+        // That Photos was silent about it says nothing of iCloud.
+        let isUnheard = UnopenedFiles.shared.isUnheard(id)
+        if !isUnheard { rememberCopy(id) }
+        guard !isUnheard, !UnopenedFiles.shared.contains(id) else {
             persisted.ioFailureReasons[id] = Self.unopenedReason
             return
         }
@@ -452,7 +474,7 @@ extension PhotoLibraryAdapter {
             },
             copy: { id, side in await self.localCGImage(assetID: id, longestSide: side) },
             file: { id, mayFetch in
-                await self.provenanceProbe(assetID: id, mayFetch: mayFetch)
+                await self.provenanceProbe(assetID: id, mayFetch: mayFetch, isNeeded: true)
             }
         )
     }

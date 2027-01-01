@@ -16,6 +16,34 @@ private final class ExpirationFlag: @unchecked Sendable {
     func set() { lock.withLock { expired = true } }
 }
 
+/// The time iOS gives some work, until that has ended or iOS wants the time back. Work that
+/// stands in a question to Photos ends when that is answered, and iOS ends an app that does not
+/// hand the time back.
+final class BackgroundWindow<Value: Sendable>: Sendable {
+    private let (ending, end) = AsyncStream.makeStream(of: Value.self)
+
+    init(for work: Task<Value, Never>) {
+        Task { [end] in
+            end.yield(await work.value)
+            end.finish()
+        }
+    }
+
+    /// - Parameter moment: so long it may still take to end by itself.
+    func close(after moment: Duration = .seconds(5)) {
+        Task { [end] in
+            try? await Task.sleep(for: moment)
+            end.finish()
+        }
+    }
+
+    /// What came of it, or nil when iOS wanted the time back before that.
+    func ends() async -> Value? {
+        for await value in ending { return value }
+        return nil
+    }
+}
+
 /// The overnight pass: whatever is left of the library, scored while the phone
 /// is on its charger.
 ///
@@ -164,20 +192,24 @@ final class BackgroundIndexing {
         }
 
         // Installed before the first await: `prepareForBackgroundPass` decodes the
-        // whole index, and a window that expires during that with no handler gets
-        // the process killed rather than asked. Replaced once there is a pass to
-        // cancel.
+        // whole index and asks Photos what is new, and a window that expires during that
+        // with no handler gets the process killed rather than asked. Replaced once there
+        // is a pass to cancel.
         let expiration = ExpirationFlag()
-        task.expirationHandler = { @Sendable in expiration.set() }
+        let preparing = BackgroundWindow(for: Task { await appModel.prepareForBackgroundPass() })
+        task.expirationHandler = { @Sendable in
+            expiration.set()
+            preparing.close()
+        }
 
-        guard await appModel.prepareForBackgroundPass() else {
+        guard await preparing.ends() != false else {
             await FirstOpenTrace.shared.mark("bg.window.skipped")
             task.setTaskCompleted(success: false)
             return
         }
         guard !expiration.isExpired else {
-            // The whole grant went on loading the index. Traced under its own name: it
-            // means the grant is shorter than a cold start.
+            // The whole grant went on loading the index, or Photos did not say what is new.
+            // Traced under its own name: it means the grant is shorter than a cold start.
             await FirstOpenTrace.shared.mark("bg.window.expiredInPrepare")
             task.setTaskCompleted(success: false)
             return
@@ -204,13 +236,15 @@ final class BackgroundIndexing {
 
         let openedAt = ContinuousClock.now
         let work = appModel.nightPass()
+        let window = BackgroundWindow(for: work)
         // Re-pointed the moment the task exists, and before this function
         // suspends, so nothing has been scored yet when the handler goes in.
         task.expirationHandler = { @Sendable in
             expiration.set()
             work.cancel()
+            window.close()
         }
-        await work.value
+        _ = await window.ends()
         // `indexLibrary` saves at its interruption points, but a pass that
         // ended at a demotion boundary or an early return has not necessarily
         // just written.

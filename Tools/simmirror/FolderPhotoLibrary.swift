@@ -121,6 +121,11 @@ enum FolderReadings {
     }
 }
 
+/// A folder answers at once.
+extension LibraryPulse {
+    static let lists = LibraryPulse { $0() }
+}
+
 @MainActor
 final class PhotoLibraryAdapter: NSObject {
     typealias ImageDeliveryHandler = @MainActor (ImageDelivery) -> Void
@@ -234,13 +239,14 @@ final class PhotoLibraryAdapter: NSObject {
     /// iCloud answers: `fails`, or `slow` for two seconds a photograph. `network` is
     /// `wifi` or `none`, in place of the network of the Mac, and `battery` is `low` or
     /// `charging`. A large library takes a moment to be listed, and a folder none: `listing`
-    /// is how many seconds.
+    /// is how many seconds, and `naming` how many it takes to say only which there are.
     private struct Script: Decodable {
         var access: String?
         var fetch: String?
         var network: String?
         var battery: String?
         var listing: Double?
+        var naming: Double?
         var hidden: Set<String>?
         var only: Set<String>?
         var today: Set<String>?
@@ -276,9 +282,12 @@ final class PhotoLibraryAdapter: NSObject {
     /// A test's own pictures and films, in `test-library` in the Documents folder: they lie
     /// in `frames` and `clips` there, and `away.json` says which of them are in iCloud, how
     /// large a copy the phone keeps of those, and whether iCloud `fails` or is `silent`:
-    /// `{"ids": [asset ids], "previews": 480, "answer": "fails"}`.
+    /// `{"ids": [asset ids], "previews": 480, "answer": "fails"}`. Of the `unheard` ones Photos
+    /// says nothing at all, and of those `unheardAtFirst` nothing when it is asked once.
     private struct Away: Decodable {
         var ids: Set<String>
+        var unheard: Set<String>?
+        var unheardAtFirst: Set<String>?
         var previews: Double?
         var answer: String?
     }
@@ -289,6 +298,14 @@ final class PhotoLibraryAdapter: NSObject {
     nonisolated private static var away: Away? {
         (try? Data(contentsOf: testFolder.appending(path: "away.json")))
             .flatMap { try? JSONDecoder().decode(Away.self, from: $0) }
+    }
+
+    nonisolated private static let askedAtFirst = OSAllocatedUnfairLock(initialState: Set<String>())
+
+    nonisolated private static func isUnheard(_ id: String) -> Bool {
+        guard let away else { return false }
+        return away.unheard?.contains(id) == true || away.unheardAtFirst?.contains(id) == true
+            && askedAtFirst.withLock { $0.insert(id).inserted }
     }
 
     nonisolated private static func file(_ path: String) -> URL {
@@ -409,7 +426,10 @@ final class PhotoLibraryAdapter: NSObject {
         whenDone: @escaping @MainActor () -> Void
     ) { whenDone() }
     nonisolated func assetIdentifiers() async -> Set<String> {
-        Set(Self.records.map(\.stableID))
+        if let time = Self.script?.naming {
+            await LibraryLine.list { Thread.sleep(forTimeInterval: time) }
+        }
+        return Set(Self.records.map(\.stableID))
     }
     nonisolated func hearts() async -> Set<String> {
         Set(Self.records.lazy.filter(\.isFavorite).map(\.stableID))
@@ -417,14 +437,17 @@ final class PhotoLibraryAdapter: NSObject {
     nonisolated func present(among ids: Set<String>) async -> Set<String> {
         ids.intersection(await assetIdentifiers())
     }
-    nonisolated var visibleAssetCount: Int { Self.records.count }
+    nonisolated var visibleAssetCount: Int { get async { await assetIdentifiers().count } }
     func setSiblingFallbacks(_ siblings: [String: [String]]) {
         siblingFallbacks = siblings
     }
     /// The folder does not know when one was changed. What was moved to this day moves on.
     nonisolated func fetchMetadata(changedSince date: Date? = nil) async -> [AssetRecord] {
         let script = Self.script
-        if date == nil, let time = script?.listing { try? await Task.sleep(for: .seconds(time)) }
+        // It cannot be called off.
+        if date == nil, let time = script?.listing {
+            await LibraryLine.list { Thread.sleep(forTimeInterval: time) }
+        }
         guard date != nil, let today = script?.today else { return Self.records }
         return Self.records.filter { !today.contains($0.stableID) }
     }
@@ -536,11 +559,17 @@ final class PhotoLibraryAdapter: NSObject {
     ) async -> PictureLadder.Found? {
         if let pause = Self.readPause { try? await Task.sleep(for: pause) }
         // The whole picture is as large as the photograph, for all anybody can tell.
+        let isUnheard = Self.isUnheard(assetID)
+        UnopenedFiles.shared.note(
+            assetID, isUnheard: isUnheard, wasSilent: LibraryPulse.pictures.isSilent
+        )
         var found = await PictureLadder(own: 0).climb(mayUseNetwork: allowNetwork) { way in
+            let previews = Self.away?.previews.map { CGFloat($0) } ?? Self.previewSide
+            if isUnheard, way == .local || previews == nil { return .init(value: nil, gaveUp: true) }
             var side: CGFloat?
             switch way {
             case .local: side = Self.isAway(assetID) ? nil : longestSide
-            case .small: side = Self.previewSide.map { min($0, longestSide) }
+            case .small: side = previews.map { min($0, longestSide) }
             case .network: side = await Self.arrives(assetID) ? longestSide : nil
             case .preview, .thumb, .grid: break
             }
@@ -564,8 +593,11 @@ final class PhotoLibraryAdapter: NSObject {
     nonisolated func readablePicture(
         assetID: String, longestSide: CGFloat, allowNetwork: Bool
     ) async -> ReadablePicture? {
-        let isAway = Self.isAway(assetID)
-        guard allowNetwork || !isAway, await Self.arrives(assetID) else { return nil }
+        let isAway = Self.isAway(assetID), isUnheard = Self.isUnheard(assetID)
+        UnopenedFiles.shared.note(
+            assetID, isUnheard: isUnheard, wasSilent: LibraryPulse.pictures.isSilent
+        )
+        guard !isUnheard, allowNetwork || !isAway, await Self.arrives(assetID) else { return nil }
         return FolderReadings.named(Self.image(for: assetID, longestSide: longestSide), assetID)
             .map { ReadablePicture(image: $0, wasFetched: isAway) }
     }
@@ -585,7 +617,11 @@ final class PhotoLibraryAdapter: NSObject {
     nonisolated func localAVAsset(
         assetID: String, allowNetwork: Bool = false
     ) async -> AVAsset? {
-        guard allowNetwork || !Self.isAway(assetID),
+        let isUnheard = Self.isUnheard(assetID)
+        UnopenedFiles.shared.note(
+            assetID, isUnheard: isUnheard, wasSilent: LibraryPulse.pictures.isSilent
+        )
+        guard !isUnheard, allowNetwork || !Self.isAway(assetID),
               await Self.arrives(assetID) else { return nil }
         return Self.clip(for: assetID).map { AVURLAsset(url: $0) }
     }
@@ -595,7 +631,7 @@ final class PhotoLibraryAdapter: NSObject {
         let files = ["jpg", "mov"].map {
             Self.folder.appendingPathComponent("frames/\(name).\($0)")
         }
-        return await LibraryRequest<UncheckedLivePhoto>.ask(patience: .seconds(5)) { hear in
+        return await LibraryRequest<UncheckedLivePhoto>.ask(patience: .seconds(5), of: .lists) { hear in
             let id = PHLivePhoto.request(
                 withResourceFileURLs: files, placeholderImage: nil, targetSize: pixels,
                 contentMode: .aspectFit
@@ -613,7 +649,8 @@ final class PhotoLibraryAdapter: NSObject {
     /// the records of the library come without it. A picture that came out of iCloud is
     /// a copy and not the file, which has to be fetched for itself.
     nonisolated func provenanceProbe(
-        assetID: String, readingHeader: Bool = true, mayFetch: Bool = false
+        assetID: String, readingHeader: Bool = true, mayFetch: Bool = false,
+        isNeeded: Bool = false
     ) async -> FileOrigin {
         guard readingHeader, let hasMake = Self.cameras[assetID] else { return (nil, nil, nil) }
         if Self.inICloud.contains(assetID) {

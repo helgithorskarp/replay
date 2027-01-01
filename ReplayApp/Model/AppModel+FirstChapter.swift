@@ -30,7 +30,8 @@ extension AppModel {
         // Somebody who comes back to a wait has had their patience tried already.
         let resumes = persisted.checkpoint.scoredAssetIDs.count > max(leftOut.tried, knownFromTheFew)
         let door = DoorToOpen(
-            waited: max(waitedForTheFirst, resumes ? OpeningDoor.standard.patience : 0)
+            waited: max(waitedForTheFirst, resumes ? OpeningDoor.standard.patience : 0),
+            photosIsSilent: photosIsSilent
         )
         defer { if passGen == passGeneration { waitedForTheFirst = door.waited } }
         while true {
@@ -102,14 +103,20 @@ extension AppModel {
         var held: ReplayPipelineOutput?
         /// Photographs looked at in a second, once anybody can say.
         var pace: Double?
-        /// Since when only words are missing.
-        var isReadingSince: ContinuousClock.Instant?
+        /// How long they had waited when only words were missing.
+        var beganToRead: TimeInterval?
         var rules: OpeningDoor { .forAPhone(looking: pace) }
+        private let photosIsSilent: @Sendable (Duration) -> Bool
+        /// A phone is not slow for a while in which Photos answers nobody.
         var waited: TimeInterval {
-            clock.waited(at: ProcessInfo.processInfo.systemUptime)
+            clock.waited(
+                at: ProcessInfo.processInfo.systemUptime,
+                isStanding: photosIsSilent(.seconds(2))
+            )
         }
-        init(waited: TimeInterval) {
+        init(waited: TimeInterval, photosIsSilent: @escaping @Sendable (Duration) -> Bool) {
             clock = OpeningClock(at: ProcessInfo.processInfo.systemUptime, waited: waited)
+            self.photosIsSilent = photosIsSilent
         }
     }
 
@@ -244,11 +251,11 @@ extension AppModel {
             let waited = door.waited
             let opening = queue.prefix(openingRules.opening(of: queue))
             let read = clearedDepth(of: queue, isNew: true)
-            guard waitIsFinishing, let since = door.isReadingSince,
+            guard waitIsFinishing, let since = door.beganToRead,
                   depthInHand(of: opening) >= min(OpeningDoor.postsToBeginWith, opening.count)
             else { return false }
             if waited >= door.rules.atTheLatest { return true }
-            return ContinuousClock.now - since > Self.patienceWithICloud
+            return waited - since > Self.patienceWithICloud / .seconds(1)
                 && (read >= opening.count || !opening.allSatisfy(isOnThePhone)
                     || opening.flatMap(\.orderedAssetIDs).contains(where: mayFetchItsFile))
         }
@@ -266,7 +273,7 @@ extension AppModel {
             guard !waitIsFinishing, stands(nothingIsLeft: nothingIsLeft) else { return }
             waitIsFinishing = true
             isEnoughForTheHeat = isCoolingDown
-            door.isReadingSince = door.isReadingSince ?? .now
+            door.beganToRead = door.beganToRead ?? door.waited
             scan.line.close()
             updateWaitLine()
             Task { await FirstOpenTrace.shared.mark("wait.finishing") }

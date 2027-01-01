@@ -46,6 +46,7 @@ final class PretendPhone {
     var iCloud: String?
     /// How many seconds it takes to list the library.
     var listing: Double?
+    var naming: Double?
 
     // The reader.
     /// The post on the glass. Nil before there is a feed.
@@ -104,6 +105,7 @@ final class PretendPhone {
         ]
         script["fetch"] = iCloud
         script["listing"] = listing
+        script["naming"] = naming
         guard let data = try? JSONSerialization.data(withJSONObject: script) else { return }
         try? data.write(to: Self.libraryFile, options: .atomic)
     }

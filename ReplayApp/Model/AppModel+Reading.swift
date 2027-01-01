@@ -652,11 +652,13 @@ extension AppModel {
                         continue
                     }
                     films[id] = work
-                    let patience = patienceWithAFilm
+                    let patience = patienceWithAFilm, isSilent = photosIsSilent
                     group.addTask {
                         // It comes while it is read, and a frame that does not come
                         // cannot be called off.
-                        await Self.answer(within: patience) { await Self.hear(work) }
+                        await Self.answer(within: patience, unless: { isSilent(.seconds(2)) }) {
+                            await Self.hear(work)
+                        }
                             ?? ReadPhotograph(
                                 assetID: id, asked: asked, words: nil, whole: nil,
                                 framing: nil, expression: nil, hasCameraMake: nil,
@@ -725,8 +727,8 @@ extension AppModel {
                 if left.remove(result.assetID) != nil, left.isEmpty { waiting = [] }
                 // It stays unread, and is no download that failed. So does one of which its
                 // file was about to say who took it.
-                let isUnheard = result.fileWasFetched && result.hasCameraMake == nil
-                    && result.origin == nil
+                let isUnheard = (result.fileWasFetched || result.fileWasLeft)
+                    && result.hasCameraMake == nil && result.origin == nil
                 if isCalledOff, result.asked.words
                     ? result.words == nil || isUnheard
                     : result.asked.framing && result.framing == nil { continue }
@@ -774,7 +776,11 @@ extension AppModel {
         }
         // Wherever the file was, it has been heard, and nobody waits for it any more.
         if result.hasCameraMake != nil { askedForTheirFile.insert(id) }
-        if result.fileWasFetched { noteFile(of: id, came: result.hasCameraMake != nil) }
+        // While Photos answers nobody, that nothing comes says nothing about iCloud.
+        let isSilent = photosIsSilent(.zero)
+        if result.fileWasFetched, result.hasCameraMake != nil || !isSilent {
+            noteFile(of: id, came: result.hasCameraMake != nil)
+        }
         if let clock = result.clock { stagedClocks[id] = clock }
         if let origin = result.origin {
             stagedOrigins[id] = origin
@@ -812,8 +818,16 @@ extension AppModel {
         if let expression = result.expression {
             persisted.signals[id]?.expression = expression
         }
+        // Photos did not say what the file of one says that somebody may have saved.
+        let isUnjudged = result.asked.header && result.hasCameraMake == nil
+            && result.origin == nil && UnopenedFiles.shared.isFileUnheard(id)
+            && assetsByStableID[id].map(Self.wantsItsCamera) == true
         if !result.asked.words {
             // Read before, and only measured now.
+        } else if isUnjudged {
+            // Nobody sees it before that is known. The next pass asks again.
+            persisted.ioFailureReasons[id] = Self.unopenedReason
+            lesson = .refused
         } else if let words = result.words {
             persisted.signals[id]?.recognizedText = words.lines.isEmpty ? nil : words.lines
             persisted.signals[id]?.textReadLongestSide = words.longestSide
@@ -835,7 +849,7 @@ extension AppModel {
             }
         } else if result.isAway {
             // It is as good as it was, and nobody can show it now.
-            letItWait(id, wasAsked: result.fetch == .failed && !wasJustAsleep)
+            letItWait(id, wasAsked: result.fetch == .failed && !wasJustAsleep && !isSilent)
             lesson = .refused
         } else if isLeftAlone {
             // Perhaps the system took its means away. It stays unread, and is not
@@ -911,6 +925,8 @@ extension AppModel {
         let clock: Int?
         /// iCloud was asked for its file, whatever came.
         var fileWasFetched = false
+        /// It was called off before its file had said anything.
+        var fileWasLeft = false
         /// Nobody was allowed to read it now, which says nothing about it.
         let wasRefused: Bool
         /// No reader has looked at it, which says nothing about it either.
@@ -1015,6 +1031,7 @@ extension AppModel {
         // A film's is read off the film, which had to come first.
         let (probe, fileWasFetched) = asked.header && isClip
             ? await whatTheFileSays(of: id, nil, pictures) : await said
+        let fileWasLeft = asked.header && probe.hasMake == nil && Task.isCancelled
         var measured = await framing
         measured?.peopleInFilm = people ?? asked.still?.peopleInFilm
         // Behind the lock screen iOS refuses to look, and the clip is asked again. With the app
@@ -1038,13 +1055,13 @@ extension AppModel {
         return ReadPhotograph(
             assetID: id, asked: asked, words: words, whole: whole, framing: measured,
             expression: smile, hasCameraMake: probe.hasMake, origin: probe.origin,
-            clock: probe.clock, fileWasFetched: fileWasFetched,
+            clock: probe.clock, fileWasFetched: fileWasFetched, fileWasLeft: fileWasLeft,
             wasRefused: wasRefused, wasUnheard: wasUnheard, isAway: isAway, fetch: fetch
         )
     }
 
     /// What was sent for before.
-    nonisolated private static func hear<Value: Sendable>(
+    nonisolated static func hear<Value: Sendable>(
         _ sent: Task<Value, Never>
     ) async -> Value {
         await withTaskCancellationHandler {

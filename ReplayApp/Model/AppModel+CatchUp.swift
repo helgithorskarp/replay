@@ -57,11 +57,14 @@ extension AppModel {
             // New pictures of the post that was on screen.
             || persisted.checkpoint.unrankedAssetIDs?.isEmpty == false
             // Nobody answered about it. It is on the phone, and that can be made good now.
-            || lostToTheirPosts.contains { !isCopy($0) }
-            // Photos could not open it. That may have been the moment, so each start of the app
-            // asks once more.
+            || lostToTheirPosts.contains {
+                !isCopy($0) && !UnopenedFiles.shared.wasAskedInVain($0)
+            }
+            // Photos could not open it, or said nothing. That may have been the moment, so each
+            // start of the app asks once more.
             || persisted.ioFailureReasons.contains {
                 $0.value == Self.unopenedReason && !UnopenedFiles.shared.contains($0.key)
+                    && !UnopenedFiles.shared.wasAskedInVain($0.key)
             }
     }
 
@@ -91,8 +94,10 @@ extension AppModel {
         cancelPendingLibraryChange()
         if persisted.checkpoint.lastCompletedAt != nil {
             checkLibrary()
-        } else if photoLibrary.visibleAssetCount > 0 {
-            launchIndex(reason: .initial)
+        } else {
+            Task {
+                if await photoLibrary.visibleAssetCount > 0 { launchIndex(reason: .initial) }
+            }
         }
     }
 
@@ -116,8 +121,10 @@ extension AppModel {
                     || persisted.feedState.streamingReveal?.isOpen == true)
         }
         // Photos can answer with nothing right after a restart. Then the pass asks again.
-        guard isDue(), listed != nil || photoLibrary.visibleAssetCount > persisted.assets.count
-        else { return false }
+        guard isDue() else { return false }
+        if listed == nil, await photoLibrary.visibleAssetCount <= persisted.assets.count {
+            return false
+        }
         var assets = listed ?? []
         if listed == nil { assets = await photoLibrary.fetchMetadata() }
         let lookedAt = persisted.checkpoint.lastCompletedAt ?? .distantFuture
@@ -184,7 +191,7 @@ extension AppModel {
         // Nothing there at all is a selection that was emptied, or a library
         // that could not be read. Neither is a reason to take a feed apart.
         // Where there are others it was read, and these are gone.
-        if present.isEmpty, library.visibleAssetCount == 0 {
+        if present.isEmpty, await library.visibleAssetCount == 0 {
             libraryLooksEmpty = photoAuthorization == .limited
             return
         }
@@ -214,14 +221,16 @@ extension AppModel {
     /// What `question` answers, or nil once `limit` has passed. A fetch cannot
     /// be cancelled, so one that is late is left to finish by itself; a task
     /// group would wait for it.
+    ///
+    /// - Parameter stands: while it is true nobody can answer, and no time passes.
     static func answer<Value: Sendable>(
-        within limit: Duration,
+        within limit: Duration, unless stands: @escaping @Sendable () -> Bool = { false },
         _ question: @escaping @Sendable () async -> Value
     ) async -> Value? {
         let (answers, first) = AsyncStream.makeStream(of: Value?.self)
         let asking = Task { first.yield(await question()) }
         let clock = Task {
-            try? await RunningTime.pass(limit)
+            try? await RunningTime.pass(limit, unless: stands)
             first.yield(nil)
         }
         defer {
@@ -268,7 +277,7 @@ extension AppModel {
         guard !asked.isEmpty else { return }
         let present = await photoLibrary.present(among: asked)
         // Nothing there at all is a library that could not be read.
-        if present.isEmpty, photoLibrary.visibleAssetCount == 0 { return }
+        if present.isEmpty, await photoLibrary.visibleAssetCount == 0 { return }
         // Recovered meanwhile. The next arrangement may tell them.
         let back = goneWhileReading.intersection(present)
         goneWhileReading.subtract(back)

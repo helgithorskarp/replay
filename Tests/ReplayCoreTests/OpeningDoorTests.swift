@@ -161,6 +161,13 @@ struct OpeningDoorTests {
         #expect(abs(clock.waited(at: now) - 16) < 0.001)
         // Two minutes in another app.
         #expect(clock.waited(at: now + 120) < 27)
+        // Photos answers nobody for a minute, and the phone is not slow for that.
+        var stands = OpeningClock(at: 0), at = 0.0
+        for step in 0..<1_500 {
+            at += 0.05
+            _ = stands.waited(at: at, isStanding: (100..<1_300).contains(step))
+        }
+        #expect(abs(stands.waited - 15) < 0.001)
         // One that is resumed has had its patience tried already.
         var resumed = OpeningClock(at: 7, waited: door.patience)
         #expect(resumed.waited(at: 8) == door.patience + 1)

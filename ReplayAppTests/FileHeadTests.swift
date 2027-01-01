@@ -61,6 +61,20 @@ final class FileHeadTests: XCTestCase {
         XCTAssertLessThanOrEqual(endless.read, HeadReader.longest)
     }
 
+    /// The same of a file that comes in one piece.
+    func testAWholeFileSaysWhatItsPiecesSay() throws {
+        for maker in [nil, "Maker"] {
+            let plain = try picture(.jpeg, maker: maker, exposure: maker.map { _ in 0.01 })
+            let scan = try picture(.tiff, maker: maker)
+            for file in [plain, try lengthened(plain, by: 1_000_000), scan] {
+                XCTAssertEqual(HeadReader.header(of: file)?.hasMake, maker != nil)
+                XCTAssertEqual(HeadReader.header(of: file), heard(file).answer)
+            }
+        }
+        XCTAssertEqual(HeadReader.header(of: Data("no picture".utf8)), StillHeader())
+        XCTAssertNil(HeadReader.header(of: Data(count: HeadReader.usual)))
+    }
+
     func testAPhonesPhotographIsReadNoFurtherThanBefore() throws {
         for type in [UTType.jpeg, .heic] {
             let heard = heard(try picture(type, maker: "Maker", exposure: 0.01))

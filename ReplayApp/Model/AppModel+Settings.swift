@@ -94,10 +94,13 @@ extension AppModel {
     }
 
     /// On the page behind the last post while the rest is looked at. While the phone is too
-    /// hot for that nothing moves there, and the page says why.
-    func whileTheRestIsLookedAt(isStandingStill: Bool) -> String {
-        (libraryRead.map { "\($0) read.\n" } ?? "") + (isStandingStill
-            ? "Your phone is too warm right now. Manstu goes on by itself when it has cooled."
+    /// hot for that, or Photos answers nobody, nothing moves there, and the page says why.
+    func whileTheRestIsLookedAt(isStandingStill: Bool, photosIsBusy: Bool = false) -> String {
+        let read = libraryRead.map { "\($0) read.\n" } ?? ""
+        guard !isStandingStill else {
+            return read + "Your phone is too warm right now. Manstu goes on by itself when it has cooled."
+        }
+        return read + (photosIsBusy ? "Photos is busy, so this is taking a little longer."
             : "New posts appear here by themselves.")
     }
 

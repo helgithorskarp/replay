@@ -93,6 +93,69 @@ final class AccessTests: XCTestCase {
         try await phone.end()
     }
 
+    /// Photos takes its time over the list of all of them. Nobody is shown the feed of the few
+    /// only to have it taken away: the page that waits is up until the list is there. Where that
+    /// has nothing new, they have their feed.
+    func testWhileTheListOfAllIsMissingNobodyIsShownTheOldFeed() async throws {
+        for hasMore in [true, false] {
+            let (all, picked) = try await tenDays()
+            let phone = try await newPhone(with: picked, access: "limited")
+            let had = told(phone)
+            phone.model.persisted.checkpoint.lastCompletedAt = .now.addingTimeInterval(-86_400)
+            await phone.leave()
+            try await phone.end()
+            phone.listing = 10
+            // They had picked everything, and have taken one since.
+            if !hasMore { phone.takenToday = [try XCTUnwrap(all.subtracting(picked).min())] }
+            give(hasMore ? all : picked.union(phone.takenToday), "all", to: phone)
+            let opening = Task { await phone.open() }
+            try await Task.sleep(for: .seconds(5))
+            XCTAssertEqual(phone.model.phase, .indexing)
+            XCTAssertFalse(phone.model.showsTheFeed)
+            // The page says so when Photos answers nobody.
+            XCTAssertEqual(phone.model.waitLine, .reading)
+            phone.model.photosIsSilent = { _ in true }
+            try await Task.sleep(for: .seconds(3))
+            XCTAssertEqual(phone.model.waitLine, .photosIsBusy)
+            phone.model.photosIsSilent = { _ in false }
+            await opening.value
+            XCTAssertEqual(phone.model.phase, hasMore ? .indexing : .ready)
+            if !hasMore { XCTAssertTrue(told(phone).isSuperset(of: had)) }
+            phone.listing = nil
+            phone.writeLibrary()
+            await rest(phone)
+            if hasMore {
+                XCTAssertEqual(phone.model.persisted.checkpoint.scoredAssetIDs, all)
+                XCTAssertNotEqual(told(phone), had)
+            }
+            try await phone.end()
+        }
+    }
+
+    /// Somebody picks a few photographs, and Photos takes its time to say how many there are.
+    /// They wait on the page that waits, and not in front of an earth without a word. Who
+    /// picked none is told so.
+    func testWhoPickedAFewIsNotLeftWithoutAWord() async throws {
+        let (_, picked) = try await tenDays()
+        PretendPhone.removeLibraryFile()
+        PretendPhone.forgetDefaults()
+        for hasPicked in [true, false] {
+            let phone = try PretendPhone()
+            (phone.naming, phone.listing) = hasPicked ? (8, 8) : (nil, nil)
+            give(hasPicked ? picked : ["nobody"], "limited", to: phone)
+            let model = phone.model
+            model.persistence = AppPersistence(root: phone.folder)
+            let asking = Task { await model.requestPhotoPermission() }
+            try await Task.sleep(for: .seconds(4))
+            XCTAssertEqual(model.phase, hasPicked ? .indexing : .emptyLibrary)
+            await asking.value
+            model.passGeneration &+= 1
+            model.indexTask?.cancel()
+            model.pendingSaveTask?.cancel()
+            model.passWatchdogTask?.cancel()
+        }
+    }
+
     /// They left the app at a post, deleted its photographs in Photos, and iOS ended the app
     /// meanwhile. They go on at the next post, and not at the beginning of the visit.
     func testAfterAnEndTheAppGoesOnBehindAPostThatWasDeleted() async throws {

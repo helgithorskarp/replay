@@ -58,19 +58,24 @@ protocol ShareSource: Sendable {
         assetID: String, longestSide: Double, progress: @escaping Progress
     ) async throws -> CGImage
     /// When a clip was filmed, and the time zone it was filmed in.
-    func sharedDay(assetID: String) -> (date: Date, zone: TimeZone)?
+    func sharedDay(assetID: String) async -> (date: Date, zone: TimeZone)?
 }
 
 extension ShareSource {
-    func sharedDay(assetID: String) -> (date: Date, zone: TimeZone)? {
+    func sharedDay(assetID: String) async -> (date: Date, zone: TimeZone)? {
         // Without permission the question itself would bring up iOS asking for it.
-        guard [.authorized, .limited].contains(PHPhotoLibrary.authorizationStatus(for: .readWrite)),
-              let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil).firstObject,
-              let date = asset.creationDate else { return nil }
-        let zone = asset.location.map(\.coordinate).map {
-            CoreTimeZoneResolver.identifier(for: Coordinate(latitude: $0.latitude, longitude: $0.longitude))
+        guard [.authorized, .limited].contains(PHPhotoLibrary.authorizationStatus(for: .readWrite))
+        else { return nil }
+        return await LibraryLine.list {
+            guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [assetID], options: nil)
+                .firstObject, let date = asset.creationDate else { return nil }
+            let zone = asset.location.map(\.coordinate).map {
+                CoreTimeZoneResolver.identifier(
+                    for: Coordinate(latitude: $0.latitude, longitude: $0.longitude)
+                )
+            }
+            return (date, zone.flatMap(TimeZone.init(identifier:)) ?? .current)
         }
-        return (date, zone.flatMap(TimeZone.init(identifier:)) ?? .current)
     }
 }
 
@@ -201,7 +206,7 @@ actor ExportService {
             return url
         case let .clip(id):
             let clip = try await source.sharedClip(assetID: id) { progress($0 * 0.8) }
-            let day = source.sharedDay(assetID: id)
+            let day = await source.sharedDay(assetID: id)
             return try await write(clip, filmed: day, at: base) { progress(0.8 + $0 * 0.2) }
         case let .page(page):
             let image = try await draw(page, from: source) { progress($0 * 0.95) }

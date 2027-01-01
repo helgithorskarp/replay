@@ -56,11 +56,15 @@ extension AppModel {
             waitSaidFinishing = true
             Task { await FirstOpenTrace.shared.mark("wait.moment") }
         }
+        // Nobody is slow for that.
+        let photosIsSilent = photosIsSilent(.seconds(15))
+        if photosIsSilent { waitEstimate.interrupted() }
         let line = WaitLine.current(
             isFinishing: waitSaidFinishing,
             hasJustResumed: waitResumedUntil.map { $0 > .now } ?? false,
             isWarm: PhoneState.isHot,
             isStandingStill: isCoolingDown,
+            photosIsSilent: photosIsSilent,
             estimate: waitEstimate
         )
         #if DEBUG

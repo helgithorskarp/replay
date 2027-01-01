@@ -134,6 +134,12 @@ final class PhoneStateTests: XCTestCase {
         PhoneState.tell(["REPLAY_PACE": "40", "REPLAY_HEAT": "fair"])
         await wait(12, for: "and goes on") { looked(phone) > still }
         XCTAssertTrue(lastPage().hasSuffix("New posts appear here by themselves."), lastPage())
+        let whilePhotosIsSilent = phone.model.whileTheRestIsLookedAt(
+            isStandingStill: false, photosIsBusy: true
+        )
+        XCTAssertTrue(whilePhotosIsSilent.hasSuffix(
+            "Photos is busy, so this is taking a little longer."
+        ), whilePhotosIsSilent)
         try await phone.end()
     }
 

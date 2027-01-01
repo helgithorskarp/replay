@@ -44,6 +44,14 @@ final class LookLine {
         position = 0
     }
 
+    /// These were given out in vain.
+    func putBack(_ again: [String]) {
+        guard !isClosed else { return }
+        given.formUnion(ids[..<position])
+        given.subtract(again)
+        (ids, position) = (again + ids[position...], 0)
+    }
+
     /// The whole line in another order, however long it is: of those already given out it finds
     /// out when their turn comes, and not now, while a page moves.
     func reorder(_ next: [String]) {

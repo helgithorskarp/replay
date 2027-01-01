@@ -8,11 +8,14 @@ struct LoadingMorePageView: View {
     @Environment(AppModel.self) private var model
     @State private var title: String?
     @State private var isStandingStill = false
+    @State private var photosIsBusy = false
 
     var body: some View {
         MessageScreen(
             title: title ?? model.whatIsDoneBehindTheLastPost,
-            detail: model.whileTheRestIsLookedAt(isStandingStill: isStandingStill),
+            detail: model.whileTheRestIsLookedAt(
+                isStandingStill: isStandingStill, photosIsBusy: photosIsBusy
+            ),
             earth: .feed
         )
         // They come only while the phone is awake. Nobody says when the pager has come to
@@ -23,6 +26,8 @@ struct LoadingMorePageView: View {
                 let isDone = model.whatIsDoneBehindTheLastPost
                 if title != isDone { title = isDone }
                 if isStandingStill != model.isCoolingDown { isStandingStill = model.isCoolingDown }
+                let isBusy = model.photosIsSilent(.seconds(15))
+                if photosIsBusy != isBusy { photosIsBusy = isBusy }
                 try? await Task.sleep(for: .seconds(1))
             }
         }

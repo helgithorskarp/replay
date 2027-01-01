@@ -533,12 +533,18 @@ final class ComingBackTests: XCTestCase {
         }
         let films = Set(model.persisted.assets.map(\.stableID))
         model.persisted.checkpoint.scoredAssetIDs = films
+        defer { FilmMaker.nameless.withLock { $0.subtract(films) } }
         var headers: [String: Bool] = [:]
-        await model.backfillCameraHeaders(into: &headers)
-        XCTAssertTrue(headers.isEmpty)
-        XCTAssertEqual(model.filmsThatNameNobody, films)
-        // The place it stopped at is kept as long as there is one to ask.
-        model.persisted.checkpoint.cameraHeaderCursor = 1
+        // Photos has not answered about them. The place it stops at is kept as long as there
+        // is one to ask.
+        for _ in 0..<2 {
+            model.persisted.checkpoint.cameraHeaderCursor = 1
+            await model.backfillCameraHeaders(into: &headers)
+            XCTAssertTrue(headers.isEmpty)
+            XCTAssertEqual(model.persisted.checkpoint.cameraHeaderCursor, 1)
+        }
+        // Now they were opened, and said nothing.
+        FilmMaker.nameless.withLock { $0.formUnion(films) }
         await model.backfillCameraHeaders(into: &headers)
         XCTAssertEqual(model.persisted.checkpoint.cameraHeaderCursor, 0)
     }

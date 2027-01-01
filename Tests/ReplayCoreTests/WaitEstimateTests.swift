@@ -127,6 +127,12 @@ struct WaitEstimateTests {
             isFinishing: false, hasJustResumed: false, isWarm: true,
             isStandingStill: true, estimate: nearly
         ) == .warm, "nothing is left to count down while it stands still")
+        for (hasJustResumed, said) in [(false, WaitLine.photosIsBusy), (true, .finishing)] {
+            #expect(WaitLine.current(
+                isFinishing: true, hasJustResumed: hasJustResumed, isWarm: false,
+                photosIsSilent: true, estimate: nearly
+            ) == said, "nothing gets finished either, and right after a break nobody knows yet")
+        }
         var short = WaitEstimate()
         left = 400
         _ = run(&short, from: &clock, count: 200, secondsEach: 0.05, remaining: &left)

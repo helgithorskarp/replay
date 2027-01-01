@@ -170,6 +170,31 @@ final class FirstWaitTests: XCTestCase {
         try await phone.end()
     }
 
+    /// While Photos answers nobody, a new pass would ask the same and wait as well.
+    func testAPassThatWaitsForPhotosIsNotGivenUp() async throws {
+        let isRefused = OSAllocatedUnfairLock(initialState: false)
+        let phone = try await waitingPhone(isRefused: isRefused)
+        let model = phone.model
+        await until(30, "it looks") { model.isIndexing && model.rebuildsRunning == 0 }
+        func isGivenUpAfterFiveMinutes() -> Bool {
+            let pass = model.passGeneration
+            model.lastPassHeartbeat = .now - .seconds(300)
+            model.ensurePassAlive()
+            return model.passGeneration != pass
+        }
+        model.photosIsSilent = { _ in true }
+        model.updateWaitLine()
+        XCTAssertEqual(model.waitLine, .photosIsBusy)
+        XCTAssertFalse(isGivenUpAfterFiveMinutes())
+        // It answers others. This one hangs.
+        model.photosIsSilent = { _ in false }
+        model.updateWaitLine()
+        XCTAssertNotEqual(model.waitLine, .photosIsBusy)
+        XCTAssertTrue(isGivenUpAfterFiveMinutes())
+        await until(60, "a feed") { phone.look(); return model.phase == .ready }
+        try await phone.end()
+    }
+
     /// The rest of the opening's days goes in front, and no plan names those photographs. The
     /// feed waits for them, so one that was thrown away and forgotten cost the whole chapter.
     func testNothingThatWasInALaneIsForgotten() async throws {

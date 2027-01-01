@@ -324,9 +324,9 @@ extension AppModel {
     /// Beside it the posts ahead of them are read, and the feed is rebuilt now and
     /// then and only ever gets longer.
     func lookAtTheRest(passGen: Int) async -> PassInterruption? {
-        // Nobody waits any more. Where there is nothing to show they stay as they are,
-        // and that can be said at once.
-        if !posts.isEmpty { putBackWhatNobodyLookedAt() }
+        // Nobody waits any more. Where there is nothing to show those in iCloud stay as they
+        // are, and that can be said at once. What Photos said nothing about may be there now.
+        if posts.isEmpty { putBackWhatPhotosDidNotSay() } else { putBackWhatNobodyLookedAt() }
         // One moment of a clip did for the opening. The whole of it is looked at with its
         // story. Of one whose film is in iCloud there is no more to see before it is chosen.
         let glances = Set(
@@ -346,12 +346,20 @@ extension AppModel {
             "stories": Double(scan.plan.stories.count),
         ])
         async let ahead: Void = stayAhead(scan, passGen: passGen)
-        let stop = await look(
-            at: scan.line, readsHeaders: true, passGen: passGen
-        ) { done in
-            noteLooked(done: done, of: count)
-            scan.looked += 1
-            return scan.isAlone ? .atBoundary : nil
+        func lookOn() async -> PassInterruption? {
+            let left = scan.line.count
+            return await look(at: scan.line, readsHeaders: true, passGen: passGen) { done in
+                noteLooked(done: count - left + done, of: count)
+                scan.looked += 1
+                return scan.isAlone ? .atBoundary : nil
+            }
+        }
+        var stop = await lookOn()
+        // Photos may have answered nobody for minutes. Those it was asked for then come last.
+        let again = stop == nil ? putBackWhatPhotosDidNotSay(toAnybody: true) : []
+        if !again.isEmpty {
+            scan.line.putBack(again)
+            stop = await lookOn()
         }
         scan.isDone = true
         await ahead

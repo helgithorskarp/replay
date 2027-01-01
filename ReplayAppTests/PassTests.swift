@@ -2197,7 +2197,10 @@ final class PassTests: XCTestCase {
     // MARK: On the phone, and no picture of it
 
     /// Files of a test's own, in place of those of the library (`FolderPhotoLibrary`).
-    private func damage(_ ids: [String], away: [String] = []) throws {
+    private func damage(
+        _ ids: [String], away: [String] = [], unheard: [String] = [],
+        unheardAtFirst: [String] = [], previews: Double? = nil
+    ) throws {
         let folder = URL.documentsDirectory.appending(path: "test-library")
         try? FileManager.default.removeItem(at: folder)
         addTeardownBlock {
@@ -2210,7 +2213,11 @@ final class PassTests: XCTestCase {
             let name = try XCTUnwrap(id.split(separator: "/").first)
             try Data("no picture".utf8).write(to: frames.appending(path: "\(name).jpg"))
         }
-        try JSONSerialization.data(withJSONObject: ["ids": away])
+        var script: [String: Any] = [
+            "ids": away, "unheard": unheard, "unheardAtFirst": unheardAtFirst,
+        ]
+        script["previews"] = previews
+        try JSONSerialization.data(withJSONObject: script)
             .write(to: folder.appending(path: "away.json"))
     }
 
@@ -2254,6 +2261,248 @@ final class PassTests: XCTestCase {
         await ended(model)
         XCTAssertEqual(model.emptyFeed, .nothingUsable(2))
         XCTAssertFalse(model.hasDeferredFetchWork)
+    }
+
+    /// Photos said nothing about one that lies on the phone. Nobody says that it is in iCloud,
+    /// and the next pass looks at it again, without any Wi-Fi.
+    func testAPhotographPhotosWasSilentAboutIsLookedAtAgain() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, _, ids) = try await libraryModel(6)
+        model.isSceneActive = true
+        try damage([], unheard: [ids[4]])
+        forgetTheLook(at: [ids[4]], in: model)
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertNil(model.persisted.signals[ids[4]])
+        XCTAssertNotNil(model.persisted.ioFailureReasons[ids[4]])
+        XCTAssertFalse(model.isOnlyInICloud(ids[4]))
+        try damage([])
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertNotNil(model.persisted.signals[ids[4]])
+        XCTAssertNil(model.persisted.ioFailureReasons[ids[4]])
+    }
+
+    /// The same while its words are read. It is no copy either, and four of them do not mean
+    /// that iCloud is out of reach.
+    func testSilenceWhileReadingSaysNothingAboutICloud() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, _, ids) = try await libraryModel(8, read: false)
+        model.isSceneActive = true
+        let silent = Set(ids.prefix(6))
+        addTeardownBlock { silent.forEach { UnopenedFiles.shared.note($0, isUnheard: false) } }
+        let pictures = model.picturesToRead
+        model.picturesToRead.photograph = { id, mayFetch in
+            UnopenedFiles.shared.note(id, isUnheard: silent.contains(id))
+            return silent.contains(id) ? nil : await pictures.photograph(id, mayFetch)
+        }
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        let unread = silent.filter { model.persisted.signals[$0]?.textReadLongestSide == nil }
+        XCTAssertEqual(unread, silent)
+        XCTAssertEqual(silent.filter(model.isCopy), [])
+        XCTAssertEqual(silent.filter(model.isOnlyInICloud), [])
+        XCTAssertTrue(model.mayFetchToRead)
+    }
+
+    /// Photos hands out the pictures and does not say what their files say. One that somebody
+    /// may have saved is not shown before that is known, and the next pass asks again.
+    func testOneNobodyIsToldAboutIsNotShown() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, _, ids) = try await libraryModel(8, lastWasSent: true, read: false)
+        model.isSceneActive = true
+        let sent = try XCTUnwrap(ids.last), isSilent = OSAllocatedUnfairLock(initialState: true)
+        addTeardownBlock { UnopenedFiles.shared.note(sent, nil, isUnheard: false) }
+        model.picturesToRead.file = { id, _ in
+            let isUnheard = id == sent && isSilent.withLock { $0 }
+            UnopenedFiles.shared.note(id, nil, isUnheard: isUnheard)
+            return (isUnheard ? nil : true, nil, nil)
+        }
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertEqual(model.persisted.ioFailureReasons[sent], AppModel.unopenedReason)
+        XCTAssertNil(model.persisted.signals[sent]?.textReadLongestSide)
+        XCTAssertFalse(model.isOnlyInICloud(sent))
+        XCTAssertFalse(model.posts.contains { $0.orderedAssetIDs.contains(sent) })
+        XCTAssertFalse(model.isBehind, "each return would arrange the feed again")
+
+        isSilent.withLock { $0 = false }
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertNil(model.persisted.ioFailureReasons[sent])
+        XCTAssertNotNil(model.assetsByStableID[sent]?.hasCameraMetadata)
+    }
+
+    /// Who took a picture is asked of one after the other. Where Photos says nothing about three
+    /// of them, the next pass goes on behind those.
+    func testTheCamerasAreLeftForLaterWhilePhotosIsSilentAboutFiles() async throws {
+        let (model, _, ids) = try await libraryModel(8) { records in
+            for at in records.indices { records[at].hasCameraMetadata = nil }
+        }
+        defer { for id in ids { UnopenedFiles.shared.note(id, nil, isUnheard: false) } }
+        var headers: [String: Bool] = [:]
+        for id in ids { UnopenedFiles.shared.note(id, nil, isUnheard: true) }
+        await model.backfillCameraHeaders(into: &headers)
+        XCTAssertEqual(model.persisted.checkpoint.cameraHeaderCursor, 3)
+        // One that says nothing stops nobody.
+        for id in ids.dropLast() { UnopenedFiles.shared.note(id, nil, isUnheard: false) }
+        await model.backfillCameraHeaders(into: &headers)
+        XCTAssertEqual(model.persisted.checkpoint.cameraHeaderCursor, 3, "all eight were asked about")
+    }
+
+    /// A look at a photograph Photos says nothing about is let go of with its pass.
+    func testALookThatIsCalledOffWaitsForNobody() async {
+        let silent = Task<PictureLadder.Found?, Never> {
+            try? await Task.sleep(for: .seconds(15))
+            return nil
+        }
+        let look = Task {
+            await AppModel.scoreAsset(
+                sequence: 0, record: AssetRecord(stableID: "a", creationDate: .now),
+                prefetched: silent, photoLibrary: PhotoLibraryAdapter(), vision: VisionAdapter(),
+                allowNetworkFetch: false, probeProvenance: false
+            )
+        }
+        look.cancel()
+        let start = ContinuousClock.now
+        _ = await look.value
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
+    }
+
+    /// A pass that stands in a question to Photos ends when that is answered. Whoever starts over
+    /// does not wait for it.
+    func testStartingOverDoesNotWaitForPhotos() async throws {
+        let (model, _, _) = try await libraryModel(3)
+        model.passDrainCeilingSeconds = 0.3
+        model.indexTask = Task {
+            await withCheckedContinuation { answer in
+                DispatchQueue.global().asyncAfter(deadline: .now() + 6) { answer.resume() }
+            }
+        }
+        let start = ContinuousClock.now
+        await model.startOverFromScratch()
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(4))
+        XCTAssertTrue(model.persisted.feedState.queue.isEmpty)
+    }
+
+    /// Nor does the first feed that they ask for then.
+    func testTheFeedAfterStartingOverDoesNotWaitForTheOldPass() async throws {
+        let (model, phone, _) = try await libraryModel(3)
+        model.passDrainCeilingSeconds = 0.3
+        phone.listing = 15
+        phone.writeLibrary()
+        model.launchIndex(reason: .libraryChange)
+        for _ in 0..<300 where !model.isIndexing { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(model.isIndexing)
+        await model.startOverFromScratch()
+        phone.listing = nil
+        phone.writeLibrary()
+        let begun = model.passesEnteredThisProcess
+        model.launchIndex(reason: .initial)
+        for _ in 0..<300 where model.passesEnteredThisProcess == begun {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(model.passesEnteredThisProcess, begun + 1)
+        model.indexTask?.cancel()
+        await model.indexTask?.value
+    }
+
+    /// Photos hands out the picture in front of a film and says nothing about the film. What
+    /// happens in it cannot be seen there, so it is looked at again.
+    func testAFilmPhotosWasSilentAboutIsNotJudgedByItsFirstPicture() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        PretendPhone.removeLibraryFile()
+        let film = await PhotoLibraryAdapter().fetchMetadata()
+            .first { $0.mediaType == .video && $0.duration < 20 }
+        let (model, phone, ids) = try await libraryModel(4)
+        guard let film else { throw XCTSkip("there is no film here") }
+        phone.inLibrary = Set(ids + [film.stableID])
+        phone.writeLibrary()
+        model.isSceneActive = true
+        try damage([], unheard: [film.stableID], previews: 480)
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertNil(model.persisted.signals[film.stableID])
+        XCTAssertEqual(model.persisted.ioFailureReasons[film.stableID], AppModel.unopenedReason)
+        XCTAssertFalse(model.isOnlyInICloud(film.stableID))
+        try damage([])
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertNotNil(model.persisted.signals[film.stableID])
+    }
+
+    /// The same of one in front of which a small copy came. Nobody knows that it is in iCloud.
+    func testWhereOnlyASmallCopyCameNobodySaysItIsInICloud() async throws {
+        let (model, _, ids) = try await libraryModel(2)
+        defer { UnopenedFiles.shared.note(ids[0], isUnheard: false) }
+        UnopenedFiles.shared.note(ids[0], isUnheard: true)
+        for id in ids { model.noteLooked(at: id, isCopy: true) }
+        XCTAssertEqual(ids.filter(model.isCopy), [ids[1]])
+    }
+
+    /// Photos handed out nothing while the first feed was made, and nothing can be shown. It may
+    /// be there now, and nobody is told that there is nothing to show before it was asked again.
+    func testALibraryPhotosWasSilentAboutIsLookedAtOnceMore() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, _, ids) = try await libraryModel(6)
+        addTeardownBlock { ids.forEach { UnopenedFiles.shared.note($0, isUnheard: false) } }
+        forgetTheLook(at: ids, in: model)
+        model.persisted.checkpoint.lastCompletedAt = nil
+        for id in ids {
+            UnopenedFiles.shared.note(id, isUnheard: true)
+            model.persisted.checkpoint.scoredAssetIDs.insert(id)
+            model.persisted.ioFailureReasons[id] = AppModel.unopenedReason
+        }
+        let stop = await model.lookAtTheRest(passGen: model.passGeneration)
+        XCTAssertNil(stop)
+        XCTAssertEqual(ids.filter { model.persisted.signals[$0] == nil }, [])
+        XCTAssertTrue(model.persisted.ioFailureReasons.isEmpty)
+    }
+
+    /// Photos answers nobody while the rest is looked at, for longer than anybody waits. Those it
+    /// was asked for then are asked for once more at the end. One that is silent by itself is not.
+    func testWhatWasGivenUpInASilenceIsAskedForAtTheEnd() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        for isSilent in [true, false] {
+            let (model, _, ids) = try await libraryModel(isSilent ? 6 : 8)
+            let silent = ids[1]
+            addTeardownBlock { UnopenedFiles.shared.note(silent, isUnheard: false) }
+            try damage([], unheardAtFirst: [silent])
+            forgetTheLook(at: [silent], in: model)
+            model.persisted.checkpoint.lastCompletedAt = nil
+            var waiting: Int?
+            if isSilent {
+                waiting = LibraryPulse.pictures.asks()
+                for _ in 0..<300 where !LibraryPulse.pictures.isSilent {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+            }
+            let stop = await model.lookAtTheRest(passGen: model.passGeneration)
+            if let waiting {
+                LibraryPulse.pictures.ends(waiting)
+                LibraryPulse.pictures.hears()
+            }
+            XCTAssertNil(stop)
+            XCTAssertEqual(model.persisted.signals[silent] != nil, isSilent)
+            XCTAssertEqual(model.persisted.ioFailureReasons[silent] == nil, isSilent)
+        }
+    }
+
+    /// Some were waiting for iCloud because Photos was silent about their small copies. When the
+    /// rest is looked at they are there again, and the others go on waiting.
+    func testWhatPhotosWasSilentAboutIsPutBackForTheRest() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, _, ids) = try await libraryModel(3)
+        defer { UnopenedFiles.shared.note(ids[0], .small, isUnheard: false) }
+        UnopenedFiles.shared.note(ids[0], .small, isUnheard: true)
+        forgetTheLook(at: Array(ids.prefix(2)), in: model)
+        for id in ids.prefix(2) {
+            model.persisted.checkpoint.scoredAssetIDs.insert(id)
+            model.persisted.ioFailureReasons[id] = AppModel.unopenedReason
+        }
+        model.putBackWhatNobodyLookedAt()
+        XCTAssertFalse(model.persisted.checkpoint.scoredAssetIDs.contains(ids[0]))
+        XCTAssertTrue(model.persisted.checkpoint.scoredAssetIDs.contains(ids[1]))
     }
 
     /// An earlier version wrote it down as waiting in iCloud. And one that can be opened again

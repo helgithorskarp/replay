@@ -178,7 +178,8 @@ final class AppModel {
     nonisolated static let deferredFetchReason = "deferred-until-wifi-and-power"
     /// It was asked for over Wi-Fi and did not come.
     nonisolated static let failedFetchReason = "local-bytes-unavailable-offline"
-    /// It is on the phone and does not open (`UnopenedFiles`). No Wi-Fi helps with that.
+    /// It is on the phone and does not open, or Photos said nothing about it
+    /// (`UnopenedFiles`). No Wi-Fi helps with that.
     nonisolated static let unopenedReason = "could-not-be-opened"
     /// The photograph is on the phone and looking at it went wrong.
     nonisolated static let failedLookReason = "could-not-be-looked-at"
@@ -217,10 +218,6 @@ final class AppModel {
     /// pass has asked for. See `mayFetchItsFile`.
     @ObservationIgnored var filesToRead = FetchesToRead()
     @ObservationIgnored var askedForTheirFile: Set<String> = []
-    /// Films that were asked who made them and named nobody. One that only iCloud has, or of a
-    /// phone that writes its version and not its name, says the same every time. Once is
-    /// enough until the app is started again.
-    @ObservationIgnored var filmsThatNameNobody: Set<String> = []
     /// Only the tests put in another one.
     @ObservationIgnored var vision = VisionAdapter()
     /// And here another photo library.
@@ -856,7 +853,24 @@ final class AppModel {
         case .denied, .restricted:
             phase = .permissionDenied
         case .authorized, .limited:
-            await beginAgainWithAll()
+            let begins = Task { await self.beginAgainWithAll() }
+            if await Self.answer(within: .seconds(4), { await begins.value }) == nil {
+                // Photos takes long to say what there is now. Nobody is shown the feed of the
+                // few only to have it taken away, so the page that waits is up.
+                phase = .indexing
+                let isSilent = photosIsSilent
+                // No pass is at work that would say what the page waits for.
+                let tells = Task { [weak self] in
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: .seconds(2))
+                        self?.updateWaitLine()
+                    }
+                }
+                _ = await Self.answer(
+                    within: LibraryPulse.longest, unless: { isSilent(.zero) }
+                ) { await begins.value }
+                tells.cancel()
+            }
             await openLibrary()
         @unknown default:
             phase = .permissionDenied
@@ -878,8 +892,11 @@ final class AppModel {
             // A cancelled limited-access chooser still resolves to `.limited`. With no
             // asset visible, go straight to the screen that offers the chooser again
             // instead of indexing an empty selection. Only `.limited` is checked: an empty
-            // library under full access is a different state.
-            if status == .limited, photoLibrary.visibleAssetCount == 0 {
+            // library under full access is a different state. While Photos does not say how
+            // many there are, somebody would look at a page without a word.
+            let library = photoLibrary
+            if status == .limited,
+               await Self.answer(within: .seconds(2), { await library.visibleAssetCount }) == 0 {
                 phase = .emptyLibrary
                 await persistNow()
                 return
@@ -1000,11 +1017,11 @@ final class AppModel {
         await FirstOpenTrace.shared.mark("metadata.done", [
             "assets": Double(assets.count),
         ])
+        if Task.isCancelled || passGen != passGeneration { return }
         // Up to here an identical launch is the same request; a change that arrives
         // after this is one the pass will not see. See `PassLaunchGate`.
         passHasReadTheLibrary = true
         notePassHeartbeat()
-        if Task.isCancelled || passGen != passGeneration { return }
 
         // An empty fetch must not destroy an existing index. Permission revoked while
         // the app was alive, an emptied limited selection or a Photos database that is
@@ -1015,7 +1032,7 @@ final class AppModel {
             // With full access an empty answer is asked twice.
             if photoAuthorization == .authorized {
                 try? await Task.sleep(for: .seconds(2))
-                if photoLibrary.visibleAssetCount > 0 {
+                if await photoLibrary.visibleAssetCount > 0 {
                     retainPendingIndexReason(reason)
                     return
                 }
@@ -1409,9 +1426,10 @@ final class AppModel {
     /// the night back while it runs, so it ends, and this one goes on from where it was.
     func nightPass() -> Task<Void, Never> {
         let standing = isIndexing ? abandonPass() : nil
+        let patience: Duration = .seconds(passDrainCeilingSeconds)
         let pass = Task { [weak self] in
             if let standing {
-                _ = await Self.answer(within: .seconds(Self.passDrainCeilingSeconds)) {
+                _ = await Self.answer(within: patience) {
                     await standing.value
                 }
             }
@@ -1462,7 +1480,7 @@ final class AppModel {
         // the ordinary relaunch below takes over, and the late handoff stands down.
         if passHandoffTask != nil,
            let startedAt = passHandoffStartedAt,
-           ContinuousClock.now - startedAt < .seconds(Self.passDrainCeilingSeconds) {
+           ContinuousClock.now - startedAt < .seconds(passDrainCeilingSeconds) {
             declined += 8
         }
         guard declined == 0 else {
@@ -1485,11 +1503,13 @@ final class AppModel {
             }
             launchIndex(reason: .initial)
         } else if let heartbeat = lastPassHeartbeat, rebuildsRunning == 0,
-                  ContinuousClock.Instant.now - heartbeat > .seconds(120) {
+                  ContinuousClock.Instant.now - heartbeat > .seconds(120),
+                  !photosIsSilent(.seconds(30)) {
             // Every long stage calls `notePassHeartbeat`, so two minutes of silence is a
             // hang. Only an arrangement says nothing for as long as it takes, which for tens
             // of thousands of photographs can be more on an older phone. It waits for nobody,
-            // so it cannot hang, and begun again it would take as long again.
+            // so it cannot hang, and begun again it would take as long again. While Photos
+            // answers nobody, a new pass would ask the same and wait as well.
             // The replacement is launched only after `await`ing the old pass, as
             // `startOverFromScratch` does. If that never returns, the ordinary relaunch can
             // take over, and the cause-8 check above holds it off until then.
@@ -1568,7 +1588,10 @@ final class AppModel {
                     self.passWatchdogTask = nil
                     return
                 }
-                if self.isSceneActive { self.ensurePassAlive() }
+                guard self.isSceneActive else { continue }
+                // Nobody else says it while Photos answers nothing.
+                if self.phase == .indexing { self.updateWaitLine() }
+                self.ensurePassAlive()
             }
         }
     }
@@ -1626,7 +1649,9 @@ final class AppModel {
         while let task = indexTask {
             indexTask = nil
             task.cancel()
-            await task.value
+            // One that stands in a question to Photos ends when that is answered, and no
+            // sooner. The next generation stops it touching anything then.
+            _ = await Self.answer(within: .seconds(passDrainCeilingSeconds)) { await task.value }
             // The pass's defer may have relaunched into `indexTask`; the
             // loop drains whatever it finds until none remains.
             pendingIndexReason = nil
@@ -1639,8 +1664,10 @@ final class AppModel {
         onScreenPostID = nil
         readerIsAtTheEnd = false
         // Whatever was started beside the pass (the globe's stories) reads this
-        // before it writes anything down.
+        // before it writes anything down. So does a pass that still stands in a question
+        // to Photos, and it will not say that it has ended.
         passGeneration &+= 1
+        isIndexing = false
         playback.stop()
         photoLibrary.stopFetchingAhead()
         photoLibrary.setSiblingFallbacks([:])
@@ -1896,10 +1923,11 @@ final class AppModel {
     /// `false` counts against a photograph.
     func backfillCameraHeaders(into updates: inout [String: Bool]) async {
         retireStaleVideoCameraHeaders()
+        let nameless = FilmMaker.nameless.withLock { $0 }
         let unresolved = persisted.assets.filter { record in
             record.hasCameraMetadata == nil
                 && updates[record.stableID] == nil
-                && !filmsThatNameNobody.contains(record.stableID)
+                && !nameless.contains(record.stableID)
                 && persisted.checkpoint.scoredAssetIDs.contains(record.stableID)
         }
         guard !unresolved.isEmpty else {
@@ -1913,9 +1941,10 @@ final class AppModel {
         // is approximate. What matters is that consecutive passes start in different
         // places.
         var index = (persisted.checkpoint.cameraHeaderCursor ?? 0) % unresolved.count
-        var attempts = 0
+        var attempts = 0, unheard = 0
+        // Where Photos says nothing about one after the other, the next pass asks for the rest.
         while attempts < Self.cameraHeaderBackfillBudget,
-              attempts < unresolved.count {
+              attempts < unresolved.count, unheard < 3 {
             if Task.isCancelled || oldReadingsShouldYield { break }
             let record = unresolved[index]
             index = (index + 1) % unresolved.count
@@ -1925,11 +1954,10 @@ final class AppModel {
             notePassHeartbeat()
             // Everything the file says, not the camera alone: once the header
             // counts as read, nobody opens it again to ask who made it.
-            let probe = await photoLibrary.provenanceProbe(assetID: record.stableID)
+            let probe = await photoLibrary.provenanceProbe(assetID: record.stableID, isNeeded: true)
+            unheard = UnopenedFiles.shared.isFileUnheard(record.stableID) ? unheard + 1 : 0
             if let hasMake = probe.hasMake {
                 updates[record.stableID] = hasMake
-            } else if record.mediaType == .video {
-                filmsThatNameNobody.insert(record.stableID)
             }
             if let origin = probe.origin { stagedOrigins[record.stableID] = origin }
             if let clock = probe.clock { stagedClocks[record.stableID] = clock }
@@ -2071,12 +2099,15 @@ final class AppModel {
                 // downloaded, so no post is made of it. A clip holds one lane of the
                 // group, and its frames stay serial in `scoreVideo` because they share one
                 // `AVAssetImageGenerator`.
+                // One that Photos was silent about may lie on the phone. Judged by its poster it
+                // would count as known.
                 if let film = await photoLibrary.localAVAsset(assetID: assetID) {
                     analysis = try await vision.scoreVideo(
                         assetID: assetID, asset: film, isGlance: glancesAtClips
                     )
                     isCopy = false
                 } else if !isTooLongToFetch(record), !leavesCopies,
+                          !UnopenedFiles.shared.isUnheard(assetID),
                           let poster = await photoLibrary.pictureToJudge(
                     assetID: assetID, allowNetwork: allowNetworkFetch
                 ) {
@@ -2094,7 +2125,7 @@ final class AppModel {
                 let fetchWaitStart = ContinuousClock.now
                 let fetched: PictureLadder.Found?
                 if let prefetched {
-                    fetched = await prefetched.value
+                    fetched = await hear(prefetched)
                 } else {
                     fetched = await photoLibrary.pictureToJudge(
                         assetID: assetID, allowNetwork: allowNetworkFetch
@@ -2130,7 +2161,8 @@ final class AppModel {
             let reason = allowNetworkFetch || isTooLongToFetch(record)
                 ? failedFetchReason : deferredFetchReason
             return outcome(
-                failureReason: UnopenedFiles.shared.contains(assetID) ? unopenedReason : reason,
+                failureReason: UnopenedFiles.shared.contains(assetID)
+                    || UnopenedFiles.shared.isPartUnheard(assetID) ? unopenedReason : reason,
                 visionDuration: visionStart.duration(to: .now)
             )
         } catch {
@@ -2997,6 +3029,8 @@ final class AppModel {
     /// whole-roll re-plan in the trace, and tells work begun earlier to stop.
     @ObservationIgnored var timesWiped = 0
     @ObservationIgnored var lastPassHeartbeat: ContinuousClock.Instant?
+    /// Whether Photos has answered nobody for so long, though somebody waits.
+    @ObservationIgnored var photosIsSilent: @Sendable (Duration) -> Bool = LibraryPulse.isSilent
     @ObservationIgnored var passWatchdogTask: Task<Void, Never>?
     /// The watchdog's relaunch in progress: the abandoned pass has been cancelled
     /// and is being awaited, and no replacement may start until it has left. See
@@ -3009,7 +3043,7 @@ final class AppModel {
     /// How long a cancelled pass is given to stop before the watchdog relaunches
     /// over it. A healthy drain is one stage long. Waiting forever would leave a
     /// session with no pass at all.
-    nonisolated private static let passDrainCeilingSeconds: Double = 45
+    @ObservationIgnored var passDrainCeilingSeconds: Double = 45
 
     /// Called by every long stage of a pass when it makes progress: an asset
     /// committed, a Core stage finished, a frame read. It means the pass got

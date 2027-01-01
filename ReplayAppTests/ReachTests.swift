@@ -403,30 +403,33 @@ final class ReachTests: XCTestCase {
         XCTAssertTrue(model.mayFetchToRead)
     }
 
-    /// Its words are read, and its file is still coming when nobody waits any more. That may
-    /// say that no camera took it, so it is not among what the feed opens with.
+    /// Its words are read, and its file is still coming when nobody waits any more, or Photos has
+    /// not said yet what the one on the phone says. That may be that no camera took it, so it is
+    /// not among what the feed opens with.
     @MainActor
     func testAPictureWhoseFileWasCalledOffIsNotShownUnasked() async {
-        DeferredFetchGate.shared.pretended = Self.home
-        let ids = ["a", "b", "c", "d"]
-        let model = makeModel(ids, copies: [], cloud: Cloud(), sent: ["d"])
-        model.waitIsFinishing = true
-        model.picturesToRead = Self.pictures(whoseFilesTake: .seconds(20))
-        let start = ContinuousClock.now
-        _ = await model.read(
-            ids, width: { 4 }, isOutdated: { ContinuousClock.now - start > .seconds(2) },
-            passGen: model.passGeneration
-        )
-        XCTAssertLessThan(ContinuousClock.now - start, .seconds(10))
-        XCTAssertEqual(model.clearedDepth(of: ids.map(Self.post), isNew: true), 3)
-        XCTAssertNil(model.persisted.ioFailureReasons["d"])
+        for isHere in [false, true] {
+            DeferredFetchGate.shared.pretended = isHere ? Self.underground : Self.home
+            let ids = ["a", "b", "c", "d"]
+            let model = makeModel(ids, copies: [], cloud: Cloud(), sent: ["d"])
+            model.waitIsFinishing = true
+            model.picturesToRead = Self.pictures(whoseFilesTake: .seconds(20), areHere: isHere)
+            let start = ContinuousClock.now
+            _ = await model.read(
+                ids, width: { 4 }, isOutdated: { ContinuousClock.now - start > .seconds(2) },
+                passGen: model.passGeneration
+            )
+            XCTAssertLessThan(ContinuousClock.now - start, .seconds(10))
+            XCTAssertEqual(model.clearedDepth(of: ids.map(Self.post), isNew: true), 3)
+            XCTAssertNil(model.persisted.ioFailureReasons["d"])
 
-        // Behind the feed it is asked again, and answers.
-        model.waitIsFinishing = false
-        model.picturesToRead = Self.pictures(whoseFilesTake: .zero)
-        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
-        XCTAssertEqual(camera(of: "d", in: model), false)
-        XCTAssertEqual(model.posts.map(\.id), ["post-a", "post-b", "post-c"])
+            // Behind the feed it is asked again, and answers.
+            model.waitIsFinishing = false
+            model.picturesToRead = Self.pictures(whoseFilesTake: .zero, areHere: isHere)
+            await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+            XCTAssertEqual(camera(of: "d", in: model), false)
+            XCTAssertEqual(model.posts.map(\.id), ["post-a", "post-b", "post-c"])
+        }
     }
 
     /// Whether there is enough to begin with is asked while they are read, and the feed is only
@@ -451,14 +454,16 @@ final class ReachTests: XCTestCase {
     }
 
     /// Everything is on the phone but the files that say who took it. None names a camera.
-    private static func pictures(whoseFilesTake time: Duration) -> PicturesToRead {
+    private static func pictures(
+        whoseFilesTake time: Duration, areHere: Bool = false
+    ) -> PicturesToRead {
         PicturesToRead(
             photograph: { _, _ in
                 VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: false) }
             },
             film: { _, _ in nil }, copy: { _, _ in VisionAdapter.blankPicture() },
             file: { _, mayFetch in
-                guard mayFetch else { return (nil, nil, nil) }
+                guard mayFetch || areHere else { return (nil, nil, nil) }
                 do { try await Task.sleep(for: time) } catch { return (nil, nil, nil) }
                 return (false, nil, nil)
             }
@@ -859,6 +864,27 @@ final class ReachTests: XCTestCase {
             asked, FetchesToRead.failedInARow + PicturesToRead.onTheirWay
                 + DeviceFeedDefaults.visionScoringWidth
         )
+    }
+
+    /// What was on its way out of iCloud when Photos fell silent does not come either. iCloud is
+    /// not to blame for that, so neither pictures nor files are given up for it.
+    @MainActor
+    func testASilenceOfPhotosSaysNothingAboutICloud() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        let ids = (0..<8).map { "sent-\($0)" }
+        for isSilent in [true, false] {
+            let model = makeModel(
+                ids, copies: Set(ids), cloud: Cloud(missing: Set(ids)), sent: Set(ids)
+            )
+            model.photosIsSilent = { _ in isSilent }
+            model.beginPassForTesting()
+            _ = await model.read(ids, width: { 4 }, passGen: model.passGeneration)
+            let reason = isSilent ? AppModel.deferredFetchReason : AppModel.failedFetchReason
+            XCTAssertEqual(model.persisted.ioFailureReasons[ids[0]], reason)
+            XCTAssertEqual(model.fetchesToRead.connectionIsDead, !isSilent)
+            XCTAssertEqual(model.filesToRead.connectionIsDead, !isSilent)
+            XCTAssertEqual(model.mayFetchItsFile(ids[0]), isSilent)
+        }
     }
 
     /// The feed was arranged before that was known. It is arranged again, and until then

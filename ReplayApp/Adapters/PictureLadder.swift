@@ -93,6 +93,7 @@ final class PictureWays: Sendable {
         var tooSmall: [Int: Int] = [:]
         var silent = 0
         var silentInARow = 0
+        var lastSilence: ContinuousClock.Instant?
     }
 
     private struct State {
@@ -107,16 +108,23 @@ final class PictureWays: Sendable {
     static let fruitless = 48
     /// So many questions in a row that were never answered. Each cost its patience.
     static let silences = 3
+    /// Then it is asked again after this long. Photos may only have been busy.
+    static let rest: Duration = .seconds(60)
 
-    /// The first and the last are always asked. One that has never brought anything
-    /// is not asked about every photograph of a large library.
-    func isWorthAsking(_ way: PictureWay) -> Bool {
-        if way == .local || way == .network { return true }
+    /// The first and the last are always asked, and so is one that has brought something. One
+    /// that never has is not asked about every photograph of a large library.
+    func isWorthAsking(_ way: PictureWay, at now: ContinuousClock.Instant = .now) -> Bool {
+        if way == .local || way == .network || hasBrought(way) { return true }
         return state.withLock { state in
             guard let count = state.counts[way] else { return true }
-            return count.silentInARow < Self.silences
-                && (count.asked < Self.fruitless || !count.sides.isEmpty)
+            let hasRested = count.lastSilence.map { now - $0 > Self.rest } ?? true
+            return (count.silentInARow < Self.silences || hasRested) && count.asked < Self.fruitless
         }
+    }
+
+    /// Something large enough, since the app was opened.
+    func hasBrought(_ way: PictureWay) -> Bool {
+        state.withLock { $0.counts[way]?.sides.isEmpty == false }
     }
 
     func note(_ way: PictureWay, picture: CGImage?, isEnough: Bool, wasSilent: Bool) {
@@ -126,7 +134,10 @@ final class PictureWays: Sendable {
             var count = state.counts[way] ?? Count()
             count.asked += 1
             count.silentInARow = wasSilent && !isEnough ? count.silentInARow + 1 : 0
-            if wasSilent { count.silent += 1 }
+            if wasSilent {
+                count.silent += 1
+                count.lastSilence = .now
+            }
             if let side, isEnough {
                 count.sides[side, default: 0] += 1
             } else if let side {
@@ -178,14 +189,49 @@ final class PictureWays: Sendable {
 }
 
 /// Photographs and films on this phone that Photos says it cannot open. Of one that is in iCloud
-/// it says that. If it says anything else, no Wi-Fi brings it. If it says nothing, nobody knows,
-/// and the photograph waits like one in iCloud.
+/// it says that. If it says anything else, no Wi-Fi brings it. If it says nothing, nobody knows
+/// (`isUnheard`), and it is asked again.
 final class UnopenedFiles: Sendable {
     static let shared = UnopenedFiles()
 
     private let damaged = OSAllocatedUnfairLock(initialState: Set<String>())
+    /// The ways in which one was asked for and Photos said nothing, nil for what its file says,
+    /// and whether it answered others at the time.
+    private let unheard = OSAllocatedUnfairLock(initialState: [String: [PictureWay?: Bool]]())
 
     func contains(_ id: String) -> Bool { damaged.withLock { $0.contains(id) } }
+
+    /// Whether Photos said nothing at all when it was asked for the original on this phone.
+    func isUnheard(_ id: String) -> Bool { unheard.withLock { $0[id]?[.local] != nil } }
+
+    /// Whether it did when it was asked for that, or for a small copy in a way that brings them.
+    /// So nobody knows what there is of it on this phone.
+    func isPartUnheard(_ id: String) -> Bool {
+        unheard.withLock { $0[id]?.keys.contains { $0 != nil } == true }
+    }
+
+    /// Whether nobody was told what the file of one on this phone says, though it was wanted.
+    func isFileUnheard(_ id: String) -> Bool {
+        unheard.withLock { $0[id]?.keys.contains(nil) == true }
+    }
+
+    /// Whether nothing was said about this one alone. Each start of the app asks once more. One
+    /// that was given up while Photos answered nobody has not really been asked yet.
+    func wasAskedInVain(_ id: String) -> Bool {
+        unheard.withLock { $0[id]?.values.allSatisfy { $0 } == true }
+    }
+
+    /// - Parameter way: nil is what its file says.
+    /// - Parameter wasSilent: whether nobody else was answered either.
+    func note(
+        _ id: String, _ way: PictureWay? = .local, isUnheard: Bool, wasSilent: Bool = false
+    ) {
+        unheard.withLock { unheard in
+            var ways = unheard[id] ?? [:]
+            if isUnheard { ways.updateValue(!wasSilent, forKey: way) } else { ways.removeValue(forKey: way) }
+            unheard[id] = ways.isEmpty ? nil : ways
+        }
+    }
 
     /// What came of asking for the original without the network, or that iCloud had it.
     ///
@@ -248,14 +294,14 @@ struct PictureLadder: Sendable {
 extension LibraryRequest where Value == CGImage {
     /// The largest picture of all that come.
     static func largest(
-        patience: Duration, atMost: Duration? = nil, of own: Int,
+        patience: Duration, atMost: Duration? = nil, of own: Int, isFar: Bool = false,
         _ question: (@escaping @Sendable (Answer) -> Void) -> @Sendable () -> Void
     ) async -> Outcome {
         await ask(
             patience: patience, atMost: atMost,
             isBetter: { $0.width * $0.height > $1.width * $1.height },
             isEnough: { JudgedPicture.isEnough($0, of: own) },
-            question
+            isFar: isFar, question
         )
     }
 }

@@ -224,8 +224,9 @@ public struct OpeningClock: Sendable {
         self.waited = waited
     }
 
-    public mutating func waited(at now: TimeInterval) -> TimeInterval {
-        waited += min(max(0, now - last), Self.longestPause)
+    /// - Parameter isStanding: nothing can be done at the moment, and not for the phone's sake.
+    public mutating func waited(at now: TimeInterval, isStanding: Bool = false) -> TimeInterval {
+        if !isStanding { waited += min(max(0, now - last), Self.longestPause) }
         last = now
         return waited
     }

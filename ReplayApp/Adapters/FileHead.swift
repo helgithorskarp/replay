@@ -2,6 +2,7 @@ import AVFoundation
 import ImageIO
 import Photos
 import ReplayCore
+import os
 
 /// What the head of a still's file says about who made it.
 struct StillHeader: Equatable, Sendable {
@@ -76,6 +77,12 @@ final class HeadReader: @unchecked Sendable {
     private let resume: (StillHeader?) -> Void
     init(resume: @escaping (StillHeader?) -> Void) { self.resume = resume }
 
+    /// What a file says that came in one piece.
+    static func header(of whole: Data) -> StillHeader? {
+        // A small file that arrived without an answer is one that says nothing.
+        StillHeader(whole) ?? (whole.count < usual ? StillHeader() : nil)
+    }
+
     private func finish(_ header: StillHeader?) -> Bool {
         finished = true
         (data, aside) = (Data(), nil)
@@ -120,8 +127,7 @@ final class HeadReader: @unchecked Sendable {
         guard !finished else { return }
         guard error == nil, let whole = aside.map({ Self.mapped($0, count) }) ?? data
         else { _ = finish(soFar); return }
-        // A small file that arrived without an answer is one that says nothing.
-        _ = finish(StillHeader(whole) ?? (count < Self.usual ? StillHeader() : soFar))
+        _ = finish(Self.header(of: whole) ?? soFar)
     }
 
     /// Where a TIFF says its directory is, which can be behind fifty megabytes of pixels.
@@ -152,6 +158,11 @@ final class HeadReader: @unchecked Sendable {
 
 /// Who a film says recorded it.
 enum FilmMaker {
+    /// Films that were asked who made them and named nobody. One that only iCloud has, or of a
+    /// phone that writes its version and not its name, says the same every time. Once is
+    /// enough until the app is started again.
+    static let nameless = OSAllocatedUnfairLock(initialState: Set<String>())
+
     /// Nil where nobody can tell: a phone with Android need not write its name, but it
     /// writes its version, and so does everything else that makes a film there.
     static func isNamed(in film: AVAsset) async -> Bool? {
