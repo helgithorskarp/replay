@@ -304,8 +304,6 @@ final class StillMomentTests: XCTestCase {
         let view = try XCTUnwrap(still("lake")), frame = view.convert(view.bounds, to: nil)
         let begins = try await until(3) { self.isMoving(view) }
         XCTAssertTrue(begins)
-        // Until the system has heard of the move, the layer says where it will end.
-        CATransaction.flush()
         XCTAssertEqual(size(view), 1.05, accuracy: 0.002, "from where it stood")
         var last = CGFloat(2)
         while isMoving(view) {
@@ -328,6 +326,27 @@ final class StillMomentTests: XCTestCase {
             if let view = still("lake") { XCTAssertEqual(size(view), 1) }
             try await Task.sleep(for: .milliseconds(40))
         }
+    }
+
+    /// The system lets a move begin some milliseconds after it has heard of it. Whoever touches
+    /// the page before that finds the photograph where it stood, and not at the end of its way.
+    func testTheMoveBeginsWhereThePhotographStood() async throws {
+        try await open([
+            Photograph(id: "first", kind: .livePhoto), Photograph(id: "lake", framing: Self.measured),
+        ])
+        try turn(to: 1)
+        let begins = try await until(3) { self.isMoving(self.still("lake")) }
+        XCTAssertTrue(begins)
+        let view = try XCTUnwrap(still("lake")), layer = view.picture.layer
+        CATransaction.flush()
+        let begin = try XCTUnwrap(layer.animation(forKey: "settle")).beginTime
+        layer.speed = 0
+        layer.timeOffset = begin - 0.005
+        CATransaction.flush()
+        XCTAssertEqual(size(view), 1.05, accuracy: 0.002)
+        view.touch = .pinched
+        XCTAssertFalse(isMoving(view))
+        XCTAssertEqual(size(view), 1.05, accuracy: 0.002, "two fingers keep it where they met it")
     }
 
     /// Nothing moves on a page that is not on the glass, and it is found at rest there.

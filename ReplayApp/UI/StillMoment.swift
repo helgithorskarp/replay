@@ -157,6 +157,10 @@ final class StillMomentView: LiveMomentView {
             CAMediaTimingFunction(controlPoints: 0.35, 0, motion.times.count > 2 ? 0.45 : 0.2, 1)
         }
         move.duration = motion.seconds
+        // By itself it begins some milliseconds later, and a touch before that would find the
+        // photograph at the end of its way.
+        move.beginTime = picture.layer.convertTime(CACurrentMediaTime(), from: nil)
+        move.fillMode = .backwards
         picture.layer.add(move, forKey: "settle")
     }
 
