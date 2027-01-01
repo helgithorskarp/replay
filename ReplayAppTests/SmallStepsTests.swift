@@ -249,6 +249,34 @@ final class SmallStepsTests: XCTestCase {
         XCTAssertEqual(model.onScreenPostID, "x1")
     }
 
+    /// Somebody flicks on and on, and no page comes to rest. The next swipe goes along the feed as
+    /// it is now, or what stands between would be counted as seen.
+    func testWhoeverFlicksOnGoesAlongTheNewFeed() async throws {
+        let model = model(story(14), finished: false, promised: 9)
+        let window = try open(model)
+        try await turn(to: 8, in: window, of: model)
+        let feed = try XCTUnwrap(pager(in: window)), height = feed.bounds.height
+        Drag.isOn = true
+        feed.delegate?.scrollViewWillBeginDragging?(feed)
+        feed.contentOffset.y = height * 8.4
+        // The one after the next stands further down now.
+        model.persisted.feedState.queue = story(10) + ["x1", "x2", "x3", "p10", "p11"].map { post($0) }
+        model.publishPersistedState()
+        let isTheirs = try await until { feed.numberOfItems(inSection: 0) == 16 }
+        XCTAssertTrue(isTheirs)
+        XCTAssertEqual(feed.contentOffset.y, height * 8.4, accuracy: 0.5, "nothing moves under the finger")
+
+        feed.delegate?.scrollViewWillBeginDragging?(feed)
+        feed.contentOffset.y = height * 9.2
+        XCTAssertEqual(promised(model), (0..<10).map { "p\($0)" } + ["x1"])
+        feed.contentOffset.y = height * 10
+        Drag.isOn = false
+        feed.delegate?.scrollViewDidEndDecelerating?(feed)
+        let hasLanded = try await until { model.onScreenPostID == "x1" }
+        XCTAssertTrue(hasLanded)
+        XCTAssertEqual(page(in: window), 10)
+    }
+
     /// The photograph is in the post above as well, and both go.
     func testNeverShowGoesToThePostThatCameNext() async throws {
         var posts = story(5)

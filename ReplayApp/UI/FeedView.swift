@@ -781,7 +781,7 @@ struct FeedPagerView: UIViewRepresentable {
         // the reader is: a republished feed keeps the reader's page by its ID. The
         // binding is followed only when it matches neither this coordinator's record
         // nor the offset (back to the top, or a hide). A live gesture is never
-        // interrupted; growth at the end applies at once.
+        // interrupted; what changes further down applies at once.
         // `REPLAY_DISABLE=feed.anchorHoldsThePage` turns this off.
         func update(parent: FeedPagerView) {
             if self.parent?.isAway == true, !parent.isAway, parent.isInFront { returnTheCursor() }
@@ -801,7 +801,10 @@ struct FeedPagerView: UIViewRepresentable {
 
             if anchorHolds, structureChanged,
                scrollIsInMotion || parent.look.isLooking,
-               !FeedPagerRules.isPureAppend(oldIDs: pageIDs, newIDs: newIDs) {
+               !FeedPagerRules.keeps(
+                   pageIDs, through: parent.look.isLooking ? pageIDs.count : comingPage,
+                   in: newIDs
+               ) {
                 deferredStructuralUpdate = true
                 return
             }
@@ -1063,6 +1066,13 @@ struct FeedPagerView: UIViewRepresentable {
             Int((collectionView.contentOffset.y / height).rounded())
         }
 
+        /// The last page of which anything can be seen.
+        private var comingPage: Int {
+            guard let collectionView, collectionView.bounds.height > 0 else { return 0 }
+            let page = collectionView.contentOffset.y / collectionView.bounds.height
+            return Int(page.rounded(.up))
+        }
+
         private func scroll(
             to index: Int,
             id: String,
@@ -1303,7 +1313,7 @@ struct FeedPagerView: UIViewRepresentable {
             followFront()
             let height = scrollView.bounds.height
             if scrollIsInMotion, height > 0, parent?.kind == .feed {
-                let next = Int((scrollView.contentOffset.y / height).rounded(.up))
+                let next = comingPage
                 if pageIDs.indices.contains(next), pageIDs[next] != uncoveredID {
                     uncoveredID = pageIDs[next]
                     parent?.model.readerTurns(to: pageIDs[next])
@@ -1442,13 +1452,13 @@ enum FeedPagerRules {
         return min(above + 1, new.count - 1)
     }
 
-    /// True when every page already on screen keeps its index: the feed only
-    /// grew past the end of what the reader can see. This is what the whole
-    /// first pass is made of (the published prefix deepens), and it is the one
-    /// shape of change that may be applied under a moving thumb, because
-    /// nothing under the thumb moves.
-    static func isPureAppend(oldIDs: [String], newIDs: [String]) -> Bool {
-        newIDs.starts(with: oldIDs)
+    /// True when every page down to this one stays where it is. This is what the whole
+    /// first pass is made of: the posts somebody has reached are kept, and behind them
+    /// more come or others. It is the one shape of change that may be applied under a
+    /// moving thumb, because nothing under the thumb moves, and it has to be: whoever
+    /// flicks on before a page has landed would go on along the old feed.
+    static func keeps(_ oldIDs: [String], through page: Int, in newIDs: [String]) -> Bool {
+        newIDs.starts(with: oldIDs.prefix(max(0, page) + 1))
     }
 
     /// A binding value is a command — back to the top, a hide reconciling the
