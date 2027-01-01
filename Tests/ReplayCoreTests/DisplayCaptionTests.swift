@@ -176,6 +176,25 @@ struct DisplayCaptionTests {
         #expect(text(start - 1_000 * day, start) == "2021 to 2024")
     }
 
+    /// A phone in Thailand counts 543 years more, and the wait, the settings and the pages at
+    /// the end would say so beside posts that do not.
+    @Test func everyYearIsCountedLikeThoseOfThePosts() throws {
+        #expect(SpokenDate.year(Date(timeIntervalSince1970: 1_704_339_000), timeZone: .gmt) == "2024")
+        let root = URL(filePath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let files = try #require(FileManager.default.enumerator(
+            at: root.appending(path: "ReplayApp"), includingPropertiesForKeys: nil
+        ))
+        var read = 0
+        for case let file as URL in files where file.pathExtension == "swift" {
+            read += 1
+            let text = try String(contentsOf: file, encoding: .utf8)
+            #expect(!text.contains("Calendar.current") && !text.contains(".dateTime"),
+                    "\(file.lastPathComponent) asks the phone for a year")
+        }
+        #expect(read > 100, "the folder is where it was")
+    }
+
     @Test func aSinglePhotographIsDatedInItsOwnZone() {
         // Late on the 3rd in New York is already the 4th in London.
         let instant = Date(timeIntervalSince1970: 1_704_339_000)

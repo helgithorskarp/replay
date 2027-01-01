@@ -22,7 +22,7 @@ struct LibrarySurvey: Sendable {
 
     init() {}
 
-    init(records: [AssetRecord], calendar: Calendar = .current) {
+    init(records: [AssetRecord], calendar: Calendar = SpokenDate.calendar()) {
         let records = records.sorted { $0.creationDate < $1.creationDate }
         total = records.count
         noun = Self.noun(for: records, calendar: calendar)
@@ -63,10 +63,8 @@ struct LibrarySurvey: Sendable {
         let dates = records.map(\.creationDate).filter { !MetadataPrefilter.isNoDate($0) }.sorted()
         guard let first = beginning(of: dates, in: calendar.timeZone), let last = dates.last
         else { return kind }
-        var style = Date.FormatStyle.dateTime.year()
-        style.calendar = calendar
         let isOneYear = calendar.isDate(first, equalTo: last, toGranularity: .year)
-        return "\(kind) \(isOneYear ? "from" : "since") \(first.formatted(style))"
+        return "\(kind) \(isOneYear ? "from" : "since") \(SpokenDate.year(first, timeZone: calendar.timeZone))"
     }
 
     /// Since when the library is there, which is not always its oldest date. A camera that

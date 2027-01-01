@@ -99,7 +99,7 @@ private struct HiddenRow: View {
             Text(item.title.isEmpty ? count : "\(item.dateText), \(count)")
                 .font(ReplayStyle.body)
                 .quietOnGlass()
-            if item.isFromBefore, let year = model.firstYear?.formatted(.dateTime.year()) {
+            if item.isFromBefore, let year = model.firstYearName {
                 Text("From before \(year)")
                     .font(ReplayStyle.body)
                     .quietOnGlass()

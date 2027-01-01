@@ -430,6 +430,17 @@ public enum SpokenDate {
         )
     }
 
+    /// The year alone.
+    public static func year(_ date: Date, timeZone: TimeZone = .current) -> String {
+        "\(calendar(timeZone).component(.year, from: date))"
+    }
+
+    /// What the years beside photographs are counted in, whatever the phone shows elsewhere.
+    /// In Thailand that is 543 years ahead.
+    public static func calendar(_ timeZone: TimeZone = .current) -> Calendar {
+        ReplayMath.calendar(timeZone: timeZone)
+    }
+
     /// One day in full, or the years a longer stretch lies in.
     public static func span(
         _ first: Date, _ last: Date, timeZone: TimeZone = .current,

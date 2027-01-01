@@ -15,7 +15,7 @@ extension AppModel {
             post.orderedAssetIDs.contains { assetsByStableID[$0] != nil }
         }, "post")
         if let read = libraryRead { return "\(posts) so far, from \(read)" }
-        let since = firstYear.map { " since \($0.formatted(.dateTime.year()))" } ?? ""
+        let since = firstYearName.map { " since \($0)" } ?? ""
         let all = librarySays(librarySize) + since
         guard deferredAssetCount > 0 else { return "\(posts) from \(all)" }
         return "\(posts) from \(photosLookedAt.formatted()) of \(all)"

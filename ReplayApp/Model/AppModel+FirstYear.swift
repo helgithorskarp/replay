@@ -13,10 +13,12 @@ extension AppModel {
         excludedDateRanges.last.flatMap { Self.year(after: $0) }
     }
 
+    var firstYearName: String? { firstYear.map { SpokenDate.year($0) } }
+
     /// The years it could begin with instead, the latest first. The library's own first
     /// year is not one of them: that is the beginning.
     var yearsToBeginWith: [Date] {
-        let calendar = Calendar.current
+        let calendar = SpokenDate.calendar()
         var years: Set<Date> = []
         var year: DateInterval?
         for asset in indexedAssets where !MetadataPrefilter.isNoDate(asset.creationDate) {
@@ -113,7 +115,7 @@ extension AppModel {
 
     /// Two days after it ends it is that year in every time zone, wherever it was chosen.
     nonisolated static func year(
-        after range: DateRange, calendar: Calendar = .current
+        after range: DateRange, calendar: Calendar = SpokenDate.calendar()
     ) -> Date? {
         calendar.dateInterval(of: .year, for: range.end.addingTimeInterval(2 * 86_400))?.start
     }

@@ -1,3 +1,4 @@
+import ReplayCore
 import SwiftUI
 
 /// Settings holds what a reader can act on and what they may want to check.
@@ -166,13 +167,13 @@ private struct PhotosSection: View {
             )) {
                 Text("The beginning").tag(Date?.none)
                 ForEach(years, id: \.self) { year in
-                    Text(year, format: .dateTime.year()).tag(Date?.some(year))
+                    Text(SpokenDate.year(year)).tag(Date?.some(year))
                 }
             }
         } label: {
             LabeledContent("Photos since") {
                 HStack(spacing: 4) {
-                    Text(model.firstYear?.formatted(.dateTime.year()) ?? "The beginning")
+                    Text(model.firstYearName ?? "The beginning")
                     Image(systemName: "chevron.up.chevron.down")
                         .imageScale(.small)
                         .accessibilityHidden(true)

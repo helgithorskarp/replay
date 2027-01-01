@@ -156,7 +156,7 @@ struct EmptyFeedView: View {
             )
         case .nothingSince:
             return .init(
-                title: "Nothing to show since \(model.firstYear?.formatted(.dateTime.year()) ?? "then")",
+                title: "Nothing to show since \(model.firstYearName ?? "then")",
                 detail: "There is no post to show from what you took since then.",
                 action: .init("Go back to the beginning") { model.begin(with: nil) },
                 other: undo ?? settings
