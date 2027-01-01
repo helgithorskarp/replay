@@ -138,10 +138,14 @@ extension AppModel {
         }
         @MainActor func arranged() async -> ReplayPipelineOutput {
             picturesInDoubt.arrangementBegins()
+            let isMade = OSAllocatedUnfairLock(initialState: false)
+            async let others: Void = readOnInAHurry(until: isMade, passGen: passGen)
             var output = await runPipeline(
                 asWholeFeed: asWholeFeed, libraryIsRead: libraryIsRead, around: base,
                 near: part, madeOf: known, isStoryByStory: plan != nil, tellingWhole: whole
             )
+            isMade.withLock { $0 = true }
+            await others
             // A story of an earlier sketch keeps its worth: nothing else is on that scale.
             if phase == .indexing, let worth = output.rankingResult.worth {
                 sketchWorth.merge(worth) { $1 }
@@ -166,10 +170,14 @@ extension AppModel {
         var isShortened = false
         for round in 0..<4 {
             guard !Task.isCancelled, passGen == passGeneration else { return nil }
+            // They go on meanwhile, and it has to be longer.
+            let isHurried = plan != nil && hurry != nil
+            if isHurried { depth = max(depth, posts.count + 2) }
             output.state.queue = output.state.queue.compactMap { post in
                 let theirs = had[post.id]
                 return without(post) {
-                    theirs?.orderedAssetIDs.contains($0) != true && wasRefused($0)
+                    theirs?.orderedAssetIDs.contains($0) != true && (wasRefused($0)
+                        || isHurried && picturesInDoubt.holdsBack($0, inLatest: true))
                 } ?? theirs
             }
             if let fewer, !isShortened { depth = min(most, fewer(output.state.queue)) }
@@ -217,6 +225,8 @@ extension AppModel {
                     in: fuller, assetsByID: assetsByStableID, signals: persisted.signals,
                     on: devicePage
                 ) {
+                // Somebody in a hurry does not wait for it: the next rebuild hears all of it.
+                if isHurried { continue }
                 // Without the network an arrangement leaves out everything that nobody has read. Of a
                 // finished feed the posts are cut instead, and get it back (`ShortenedPost`).
                 let hasLostTheNetwork = persisted.checkpoint.lastCompletedAt != nil
@@ -328,7 +338,8 @@ extension AppModel {
     ///
     /// - Returns: false when there was nothing left to read, or nothing came of it.
     func readOn(
-        posts count: Int, width: () -> Int, isUrgent: Bool = false, passGen: Int
+        posts count: Int, width: () -> Int, isUrgent: Bool = false,
+        isOutdated: () -> Bool = { false }, passGen: Int
     ) async -> Bool {
         func toRead() -> [PostSpec] {
             Array(persisted.feedState.queue.lazy.filter {
@@ -341,9 +352,10 @@ extension AppModel {
         else { return false }
         _ = await read(
             unread(among: next.flatMap(\.orderedAssetIDs)),
-            width: width, isUrgent: isUrgent, passGen: passGen
+            width: width, isUrgent: isUrgent, isOutdated: isOutdated, passGen: passGen
         )
-        guard !Task.isCancelled, passGen == passGeneration else { return false }
+        // What was not read any more was not refused.
+        guard !Task.isCancelled, passGen == passGeneration, !isOutdated() else { return false }
         // Those that no camera took are left out until the feed has been arranged with
         // that. It brings back the ones nothing else speaks against.
         if persisted.checkpoint.lastCompletedAt != nil {
@@ -372,13 +384,46 @@ extension AppModel {
 
     /// The last rebuild of a first scan reads the whole feed before it takes the old
     /// one's place, which can be hundreds of photographs. Somebody at the end of the
-    /// old one gets its next posts meanwhile, each as soon as it has been read.
-    func showWhatWasJustRead() {
-        guard visionPassAttemptedAll, persisted.checkpoint.lastCompletedAt == nil,
-              clearedDepth > posts.count,
-              persisted.feedState.streamingReveal?.isOpen == true
-        else { return }
-        publishPersistedState()
+    /// old one gets its next posts meanwhile, each as soon as it has been read. So does
+    /// whoever is in a hurry, and past one that still waits for a photograph.
+    func showWhatWasJustRead(beyond depth: Int = 0, isUrgent: Bool = false) {
+        guard visionPassAttemptedAll || isUrgent || hurry != nil, feedIsProvisional,
+              let reveal = persisted.feedState.streamingReveal, reveal.isOpen else { return }
+        let queue = persisted.feedState.queue, ready = clearedDepth
+        if hurry != nil, ready < reveal.seenDepth + 2, ready >= reveal.revealedPostIDs.count {
+            let order = StreamingRevealPolicy.passing(
+                queue, at: ready, window: Self.pipelineConfiguration.occasionSpacingPositions
+            ) { isCleared($0) }
+            if order != queue { setQueue(order) }
+        }
+        if clearedDepth > depth { publishPersistedState() }
+    }
+
+    /// While a feed is arranged, somebody in a hurry gets the next posts of the one that is up.
+    /// Those they come to keep their places (`keepWhatWasReached`).
+    private func readOnInAHurry(until isMade: OSAllocatedUnfairLock<Bool>, passGen: Int) async {
+        guard feedIsProvisional, persisted.feedState.streamingReveal?.isOpen == true else { return }
+        while !isMade.withLock({ $0 }), !Task.isCancelled, passGen == passGeneration {
+            if !nextInAHurry(besides: []).isEmpty, await readOn(
+                posts: 1, width: { scoringWidth }, isUrgent: true,
+                isOutdated: { isMade.withLock { $0 } }, passGen: passGen
+            ) { continue }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    /// What nobody has read of the posts somebody in a hurry comes to in the next ten seconds.
+    /// When they have no other, not of those that wait for what was `begun`.
+    private func nextInAHurry(besides begun: Set<String>) -> [String] {
+        guard let hurry, let seen = persisted.feedState.streamingReveal?.seenDepth else { return [] }
+        func left(of post: PostSpec) -> [String] {
+            unread(among: post.orderedAssetIDs)
+                .filter { !begun.contains($0) && persisted.ioFailureReasons[$0] == nil }
+        }
+        let isShort = clearedDepth < seen + 2
+        return persisted.feedState.queue.dropFirst(seen).lazy
+            .filter { !isShort || self.isCleared($0) || !left(of: $0).isEmpty }
+            .prefix(Int(min(16, 10 / max(0.1, hurry)))).flatMap(left)
     }
 
     private var promisedPostIDs: Set<String> {
@@ -468,13 +513,15 @@ extension AppModel {
         again changed: Set<String> = [], width: () -> Int,
         isUrgent: Bool = false, isOutdated: () -> Bool = { false }, passGen: Int
     ) async -> Lesson {
-        let onAPage = Set(shown)
+        var onAPage = Set(shown), begun: Set<String> = []
         let ids = shown + takes.union(others).union(unjudged).subtracting(onAPage).sorted()
         guard !ids.isEmpty, !isOutdated() else { return .nothing }
         let start = ContinuousClock.now
         let asked = Double(ids.count)
         Task { await FirstOpenTrace.shared.mark("reading.begun", ["photographs": asked]) }
         var waiting = ids.compactMap { assetsByStableID[$0] }[...]
+        /// Without these nobody reads on, however much of a hurry they are in.
+        var left = Set(waiting.map(\.stableID))
         var coming: [String: OnItsWay] = [:]
         var lesson = Lesson.nothing
         var headers: [String: Bool] = [:]
@@ -520,9 +567,18 @@ extension AppModel {
                 let wanted = isTooHot ? 0 : width()
                 lanesReading += wanted - lanes
                 lanes = wanted
-                while running < lanes, !isOutdated(), let record = waiting.first {
+                if hurry != nil { showWhatWasJustRead(beyond: clearedDepth) }
+                while running < lanes, !isOutdated() {
+                    let first = left.isEmpty ? [] : nextInAHurry(besides: begun)
+                    if !first.isEmpty {
+                        onAPage.formUnion(first)
+                        waiting = first.compactMap { assetsByStableID[$0] }[...]
+                            + waiting.filter { !first.contains($0.stableID) }
+                    }
+                    guard let record = waiting.first else { break }
                     sendForTheNext()
                     waiting.removeFirst()
+                    begun.insert(record.stableID)
                     let film = picturesToRead.film
                     var pictures = picturesToRead
                     pictures.film = { id, mayFetch in
@@ -611,7 +667,7 @@ extension AppModel {
                         // Standing still on purpose is not a pass that hangs.
                         notePassHeartbeat()
                         dispatch()
-                    }
+                    } else if hurry != nil { dispatch() }
                 }
                 guard var result = answer else { continue }
                 sent[result.assetID] = nil
@@ -625,6 +681,8 @@ extension AppModel {
                     return
                 }
                 running -= 1
+                left.remove(result.assetID)
+                if left.isEmpty { waiting = [] }
                 // It stays unread, and is no download that failed. So does one of which its
                 // file was about to say who took it.
                 let isUnheard = result.fileWasFetched && result.hasCameraMake == nil
@@ -638,8 +696,9 @@ extension AppModel {
                     files += 1
                     if result.hasCameraMake != nil { filesThatCame += 1 }
                 }
+                let depth = clearedDepth
                 lesson = max(lesson, await keep(result, headers: &headers))
-                showWhatWasJustRead()
+                showWhatWasJustRead(beyond: depth, isUrgent: isUrgent)
                 if waitIsFinishing { updateWaitLine() }
                 if !isCalledOff { dispatch() }
             }

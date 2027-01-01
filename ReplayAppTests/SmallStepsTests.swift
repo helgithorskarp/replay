@@ -149,6 +149,58 @@ final class SmallStepsTests: XCTestCase {
         XCTAssertFalse(promised(model).contains("p10"))
     }
 
+    /// Somebody stands at the loading page and goes on swiping. The post that comes takes its
+    /// place, and neither the swipe under way nor one that follows at once sweeps it past.
+    func testASwipeUnderWayDoesNotTakeAwayThePostThatCame() async throws {
+        for isSwiping in [true, false] {
+            let model = model(story(4), finished: false, promised: 3)
+            let whole = model.persisted.feedState.queue
+            model.persisted.feedState.queue.removeLast()
+            model.publishPersistedState()
+            let window = try open(model)
+            try await turn(to: 2, in: window, of: model)
+            let feed = try XCTUnwrap(pager(in: window)), card = feed.bounds.height * 3
+            feed.contentOffset.y = card
+            feed.delegate?.scrollViewDidEndDecelerating?(feed)
+            XCTAssertTrue(model.readerIsAtTheEnd)
+
+            // A finger has pulled the page up a little, and is still down.
+            if isSwiping { feed.contentOffset.y = card + 60 }
+            Drag.isOn = isSwiping
+            model.persisted.feedState.queue = whole
+            model.publishPersistedState()
+            let isHeld = try await until { !feed.panGestureRecognizer.isEnabled }
+            XCTAssertTrue(isHeld, "no swipe takes it away, swiping \(isSwiping)")
+            XCTAssertEqual(feed.contentOffset.y, card, accuracy: 0.5)
+            Drag.isOn = false
+            let isShown = try await until { model.onScreenPostID == "p3" }
+            XCTAssertTrue(isShown, "swiping \(isSwiping)")
+            let mayGoOn = try await until { feed.panGestureRecognizer.isEnabled }
+            XCTAssertTrue(mayGoOn, "and the next one turns the page")
+            XCTAssertEqual(page(in: window), 3)
+            window.isHidden = true
+        }
+    }
+
+    /// Whoever pulls the last post back into sight at that moment is on their way to it.
+    func testWhoeverTurnsBackFromTheLoadingPageGoesBack() async throws {
+        let model = model(story(4), finished: false, promised: 3)
+        let whole = model.persisted.feedState.queue
+        model.persisted.feedState.queue.removeLast()
+        model.publishPersistedState()
+        let window = try open(model)
+        try await turn(to: 2, in: window, of: model)
+        let feed = try XCTUnwrap(pager(in: window)), back = feed.bounds.height * 2.8
+        feed.contentOffset.y = back
+        Drag.isOn = true
+        model.persisted.feedState.queue = whole
+        model.publishPersistedState()
+        let hasCome = try await until { feed.numberOfItems(inSection: 0) == 5 }
+        XCTAssertTrue(hasCome)
+        XCTAssertEqual(feed.contentOffset.y, back, accuracy: 0.5)
+        XCTAssertTrue(feed.panGestureRecognizer.isEnabled)
+    }
+
     /// All the same it was gone when the page landed: a rebuild was in place a moment before
     /// the finger moved. Where they landed is where they are.
     func testWhereAPageLandsIsWhereTheReaderIs() async throws {

@@ -41,6 +41,11 @@ public struct StreamingRevealState: Codable, Hashable, Sendable {
     /// leave quietly (their photographs were hidden, deleted or refused), and
     /// this is how a whole read prefix evaporating stays visible afterwards.
     public var prunedPostCount: Int
+    public internal(set) var pace = ReaderPace()
+
+    private enum CodingKeys: String, CodingKey {
+        case revealedPostIDs, comingPostIDs, violationCount, isOpen, seenDepth, movedPostCount, prunedPostCount
+    }
 
     public init() {
         revealedPostIDs = []
@@ -80,6 +85,29 @@ public struct StreamingRevealState: Codable, Hashable, Sendable {
             Int.self, forKey: .movedPostCount) ?? 0
         prunedPostCount = try container.decodeIfPresent(
             Int.self, forKey: .prunedPostCount) ?? 0
+    }
+}
+
+/// How long somebody gives a post, from their last few page turns. It belongs to this visit: it
+/// is not written down, and does not make one state another.
+public struct ReaderPace: Hashable, Sendable {
+    private var turned: ContinuousClock.Instant?
+    /// Without a next post they wait for it, which says nothing about them.
+    private var hadMore = false
+    private var stays: [Double] = []
+    public static func == (one: Self, other: Self) -> Bool { true }
+    public func hash(into hasher: inout Hasher) {}
+
+    mutating func turn(at now: ContinuousClock.Instant, hasMore: Bool) {
+        if let turned, hadMore { stays = [turned.duration(to: now) / .seconds(1)] + stays.prefix(4) }
+        (turned, hadMore) = (now, hasMore)
+    }
+
+    /// Nil before their third turn. Who rests on a post longer than usual is in no hurry now.
+    public func seconds(at now: ContinuousClock.Instant = .now) -> Double? {
+        guard stays.count > 1, let turned else { return nil }
+        let usual = stays.sorted()[stays.count / 2]
+        return hadMore ? max(usual, turned.duration(to: now) / .seconds(1)) : usual
     }
 }
 
@@ -163,7 +191,8 @@ public enum StreamingRevealPolicy {
         assembledQueueIDs: [String],
         publishedDepth: Int,
         configuration: TuningConfiguration,
-        libraryIsComplete: Bool = true
+        libraryIsComplete: Bool = true,
+        at now: ContinuousClock.Instant = .now
     ) -> StreamingRevealState {
         guard state.isOpen else { return state }
         var next = state
@@ -171,6 +200,9 @@ public enum StreamingRevealPolicy {
         // clamp is here because this is the function that turns "reached"
         // into "kept for good".
         next.seenDepth = max(next.seenDepth, min(publishedDepth, max(0, depth)))
+        if next.seenDepth > state.seenDepth {
+            next.pace.turn(at: now, hasMore: publishedDepth > next.seenDepth)
+        }
         lockAheadOfReader(
             &next, assembledQueueIDs: assembledQueueIDs,
             publishedDepth: publishedDepth, configuration: configuration,
@@ -323,6 +355,21 @@ public enum StreamingRevealPolicy {
             order.append(left.remove(at: next))
         }
         return order.map { queue[$0] }
+    }
+
+    /// The post at `ready` waits for a photograph, and the next one that `isReady` goes in front
+    /// of it. Not a hard day before its place (`HardDays`), and not beside its own day.
+    public static func passing(
+        _ queue: [PostSpec], at ready: Int, window: Int, isReady: (PostSpec) -> Bool
+    ) -> [PostSpec] {
+        let easy = min(HardDays.postsBefore, (queue.count + 1) / 2)
+        for place in queue.indices.dropFirst(ready + 1).prefix(8)
+        where (place < easy || ready >= easy) && isReady(queue[place]) {
+            var order = queue
+            order.insert(order.remove(at: place), at: ready)
+            if spaced(order, behind: ready, window: window)[ready] == queue[place] { return order }
+        }
+        return queue
     }
 
     /// Somebody hides a post while a rebuild puts it into one with others. They have not met

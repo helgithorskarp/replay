@@ -857,13 +857,13 @@ struct FeedPagerView: UIViewRepresentable {
 
         /// Whether the reader is parked on the card behind the last post.
         private var isAtTheCard: Bool {
-            guard hasLaidOut, !scrollIsInMotion, pendingScrollTargetID == nil,
+            guard hasLaidOut, pendingScrollTargetID == nil,
                   !pageIDs.isEmpty, let collectionView,
                   collectionView.bounds.height > 0
             else { return false }
-            return offsetPage(
-                height: collectionView.bounds.height, in: collectionView
-            ) >= pageIDs.count
+            // Whoever goes on swiping there pulls it up, and there is nothing under it yet.
+            let page = collectionView.contentOffset.y / collectionView.bounds.height
+            return (scrollIsInMotion ? page : page.rounded()) >= CGFloat(pageIDs.count)
         }
 
         /// The feed changed while the reader waited at its end. A story that
@@ -877,6 +877,7 @@ struct FeedPagerView: UIViewRepresentable {
                 ? FeedPagerRules.firstNew(after: earlierIDs, in: pageIDs)
                 : FeedPagerRules.arrival(atTheEndOf: earlierIDs, in: pageIDs)
             collectionView.layoutIfNeeded()
+            guard arrival != nil || !scrollIsInMotion else { return }
             collectionView.contentOffset = CGPoint(
                 x: 0,
                 y: CGFloat(arrival ?? pageIDs.count)
@@ -884,6 +885,12 @@ struct FeedPagerView: UIViewRepresentable {
             )
             guard let arrival else { return }
             let id = pageIDs[arrival]
+            // The swipe under way ends here, and until the story is all there none begins.
+            collectionView.panGestureRecognizer.isEnabled = false
+            Task { [weak collectionView] in
+                try? await Task.sleep(for: .seconds(ReplayStyle.arrivalSeconds))
+                collectionView?.panGestureRecognizer.isEnabled = true
+            }
             if let curtain, let superview = collectionView.superview {
                 curtain.frame = collectionView.frame
                 curtain.isUserInteractionEnabled = false

@@ -90,6 +90,21 @@ final class ZeroLagRevealTests: XCTestCase {
         XCTAssertEqual(model.posts.count, 27)
     }
 
+    /// And the views hear of it, or somebody who stands at its end goes on standing there.
+    @MainActor
+    func testTheViewsHearOfWhatWasJustRead() {
+        let model = modelAtTheEndOfAPass(posts: 30, unread: [24, 27])
+        model.phase = .indexing
+        model.openFeed()
+        model.visionPassAttemptedAll = true
+        let isTold = expectation(description: "told")
+        withObservationTracking { _ = model.posts } onChange: { isTold.fulfill() }
+        model.persisted.signals["asset-24"]?.textReadLongestSide = 1_024
+        model.persisted.signals["asset-24"]?.framing = PhotoFraming()
+        model.showWhatWasJustRead()
+        wait(for: [isTold], timeout: 1)
+    }
+
     /// The earth opens on the first page once that is on the screen at full
     /// quality, and not before.
     @MainActor

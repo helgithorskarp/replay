@@ -16,6 +16,86 @@ struct StreamingRevealTests {
         return state
     }
 
+    /// The pace is that of the page turns, and not of the wait for a post that is not there.
+    @Test
+    func thePaceIsHowLongAPostIsLookedAt() {
+        let start = ContinuousClock.now, ids = (0..<20).map(String.init)
+        func turned(_ times: [Double], published: (Int) -> Int = { _ in 20 }) -> StreamingRevealState {
+            times.enumerated().reduce(openState(locked: [], seenDepth: 0)) { state, turn in
+                StreamingRevealPolicy.recordSeen(
+                    state: state, depth: turn.offset + 1, assembledQueueIDs: ids,
+                    publishedDepth: published(turn.offset + 1), configuration: TuningConfiguration(),
+                    libraryIsComplete: false, at: start + .seconds(turn.element)
+                )
+            }
+        }
+        #expect(turned([0, 1]).pace.seconds(at: start + .seconds(1)) == nil)
+        #expect(turned([0, 1, 2]).pace.seconds(at: start + .seconds(2)) == 1)
+        // One that is looked at for long is one, and as long as it is they are in no hurry.
+        #expect(turned([0, 1, 2, 12, 13, 14]).pace.seconds(at: start + .seconds(14)) == 1)
+        #expect(turned([0, 1, 2, 3]).pace.seconds(at: start + .seconds(33)) == 30)
+        // The fourth was not there for twenty seconds.
+        let waited = turned([0, 1, 2, 22], published: { $0 == 3 ? 3 : 20 })
+        #expect(waited.pace.seconds(at: start + .seconds(22)) == 1)
+        let waits = turned([0, 1, 2], published: { max(3, $0) })
+        #expect(waits.pace.seconds(at: start + .seconds(60)) == 1)
+        // A turn to a page they know is none.
+        var state = turned([0, 1, 2])
+        state = StreamingRevealPolicy.recordSeen(
+            state: state, depth: 1, assembledQueueIDs: ids, publishedDepth: 20,
+            configuration: TuningConfiguration(), libraryIsComplete: false, at: start + .seconds(3)
+        )
+        #expect(state.pace.seconds(at: start + .seconds(3)) == 1)
+    }
+
+    /// It is of this visit: it is not in the file, and does not make one state another.
+    @Test
+    func thePaceIsNotWrittenDown() throws {
+        var state = openState(locked: ["a"], seenDepth: 1)
+        let slow = state
+        for second in 0..<4 { state.pace.turn(at: .now + .seconds(second), hasMore: true) }
+        #expect(state.pace.seconds() != nil)
+        #expect(state == slow)
+        #expect(state.hashValue == slow.hashValue)
+        let file = try JSONEncoder().encode(state)
+        #expect(!String(decoding: file, as: UTF8.self).contains("pace"))
+        let back = try JSONDecoder().decode(StreamingRevealState.self, from: file)
+        #expect(back == state)
+        #expect(back.pace.seconds() == nil)
+    }
+
+    /// A post that waits for a photograph lets the next one go first, and nothing else moves.
+    @Test
+    func aPostThatWaitsLetsTheNextOnePass() {
+        func post(_ id: String, day: Int) -> PostSpec {
+            let start = Date(timeIntervalSince1970: 1_600_041_600 + Double(day) * 86_400 + 36_000)
+            var post = PostSpec.sample(id: id, assetIDs: [id])
+            post.captionInputs = CaptionInputs(
+                startDate: start, endDate: start, season: .summer, assetCount: 1
+            )
+            post.captionInputs?.deviceTimeZoneIdentifier = "GMT"
+            return post
+        }
+        func order(_ days: [Int], at place: Int, ready: Set<Int>) -> [String] {
+            StreamingRevealPolicy.passing(
+                days.enumerated().map { post("\($0)", day: $1) }, at: place, window: 2
+            ) { ready.contains(Int($0.id)!) }.map(\.id)
+        }
+        #expect(order([1, 2, 3, 4, 5, 6], at: 3, ready: [0, 1, 2, 5]) == ["0", "1", "2", "5", "3", "4"])
+        #expect(order([1, 2, 3, 4, 5, 6], at: 3, ready: [0, 1, 2]) == ["0", "1", "2", "3", "4", "5"])
+        // Not beside its own day, if another can go.
+        #expect(order([1, 2, 3, 4, 3, 6], at: 3, ready: [0, 1, 2, 4, 5]) == ["0", "1", "2", "5", "3", "4"])
+        #expect(order([1, 2, 3, 4, 3], at: 3, ready: [0, 1, 2, 4]) == ["0", "1", "2", "3", "4"])
+        // In the first half, and before the twentieth, nobody meets what may be a hard day.
+        #expect(order([1, 2, 3, 4, 5, 6], at: 1, ready: [0, 3]) == ["0", "1", "2", "3", "4", "5"])
+        #expect(order([1, 2, 3, 4, 5, 6], at: 1, ready: [0, 2, 3]) == ["0", "2", "1", "3", "4", "5"])
+        #expect(order([1, 2, 3], at: 3, ready: [0, 1, 2]) == ["0", "1", "2"])
+        let long = Array(0..<60)
+        #expect(order(long, at: 18, ready: [20]) == long.map(String.init))
+        #expect(order(long, at: 20, ready: [22]).prefix(23).suffix(3) == ["22", "20", "21"])
+        #expect(order(long, at: 20, ready: [29]) == long.map(String.init), "that one is far away")
+    }
+
     /// A duplicate id in the appended window is filtered out; the lock must not then drift
     /// from the positions it has consumed.
     @Test

@@ -240,7 +240,9 @@ final class PassTests: XCTestCase {
 
     /// Looks at the rest until so many were looked at, and says after how many of them the feed
     /// was arranged again each time.
-    private func lookBehindTheReader(_ model: AppModel, at count: Int) async throws -> [Int] {
+    private func lookBehindTheReader(
+        _ model: AppModel, at count: Int, slowlyFrom news: Int = 90
+    ) async throws -> [Int] {
         let before = model.persisted.checkpoint.scoredAssetIDs.count, began = Date.now
         defer { PhoneState.tell() }
         let pass = Task { _ = await model.lookAtTheRest(passGen: model.passGeneration) }
@@ -252,7 +254,7 @@ final class PassTests: XCTestCase {
             // from the end of the ninth day on until the new one is up.
             let looked = model.persisted.checkpoint.scoredAssetIDs.count - before
             let waits = model.rebuildsRunning > 0
-                || looked >= 90 && model.persisted.feedState.queue.count == posts
+                || looked >= news && model.persisted.feedState.queue.count == posts
             if isSlow != waits {
                 isSlow = waits
                 PhoneState.tell([
@@ -603,6 +605,226 @@ final class PassTests: XCTestCase {
             XCTAssertTrue(hasCome, "nobody waits behind the last of \(known) for the phone to cool down")
         }
         XCTAssertEqual(anew.posts.count, ids.count)
+    }
+
+    // MARK: Somebody in a hurry
+
+    /// Whoever goes to the next post as soon as they have stood on this one for so long and the
+    /// views have been told that there is one.
+    @MainActor
+    private final class Thumb {
+        private(set) var reached: [String] = []
+        /// What the feed has taken from in front of them, or put there.
+        private(set) var moved = 0
+        private var told: UInt64?
+        private var shown: [String] = []
+        private var task: Task<Void, Never>?
+
+        init(on model: AppModel, every gap: Double) {
+            task = Task { [weak self] in
+                var turned = ContinuousClock.now
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(20))
+                    guard let self else { return }
+                    if told != model.persistedStateRevision {
+                        told = model.persistedStateRevision
+                        shown = model.posts.map(\.id)
+                        if !shown.starts(with: reached) { moved += 1 }
+                    }
+                    guard let next = shown.dropFirst(reached.count).first,
+                          ContinuousClock.now - turned > .seconds(gap) else { continue }
+                    model.readerTurns(to: next)
+                    reached.append(next)
+                    turned = .now
+                }
+            }
+        }
+
+        func stop() { task?.cancel() }
+    }
+
+    /// Waits until it is so, and says whether it became so.
+    private func until(within seconds: Double = 60, _ isTrue: () -> Bool) async -> Bool {
+        let start = ContinuousClock.now
+        while !isTrue(), ContinuousClock.now - start < .seconds(seconds) {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return isTrue()
+    }
+
+    /// A feed that is still being made: a post for each of `told`, of which the first eight have
+    /// been read. The picture of one that is `slow` comes when the test lets it, and of one
+    /// that is `gone` never.
+    private func growingFeed(
+        _ told: [String], besides others: [String] = [], slow: Set<String> = [], gone: Set<String> = []
+    ) throws -> (model: AppModel, comes: OSAllocatedUnfairLock<Bool>) {
+        let all = told + others
+        let model = makeModel(
+            all.enumerated().map { Self.photograph($1, minute: -$0 * 3_000) },
+            posts: all.map { [$0] }, read: Set(told.prefix(8))
+        )
+        model.musicLibrary = try MusicLibrary.load()
+        model.persisted.feedState.queue.removeLast(others.count)
+        let comes = OSAllocatedUnfairLock(initialState: false)
+        model.picturesToRead.photograph = { id, _ in
+            while slow.contains(id), !comes.withLock({ $0 }) {
+                guard (try? await Task.sleep(for: .milliseconds(20))) != nil else { return nil }
+            }
+            return gone.contains(id)
+                ? nil : VisionAdapter.blankPicture().map { .init(image: $0, wasFetched: false) }
+        }
+        model.persisted.checkpoint.lastCompletedAt = nil
+        var reveal = StreamingRevealState()
+        reveal.isOpen = true
+        model.persisted.feedState.streamingReveal = reveal
+        model.beginPassForTesting()
+        PhoneState.tell(["REPLAY_HEAT": "nominal", "REPLAY_LOW_POWER": "0"])
+        addTeardownBlock { @MainActor in PhoneState.tell() }
+        return (model, comes)
+    }
+
+    private func seen(_ model: AppModel) -> Int {
+        model.persisted.feedState.streamingReveal?.seenDepth ?? 0
+    }
+
+    /// What somebody was promised, then `new`, then what is left of the old feed.
+    private func arranged(_ model: AppModel, with new: [String]) -> [PostSpec] {
+        let promised = model.persisted.feedState.streamingReveal?.revealedPostIDs ?? []
+        let old = model.persisted.feedState.queue
+        return old.filter { promised.contains($0.id) } + new.map { Self.post(of: [$0]) }
+            + old.filter { !promised.contains($0.id) }
+    }
+
+    /// The feed is arranged anew and waits for its pictures. Whoever has read what there was gets
+    /// the next posts of the old one meanwhile, and keeps each where they met it.
+    func testPostsComeOutWhileTheFeedIsArrangedAnew() async throws {
+        let old = (0..<24).map { "old\($0)" }, new = (0..<5).map { "new\($0)" }
+        let (model, comes) = try growingFeed(old, besides: new, slow: Set(new))
+        let thumb = Thumb(on: model, every: 0.3)
+        let hasBegun = await until { seen(model) == 5 }
+        XCTAssertTrue(hasBegun)
+        let making = Task {
+            await model.rebuiltFeed(
+                readingThrough: model.posts.count + 2, passGen: model.passGeneration,
+                placing: { _ in self.arranged(model, with: new) }
+            )
+        }
+        let goesOn = await until(within: 30) { seen(model) >= 14 }
+        XCTAssertTrue(goesOn, "they stand still after \(seen(model)) posts")
+        comes.withLock { $0 = true }
+        let made = await making.value
+        thumb.stop()
+        model.apply(try XCTUnwrap(made))
+        let queue = model.persisted.feedState.queue.map(\.id)
+        XCTAssertEqual(Array(queue.prefix(thumb.reached.count)), thumb.reached)
+        XCTAssertEqual(thumb.moved, 0)
+        XCTAssertEqual(queue.dropFirst(thumb.reached.count).prefix(5), new.map { "post-\($0)" }[...])
+        XCTAssertEqual(Set(queue).count, queue.count)
+    }
+
+    /// A picture that does not come out of iCloud holds back its own post, and not the ones
+    /// behind it.
+    func testAPictureThatDoesNotComeHoldsBackOnlyItsOwnPost() async throws {
+        let (model, comes) = try growingFeed((0..<14).map { "old\($0)" }, slow: ["old8"])
+        let thumb = Thumb(on: model, every: 0.2)
+        let hasRead = await until { seen(model) == 8 }
+        XCTAssertTrue(hasRead)
+        let reading = Task {
+            await model.readOn(posts: 2, width: { 4 }, isUrgent: true, passGen: model.passGeneration)
+        }
+        let goesOn = await until(within: 30) { seen(model) >= 11 }
+        XCTAssertTrue(goesOn, "they stand still after \(seen(model)) posts")
+        XCTAssertFalse(thumb.reached.contains("post-old8"))
+        comes.withLock { $0 = true }
+        _ = await reading.value
+        let isThere = await until { thumb.reached.contains("post-old8") }
+        XCTAssertTrue(isThere, "it comes when it has been read")
+        XCTAssertEqual(thumb.moved, 0)
+        thumb.stop()
+    }
+
+    /// Reading takes a post out, and somebody is through with nearly all they have. What may not
+    /// be shown is left out, and the feed is not arranged once more before they get it.
+    func testAFeedSomebodyIsShortOfIsArrangedOnce() async throws {
+        let old = (0..<24).map { "old\($0)" }, new = (0..<5).map { "new\($0)" }
+        let (model, _) = try growingFeed(old, besides: new, gone: ["new1"])
+        let plan = StoryPlan(assets: model.persisted.assets, trips: [], deviceTimeZone: .current)
+        let thumb = Thumb(on: model, every: 0.3)
+        let hasBegun = await until { seen(model) == 6 }
+        XCTAssertTrue(hasBegun)
+        var times = 0
+        let made = await model.rebuiltFeed(
+            readingThrough: model.posts.count + 2, storyByStory: plan, passGen: model.passGeneration,
+            placing: { _ in
+                times += 1
+                return self.arranged(model, with: new)
+            }
+        )
+        thumb.stop()
+        XCTAssertEqual(times, 1)
+        let queue = try XCTUnwrap(made).state.queue.flatMap(\.orderedAssetIDs)
+        XCTAssertEqual(queue.filter(new.contains), ["new0", "new2", "new3", "new4"])
+        XCTAssertGreaterThanOrEqual(
+            model.clearedDepth(of: try XCTUnwrap(made).state.queue, isNew: true), model.posts.count
+        )
+    }
+
+    /// Whoever takes their time is given nothing ahead of a rebuild, and gets the same feed as
+    /// ever. So does everybody on a phone that is hot or saves power.
+    func testWhoeverTakesTheirTimeIsGivenNothingAhead() async throws {
+        let old = (0..<24).map { "old\($0)" }, new = (0..<5).map { "new\($0)" }
+        for (pace, heat, saves, isGiven) in [
+            (6.0, "nominal", "0", false), (1.0, "serious", "0", false), (1.0, "nominal", "1", false),
+            (1.0, "nominal", "0", true),
+        ] {
+            let (model, comes) = try growingFeed(old, besides: new, slow: Set(new))
+            PhoneState.tell(["REPLAY_HEAT": heat, "REPLAY_LOW_POWER": saves])
+            for depth in 1...5 {
+                model.persisted.feedState.streamingReveal = StreamingRevealPolicy.recordSeen(
+                    state: try XCTUnwrap(model.persisted.feedState.streamingReveal), depth: depth,
+                    assembledQueueIDs: model.persisted.feedState.queue.map(\.id), publishedDepth: 8,
+                    configuration: AppModel.pipelineConfiguration, libraryIsComplete: false,
+                    at: .now - .seconds(pace * Double(5 - depth))
+                )
+            }
+            var times = 0, arrangement: [String] = []
+            let making = Task {
+                await model.rebuiltFeed(
+                    readingThrough: model.posts.count + 2, passGen: model.passGeneration,
+                    placing: { _ in
+                        times += 1
+                        let queue = self.arranged(model, with: new)
+                        arrangement = queue.map(\.id)
+                        return queue
+                    }
+                )
+            }
+            let isMore = await until(within: isGiven ? 30 : 2) { model.posts.count > 8 }
+            XCTAssertEqual(isMore, isGiven, "\(pace) seconds a post, \(heat), \(saves)")
+            comes.withLock { $0 = true }
+            let made = await making.value
+            model.apply(try XCTUnwrap(made))
+            if !isGiven {
+                XCTAssertEqual(model.persisted.feedState.queue.map(\.id), arrangement)
+                XCTAssertEqual(times, 1)
+            }
+        }
+    }
+
+    /// Whoever is through with sixteen posts before a rebuild is there gets it sooner.
+    func testAFeedSomebodyIsInAHurryWithIsArrangedAgainSooner() async throws {
+        let (model, _, _) = try growing(knowing: [])
+        let thumb = Thumb(on: model, every: 1.2)
+        let hasBegun = await until { seen(model) == 3 }
+        XCTAssertTrue(hasBegun)
+        let rebuilds = try await lookBehindTheReader(
+            model, at: 120, slowlyFrom: PassRerunSchedule.worthAnother
+        )
+        thumb.stop()
+        let first = try XCTUnwrap(rebuilds.first)
+        XCTAssertGreaterThanOrEqual(first, PassRerunSchedule.worthAnother)
+        XCTAssertLessThan(first, 90, "as for anybody else")
+        XCTAssertEqual(thumb.moved, 0)
     }
 
     // MARK: The clocks

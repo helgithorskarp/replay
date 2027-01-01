@@ -57,6 +57,15 @@ extension AppModel {
         return queue.firstIndex { $0.id == here }.map { $0 + 1 } ?? 0
     }
 
+    /// The seconds a post gets from somebody who goes through the first feed faster than it is
+    /// made. Nil for everybody else, and on a phone that is not to work harder.
+    var hurry: Double? {
+        guard feedIsProvisional, isSceneActive, !PhoneState.isHot, !PhoneState.isSavingPower,
+              let reveal = persisted.feedState.streamingReveal, reveal.isOpen,
+              let pace = reveal.pace.seconds(), pace < 5 else { return nil }
+        return pace
+    }
+
     /// The app was left in the middle of work it was given to do in front of
     /// somebody. A night's work on the charger is another matter.
     var isLeftAlone: Bool { !isSceneActive && passRunningReason != .background }
@@ -417,10 +426,13 @@ extension AppModel {
                 let count = Double(posts.count)
                 Task { await FirstOpenTrace.shared.mark("next.ready", ["published": count]) }
             }
+            // What somebody in a hurry is through with when it is there, about four times as
+            // long as it is arranged. They never have plenty, and get the next ones meanwhile.
+            let hurry = hurry, used = Int(min(24, 4 * rebuildSeconds / max(0.1, hurry ?? .infinity)))
             let isWanted = scan.wantsARebuild(
-                ahead: queue.dropFirst(reader), known: persisted.checkpoint.scoredAssetIDs
+                ahead: queue.dropFirst(reader + used), known: persisted.checkpoint.scoredAssetIDs
             )
-            if ready >= Self.readyIsPlenty || ready >= queue.count - reader,
+            if ready >= Self.readyIsPlenty || ready >= queue.count - reader || hurry != nil,
                PassRerunSchedule.shouldRerun(
                    completed: scan.looked, nextRerunAt: nextRerunAt,
                    readerPressure: isWanted
@@ -469,7 +481,9 @@ extension AppModel {
         guard let output = await rebuiltFeed(
             readingThrough: posts.count + 2, storyByStory: scan.plan, passGen: passGen
         ) else { return }
-        let isLonger = clearedDepth(of: output.state.queue, isNew: true) >= posts.count
+        // Of what somebody in a hurry was given meanwhile the next one stays.
+        let near = hurry == nil ? .max : 2 + (persisted.feedState.streamingReveal?.seenDepth ?? 0)
+        let isLonger = clearedDepth(of: output.state.queue, isNew: true) >= min(posts.count, near)
         if isLonger { apply(output) }
         // A scan that was taken up again hears of the journeys from its first rebuild.
         if !knewJourneys { scan.plan = await storyPlan(with: scan.glances) }

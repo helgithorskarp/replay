@@ -244,7 +244,7 @@ struct PhotographMarkTests {
         #expect(fields(state.readerChoices.hidden[0]) == ["post", "hiddenAt", "isStory", "otherTakes"])
         #expect(fields(StreamingRevealState()) == [
             "revealedPostIDs", "comingPostIDs", "violationCount", "isOpen", "seenDepth", "movedPostCount",
-            "prunedPostCount",
+            "prunedPostCount", "pace",
         ])
         #expect(fields(telling) == ["seed", "openingAssetID", "headline", "assetIDs", "wasSeen", "seenAt"])
         #expect(fields(word) == [
