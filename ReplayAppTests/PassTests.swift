@@ -273,7 +273,9 @@ final class PassTests: XCTestCase {
         return trace.split(separator: UInt8(ascii: "\n")).compactMap {
             guard let line = try? JSONSerialization.jsonObject(with: $0) as? [String: Any],
                   line["e"] as? String == "rerun.start", let wall = line["wall"] as? Double,
-                  wall >= began.timeIntervalSince1970, let scored = line["scored"] as? Double
+                  wall >= began.timeIntervalSince1970, let scored = line["scored"] as? Double,
+                  // The app the tests run in reads a library of its own and writes here too.
+                  (before...before + looked).contains(Int(scored))
             else { return nil }
             return Int(scored) - before
         }
