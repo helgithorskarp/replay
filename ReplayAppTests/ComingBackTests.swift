@@ -476,6 +476,66 @@ final class ComingBackTests: XCTestCase {
 
     // MARK: Deleted photographs
 
+    /// Photos offers to merge two files of one picture, and the one that goes may be the one they
+    /// loved, or the one they never want to see. The post keeps its picture and its heart, nobody
+    /// waits until the other file has been read, and what was put away stays away.
+    @MainActor
+    func testTwoFilesOfOnePictureAreMergedInPhotos() async throws {
+        let model = finishedModel()
+        let story = (0..<4).map { "asset-4-\($0)" }, merged = ["asset-0-1", "asset-5-0"] + story
+        for (at, id) in merged.enumerated() {
+            let twin = "twin of \(id)"
+            var record = try XCTUnwrap(model.assetsByStableID[id])
+            record.stableID = twin
+            model.persisted.assets.append(record)
+            var signals = Self.read(id)
+            signals.featureVector = (0..<64).map { $0 == at ? 1 : 0 }
+            model.persisted.signals[id] = signals
+            signals.assetID = twin
+            signals.textReadLongestSide = nil
+            model.persisted.signals[twin] = signals
+            model.persisted.ioFailureReasons[twin] = AppModel.deferredFetchReason
+        }
+        model.rebuildAssetIndex()
+        model.toggleLike(model.posts[0])
+        var never = try XCTUnwrap(model.persisted.feedState.queue.last)
+        never.orderedAssetIDs = ["asset-5-0"]
+        model.persisted.feedState.readerChoices.hide(
+            HiddenChoice(post: never, hiddenAt: .now, isStory: false)
+        )
+        model.persisted.feedState.hiddenAssetIDs = ["asset-5-0"]
+        model.persisted.feedState.queue.removeLast()
+        // And a whole post of which each picture was there twice.
+        let post = model.persisted.feedState.queue.removeLast()
+        XCTAssertEqual(post.orderedAssetIDs, story)
+        model.persisted.feedState.readerChoices.hide(
+            HiddenChoice(post: post, hiddenAt: .now, isStory: true)
+        )
+
+        await model.reconcile(with: model.persisted.assets.filter { !merged.contains($0.stableID) })
+        model.publishPersistedState()
+        let its = ["asset-0-0", "twin of asset-0-1", "asset-0-2", "asset-0-3"]
+        XCTAssertEqual(model.posts.first?.orderedAssetIDs, its)
+        XCTAssertTrue(model.isLiked(model.posts[0]))
+        XCTAssertEqual(model.lovedPosts.map(\.orderedAssetIDs), [its])
+        XCTAssertFalse(model.needsWords("twin of asset-0-1"))
+        XCTAssertNil(model.persisted.ioFailureReasons["twin of asset-0-1"])
+        XCTAssertNil(model.persisted.signals["asset-0-1"])
+
+        XCTAssertTrue(model.persisted.feedState.hiddenAssetIDs.contains("twin of asset-5-0"))
+        // Settings lists it in the file that is there, and asked for again it is one picture.
+        let files = story.map { "twin of \($0)" }
+        XCTAssertEqual(Set(model.hiddenItems.map(\.assetIDs)), [["twin of asset-5-0"], files])
+        model.showAgain(try XCTUnwrap(model.hiddenItems.first { !$0.isStory }))
+        XCTAssertEqual(model.hiddenItems.map(\.assetIDs), [files])
+        XCTAssertFalse(model.persisted.feedState.hiddenAssetIDs.contains("twin of asset-5-0"))
+        XCTAssertEqual(model.posts.filter { $0.orderedAssetIDs == ["twin of asset-5-0"] }.count, 1)
+        // The post that was hidden comes back whole.
+        model.showAgain(try XCTUnwrap(model.hiddenItems.first))
+        XCTAssertTrue(model.hiddenItems.isEmpty)
+        XCTAssertEqual(model.posts.filter { $0.orderedAssetIDs == files }.count, 1)
+    }
+
     @MainActor
     func testDeletedPhotographsLeaveAndThePageOnScreenWaits() async {
         let model = finishedModel()

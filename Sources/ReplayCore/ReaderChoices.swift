@@ -158,7 +158,7 @@ public struct ReaderChoices: Codable, Hashable, Sendable {
     public func mostlyRepeatsAHiddenStory(_ assetIDs: [String]) -> Bool {
         let known = hidden.reduce(into: Set<String>()) { known, choice in
             guard choice.isStory else { return }
-            known.formUnion(choice.assetIDs)
+            known.formUnion(choice.all)
             known.formUnion(choice.otherTakes)
         }
         return !known.isEmpty && !assetIDs.isEmpty
@@ -195,11 +195,16 @@ public struct HiddenChoice: Codable, Hashable, Identifiable, Sendable {
     public var isStory: Bool
     public var id: String { post.id }
     public var assetIDs: [String] { post.orderedAssetIDs }
+    /// What no post shows because of a picture of it that has left the library since: its other
+    /// takes. Another file of it is among its pictures. See `FeedState.handOn(_:putAway:)`.
+    public var keptOut: [String]?
+    /// Its pictures, and what stays out with them.
+    public var all: Set<String> { Set(assetIDs).union(keptOut ?? []) }
     /// The other takes of its photographs in this library. A feed made of them is that story
     /// again. Worked out for each run and written down nowhere.
     var otherTakes: Set<String> = []
 
-    private enum CodingKeys: String, CodingKey { case post, hiddenAt, isStory }
+    private enum CodingKeys: String, CodingKey { case post, hiddenAt, isStory, keptOut }
 
     public init(post: PostSpec, hiddenAt: Date, isStory: Bool) {
         self.post = post

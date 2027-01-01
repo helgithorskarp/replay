@@ -393,21 +393,41 @@ public enum ReplayPipeline {
         }
         guard !state.hiddenAssetIDs.isEmpty || !stories.isEmpty,
               !RuleSwitches.isDisabled("shot.hiddenTakes") else { return }
-        let others = SameShot.others(
+        let others = otherTakes(
             of: [state.hiddenAssetIDs]
                 + stories.map { Set(state.readerChoices.hidden[$0].assetIDs) },
-            in: SameShot.Context(
-                assets: Dictionary(
-                    input.assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
-                ),
-                signals: input.signals, configuration: input.configuration, plates: input.plates
-            )
+            in: input
         )
         let held = PipelineRules.retiresQueue(state) ? [] : state.queue.flatMap(\.orderedAssetIDs)
         input.feedState.hiddenAssetIDs.formUnion(others[0].subtracting(held))
         for (story, takes) in zip(stories, others.dropFirst()) {
             input.feedState.readerChoices.hidden[story].otherTakes = takes
         }
+    }
+
+    /// What no post shows because of each of these, which were put away, and what stands in no
+    /// post now. Somebody who deletes one of them in Photos does not ask for the others.
+    public static func keptOut(
+        with ids: Set<String>, in input: ReplayPipelineInput
+    ) -> [String: [String]] {
+        guard !ids.isEmpty, !RuleSwitches.isDisabled("shot.hiddenTakes") else { return [:] }
+        let order = ids.sorted()
+        let standing = Set(input.feedState.queue.lazy.flatMap(\.orderedAssetIDs))
+        return zip(order, otherTakes(of: order.map { [$0] }, in: input)).reduce(into: [:]) {
+            let (id, takes) = $1
+            $0[id] = takes.subtracting(standing).subtracting(ids).sorted()
+        }
+    }
+
+    private static func otherTakes(
+        of groups: [Set<String>], in input: ReplayPipelineInput
+    ) -> [Set<String>] {
+        SameShot.others(of: groups, in: SameShot.Context(
+            assets: Dictionary(
+                input.assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
+            ),
+            signals: input.signals, configuration: input.configuration, plates: input.plates
+        ))
     }
 
     /// One shot stands in one post, and what they loved keeps it: its other takes leave the
@@ -532,7 +552,7 @@ public enum ReplayPipeline {
             own.assets.removeAll { ids.contains($0.stableID) }
             guests.own = Set(own.assets.map(\.stableID))
             // What looks like something the reader put away is known by its print.
-            let seen = ids.subtracting(choices.hidden.flatMap(\.assetIDs))
+            let seen = ids.subtracting(choices.hidden.flatMap(\.all))
             own.signals = own.signals.filter { !seen.contains($0.key) }
             own.calibration?.assets.removeAll { ids.contains($0.stableID) }
             own.feedState.queue.removeAll(where: guests.areAllOf)
@@ -581,7 +601,7 @@ public enum ReplayPipeline {
         func deliveries(
             of arrivals: [AssetRecord], beside own: [PostSpec]
         ) -> (events: [CaptureEvent], nextWeek: Date?) {
-            let hidden = Set(input.feedState.readerChoices.hidden.flatMap(\.post.orderedAssetIDs))
+            let hidden = Set(input.feedState.readerChoices.hidden.flatMap(\.all))
             let shown = Set((own + standing).flatMap(\.orderedAssetIDs))
             let isFinished = input.retainedQueueIsFinished
                 && !PipelineRules.retiresQueue(input.feedState)

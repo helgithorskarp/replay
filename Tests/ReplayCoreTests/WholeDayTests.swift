@@ -619,6 +619,13 @@ struct WholeDayTests {
             post: Self.post("h", [away], place: nil).spec, hiddenAt: Self.start, isStory: false
         )])
         #expect(pictures(feed([own], leaving: [plain], choices: choices, hidden: [away]).after) == [["a0", "a1", "a2"]])
+        // What they hid was deleted since, and this is another take of it.
+        var deleted = ReaderChoices(hidden: [HiddenChoice(
+            post: Self.post("h", [away], place: nil).spec, hiddenAt: Self.start, isStory: true
+        )])
+        #expect(pictures(feed([own], leaving: [plain], choices: deleted).after) == [["a0", "a1", "x", "a2"]])
+        deleted.hidden[0].keptOut = ["x"]
+        #expect(pictures(feed([own], leaving: [plain], choices: deleted).after) == [["a0", "a1", "a2"]])
     }
 
     /// The same view, two days before in another post.

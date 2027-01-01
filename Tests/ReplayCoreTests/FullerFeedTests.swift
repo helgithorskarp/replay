@@ -1392,6 +1392,11 @@ struct FullerFeedTests {
         let twin = Frame(id: "twin", day: 0, minute: 30, axis: 8, turned: 0.4)
         #expect(feed([told], leaving: [twin]) == [["a", "twin", "c"]])
         #expect(feed([told], leaving: [twin, Frame(id: "z", day: 0, minute: 28, axis: 8)], choices: hiding("z")) == [["a", "c"]])
+        // Also after the one they hid was deleted.
+        var deleted = hiding("z")
+        #expect(feed([told], leaving: [twin], choices: deleted) == [["a", "twin", "c"]])
+        deleted.hidden[0].keptOut = ["twin"]
+        #expect(feed([told], leaving: [twin], choices: deleted) == [["a", "c"]])
         // An evening that was put away with its post does not get another one.
         let evening = untold + [Frame(id: "late", day: 100, minute: 300, axis: 48)]
         #expect(feed([told] + others, leaving: evening).count == 22)

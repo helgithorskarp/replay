@@ -478,7 +478,7 @@ extension FeedRanker {
         // Of an evening that went on past midnight, its pictures and their other takes.
         let hidden = choices.hidden.reduce(into: Set<String>()) { hidden, choice in
             guard choice.isStory, choice.post.endOfItsEvening != nil else { return }
-            hidden.formUnion(choice.otherTakes.union(choice.assetIDs))
+            hidden.formUnion(choice.otherTakes.union(choice.all))
         }
         guard !hidden.isEmpty, !RuleSwitches.isDisabled("rank.aNightHasOnePost") else { return [] }
         lazy var desk = EditorDesk(context: context, assetsByID: assetsByID)

@@ -43,7 +43,7 @@ extension AppModel {
     func tellWholeWhatWasMetInPart(startingIDs: Set<String>, passGen: Int) async {
         guard !libraryHasNews, let whole = owedWhole else { return }
         func hidden() -> Set<String> {
-            persisted.feedState.hiddenAssetIDs.union(persisted.feedState.readerChoices.hidden.flatMap(\.assetIDs))
+            persisted.feedState.hiddenAssetIDs.union(persisted.feedState.readerChoices.hidden.flatMap(\.all))
         }
         /// They belong into one post with a day that waits.
         var waits: Set<String> = []

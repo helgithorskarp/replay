@@ -197,6 +197,7 @@ extension AppModel {
         }
         let gone = shown.subtracting(present)
         guard !gone.isEmpty else { return }
+        await handOnToWhatStays(from: gone)
         persisted.assets.removeAll { gone.contains($0.stableID) }
         for id in gone { persisted.signals.removeValue(forKey: id) }
         persisted.checkpoint.scoredAssetIDs.subtract(gone)
@@ -282,7 +283,9 @@ extension AppModel {
         let back = goneWhileReading.intersection(present)
         goneWhileReading.subtract(back)
         backWhileReading.formUnion(back)
-        takeOut(shown.subtracting(present))
+        let gone = shown.subtracting(present)
+        await handOnToWhatStays(from: gone)
+        takeOut(gone)
     }
 
     /// Photographs that had been taken out of the library and are there again. The next

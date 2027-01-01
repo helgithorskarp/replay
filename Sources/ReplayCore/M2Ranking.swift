@@ -6181,7 +6181,7 @@ public enum FeedRanker {
         guard !RuleSwitches.isDisabled("rank.splitComesBack"), let left = fuller.left
         else { return 0 }
         let choices = context.feedState.readerChoices
-        let hidden = choices.hidden.flatMap(\.assetIDs)
+        let hidden = choices.hidden.flatMap(\.all)
         var shown = Set(selected.flatMap { prepared[$0].spec.orderedAssetIDs })
             .union((context.feedState.queue + fuller.rejoined).flatMap(\.orderedAssetIDs)).union(hidden)
         let open = taken.filter { part in

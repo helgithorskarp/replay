@@ -191,6 +191,102 @@ struct PhotographMarkTests {
         }
     }
 
+    /// A print of 64 numbers, as the index keeps it.
+    private func looks(_ id: String, _ print: Double) -> VisionSignals {
+        VisionSignals(
+            assetID: id, aestheticScore: 0.7,
+            featureVector: (0..<64).map { $0 == 0 ? print : 0.1 }
+        )
+    }
+
+    /// What Photos merges is one picture in two files. The one that stays has the heart, its
+    /// place in the feed and what is remembered of it, and whoever put it away meets neither.
+    @Test func theFileThatStaysTakesThePlaceOfTheOneThatWent() {
+        let twins = (0..<3).map { photograph("t\($0)", on: "", at: 4_000.5) }
+        let all = library(on: "") + twins
+        let signals = Dictionary(uniqueKeysWithValues: all.map {
+            ($0.stableID, looks($0.stableID, $0.stableID.hasPrefix("t") ? 0.4 : Double($0.stableID)!))
+        })
+        func heirs(of gone: Set<String>) -> [String: [String]] {
+            FeedState.heirs(
+                of: gone, among: all.filter { !gone.contains($0.stableID) }, known: named(all), signals: signals
+            )
+        }
+        #expect(heirs(of: ["t0", "4"]) == ["t0": ["t1", "t2"]])
+        #expect(heirs(of: ["t0", "t1"]) == ["t0": ["t2"], "t1": ["t2"]])
+
+        var feed = FeedState(queue: [post("day", ["1", "t0", "2"]), post("other", ["3", "t2"])])
+        feed.readerChoices.love(feed.queue[0], at: day)
+        feed.tellingHistory = ["hero:t0": [TellingRecord(
+            seed: 1, openingAssetID: "t0", headline: "", assetIDs: ["t0"]
+        )]]
+        // The other one stands in a post of its own.
+        feed.handOn(heirs(of: ["t0"]))
+        #expect(feed.queue.map(\.orderedAssetIDs) == [["1", "t1", "2"], ["3", "t2"]])
+        #expect(feed.readerChoices.loved.map(\.post.orderedAssetIDs) == [["1", "t1", "2"]])
+        #expect(feed.tellingHistory["hero:t1"]?.first?.assetIDs == ["t1"])
+        // Two are left, both stand in posts, and one goes. Its post cannot have the picture of
+        // the other post, and what somebody loved can.
+        feed.handOn(heirs(of: ["t0", "t1"]))
+        #expect(feed.queue.map(\.orderedAssetIDs) == [["1", "t1", "2"], ["3", "t2"]])
+        #expect(feed.readerChoices.loved.map(\.post.orderedAssetIDs) == [["1", "t2", "2"]])
+
+        var away = FeedState()
+        hide(post("away", ["t0"]), in: &away)
+        hide(post("story", ["5", "t1"]), isStory: true, in: &away)
+        // Whoever asks for it again wants one picture, and not each file and take of it.
+        away.handOn(heirs(of: ["t0"]), putAway: ["t0": ["6", "t1"]])
+        #expect(away.hiddenAssetIDs == ["t0", "t1", "t2", "6"])
+        let never = away.readerChoices.hidden.first { !$0.isStory }
+        #expect(never?.assetIDs == ["t0", "t2"])
+        #expect(never?.keptOut == ["t1", "6"])
+        #expect(never?.post.opening(on: "6").orderedAssetIDs.first == "6")
+        // Only another take is left of this one.
+        away.handOn([:], putAway: ["5": ["7"]])
+        #expect(away.readerChoices.mostlyRepeatsAHiddenStory(["7"]))
+        #expect(away.readerChoices.hidden.first { $0.isStory }?.keptOut == ["7"])
+        away.handOn(heirs(of: ["t0", "t1"]))
+        #expect(away.readerChoices.mostlyRepeatsAHiddenStory(["t2"]))
+        #expect(away.hiddenAssetIDs == ["t0", "t1", "t2", "6"])
+        // All of a hidden post is merged, and it is that post still.
+        var merged = FeedState()
+        hide(post("story", ["0", "1", "2"]), isStory: true, in: &merged)
+        merged.handOn(["0": ["a"], "1": ["b", "b2"], "2": ["c"]])
+        #expect(merged.readerChoices.hidden[0].assetIDs == ["0", "a", "1", "b", "2", "c"])
+        #expect(merged.readerChoices.hidden[0].keptOut == ["b2"])
+        #expect(merged.hiddenAssetIDs.isEmpty)
+        // Each of two takes was put away for its own sake, and asking for one leaves the other.
+        var both = FeedState()
+        hide(post("one", ["1"]), in: &both)
+        hide(post("two", ["2"]), in: &both)
+        both.handOn([:], putAway: ["1": ["2", "3"]])
+        #expect(Set(both.readerChoices.hidden.map(\.all)) == [["1", "3"], ["2"]])
+        #expect(both.hiddenAssetIDs == ["1", "2", "3"])
+    }
+
+    /// A camera that counts whole seconds gives a burst one date, and a chat that is saved in
+    /// one go gives it to all. Those are other pictures, and so is one that nobody has looked at
+    /// yet. A clip that was cut begins with the same picture and is another clip.
+    @Test func anotherPictureOfThatSecondTakesNobodysPlace() {
+        let burst = (0..<3).map { photograph("b\($0)", on: "", at: 3_000) }
+        let clips = [12.0, 12, 5].enumerated().map {
+            photograph("c\($0)", on: "", at: 5_000, kind: .video, length: $1)
+        }
+        let new = photograph("new", on: "", at: 3_000)
+        let signals = Dictionary(uniqueKeysWithValues: burst.enumerated().map {
+            ($1.stableID, looks($1.stableID, 0.1 * Double($0)))
+        } + clips.map { ($0.stableID, looks($0.stableID, 0.7)) })
+        let heirs = FeedState.heirs(
+            of: ["b0", "c0"], among: [burst[1], burst[2], new, clips[1], clips[2]],
+            known: named(burst + clips), signals: signals
+        )
+        #expect(heirs == ["c0": ["c1"]])
+    }
+
+    private func named(_ all: [AssetRecord]) -> [String: AssetRecord] {
+        Dictionary(uniqueKeysWithValues: all.map { ($0.stableID, $0) })
+    }
+
     @Test func onlyTheSamePhotographHasTheSameMark() throws {
         let one = photograph("a", on: "", at: 10.5)
         let others = [
@@ -233,6 +329,7 @@ struct PhotographMarkTests {
         state.vouch(for: [old])
         hide(word, in: &state)
         hide(word, isStory: true, in: &state)
+        for at in 0..<2 { state.readerChoices.hidden[at].keptOut = [old] }
         #expect(fields(state) == [
             "queue", "tellingHistory", "likedPostIDs", "hiddenAssetIDs", "excludedDateRanges",
             "lastShownPositions", "streamingReveal", "hiddenPostIDs", "rulesEpoch", "readerChoices",
@@ -241,7 +338,8 @@ struct PhotographMarkTests {
         #expect(fields(state.readerChoices) == ["loved", "hidden", "marks"])
         #expect(fields(state.readerChoices.loved[0]) == ["post", "lovedAt"])
         // The other takes are worked out for each run, and never written down.
-        #expect(fields(state.readerChoices.hidden[0]) == ["post", "hiddenAt", "isStory", "otherTakes"])
+        #expect(fields(state.readerChoices.hidden[0])
+            == ["post", "hiddenAt", "isStory", "keptOut", "otherTakes"])
         #expect(fields(StreamingRevealState()) == [
             "revealedPostIDs", "comingPostIDs", "violationCount", "isOpen", "seenDepth", "movedPostCount",
             "prunedPostCount", "pace",
@@ -267,6 +365,7 @@ struct PhotographMarkTests {
             #expect(choice.post.videoTrims.allSatisfy { $0 == $1.assetID })
             #expect(choice.post.videoTrims.count == 2)
             #expect(choice.post.madeOf?.first?.orderedAssetIDs == [old, "newword"])
+            #expect(choice.keptOut == [old, "newword"])
         }
         #expect(state.hiddenAssetIDs == [old, "newword"])
         state.readerChoices.hidden = []

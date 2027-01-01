@@ -30,7 +30,7 @@ extension FeedState {
     /// The photographs that a heart or a hide names.
     public var chosenPhotographs: Set<String> {
         hiddenAssetIDs.union(readerChoices.loved.lazy.flatMap(\.post.orderedAssetIDs))
-            .union(readerChoices.hidden.lazy.flatMap(\.assetIDs))
+            .union(readerChoices.hidden.lazy.flatMap(\.all))
     }
 
     /// Marks what the reader chose here, and gives what they chose on another iPhone
@@ -49,7 +49,7 @@ extension FeedState {
         }
         let sought = marks.filter { $0.value.isSought == true && library[$0.key] == nil }
         if !sought.isEmpty {
-            let found = Self.search(photographs, for: sought)
+            let found = Self.search(photographs, for: sought) { sought[$0]?.fits($1) == true }
             var one: [String: [String]] = [:]
             for (id, all) in found.sorted(by: { $0.key < $1.key }) {
                 // For a heart any will do, and best one that is not chosen yet.
@@ -64,9 +64,87 @@ extension FeedState {
         }
     }
 
-    /// For each mark every photograph it can be.
+    /// The same picture is in many a library twice, and Photos offers to merge the two: one file
+    /// goes, and the other stays. These are the files of it that are still there, for each that
+    /// went.
+    ///
+    /// Both were here before, so it is known what they look like. A camera that counts whole
+    /// seconds gives a whole burst one date, and no picture of it takes the place of the next.
+    ///
+    /// - Parameters:
+    ///   - gone: what has just left the library, as it was `known` with its `signals`.
+    ///   - photographs: what there is now.
+    public static func heirs(
+        of gone: Set<String>, among photographs: [AssetRecord],
+        known: [String: AssetRecord], signals: [String: VisionSignals]
+    ) -> [String: [String]] {
+        let marks = gone.reduce(into: [String: PhotographMark]()) {
+            $0[$1] = known[$1].flatMap(PhotographMark.init)
+        }
+        guard !marks.isEmpty else { return [:] }
+        return search(photographs, for: marks) { id, other in
+            guard !gone.contains(other.stableID),
+                  let length = marks[id]?.length, abs(length - other.duration) < 0.05,
+                  let look = signals[id]?.look, let its = signals[other.stableID]?.look
+            else { return false }
+            return look.isWithin(sameFile * sameFile, of: its)
+        }
+    }
+
+    /// Two files of one picture have one print, to the last number. Of two pictures of one
+    /// moment the nearest lie more than four times as far apart.
+    private static let sameFile = 0.02
+
+    /// The file that is still there takes the place of the one that went: no post is without it,
+    /// it has its heart, and in what was put away it is put away.
+    ///
+    /// - Parameters:
+    ///   - heirs: see `heirs(of:among:known:signals:)`.
+    ///   - others: what was kept out of every post with one that was put away.
+    public mutating func handOn(
+        _ heirs: [String: [String]], putAway others: [String: [String]] = [:]
+    ) {
+        let standing = Set(queue.lazy.flatMap(\.orderedAssetIDs))
+        let named = standing.union(readerChoices.loved.lazy.flatMap(\.post.orderedAssetIDs))
+        let hidden = hiddenAssetIDs.union(readerChoices.hidden.lazy.flatMap(\.assetIDs))
+        var taken = standing.union(hidden)
+        var inFeed: [String: [String]] = [:], names: [String: [String]] = [:]
+        for (id, files) in heirs.sorted(by: { $0.key < $1.key }) where named.contains(id) {
+            // No picture stands in two posts of the feed. For a heart any of them will do.
+            if standing.contains(id), let file = files.first(where: { !taken.contains($0) }) {
+                taken.insert(file)
+                inFeed[id] = [file]
+            }
+            names[id] = inFeed[id] ?? files.first { !hidden.contains($0) }.map { [$0] }
+        }
+        let seated = standing.union(inFeed.values.joined()), never = hiddenAssetIDs
+        let away = heirs.reduce(into: [String: [String]]()) { away, one in
+            guard hidden.contains(one.key) else { return }
+            away[one.key] = one.value.first { !seated.contains($0) && !hidden.contains($0) }.map { [$0] }
+        }
+        rename(names, hidden: away, inFeed: inFeed)
+        // One that lies in the trash can come back.
+        hiddenAssetIDs.formUnion(never)
+        for id in Set(heirs.keys).union(others.keys).sorted() {
+            let same = heirs[id] ?? []
+            let files = (same + (others[id] ?? []).filter { !same.contains($0) })
+                .filter { !seated.contains($0) }
+            guard !files.isEmpty else { continue }
+            if never.contains(id) { hiddenAssetIDs.formUnion(files) }
+            for at in readerChoices.hidden.indices {
+                let choice = readerChoices.hidden[at]
+                guard choice.all.contains(id) else { continue }
+                // What somebody never wants to see for its own sake has its own line in Settings.
+                let more = files.filter { !choice.all.contains($0) && (choice.isStory || !never.contains($0)) }
+                if !more.isEmpty { readerChoices.hidden[at].keptOut = (choice.keptOut ?? []) + more }
+            }
+        }
+    }
+
+    /// For each mark every photograph of its moment that `isIt`.
     private static func search(
-        _ photographs: [AssetRecord], for marks: [String: PhotographMark]
+        _ photographs: [AssetRecord], for marks: [String: PhotographMark],
+        _ isIt: (_ id: String, AssetRecord) -> Bool
     ) -> [String: [String]] {
         func moment(_ date: Date) -> Double { (date.timeIntervalSince1970 * 1_000).rounded() }
         var byTime: [Double: [String]] = [:]
@@ -75,7 +153,7 @@ extension FeedState {
         }
         var found: [String: [String]] = [:]
         for one in photographs {
-            for id in byTime[moment(one.creationDate)] ?? [] where marks[id]?.fits(one) == true {
+            for id in byTime[moment(one.creationDate)] ?? [] where isIt(id, one) {
                 found[id, default: []].append(one.stableID)
             }
         }
@@ -84,15 +162,22 @@ extension FeedState {
 
     /// Everything here that names a photograph, together. What was hidden is hidden
     /// under every name found for it, and keeps the old one: a copy can arrive later.
-    private mutating func rename(_ names: [String: [String]], hidden found: [String: [String]]) {
+    private mutating func rename(
+        _ names: [String: [String]], hidden found: [String: [String]],
+        inFeed: [String: [String]]? = nil
+    ) {
         let all = Dictionary(uniqueKeysWithValues: found.map { ($0, [$0] + $1) })
         // Not where nothing but the name was hidden: "Show again" knows only what is in
         // this library, and an old name left behind would hide it once more.
         let kept = Set(readerChoices.hidden.lazy.filter { !$0.isStory }.flatMap(\.assetIDs))
         hiddenAssetIDs = Set(hiddenAssetIDs.flatMap { (kept.contains($0) ? all : found)[$0] ?? [$0] })
-        for at in readerChoices.hidden.indices { readerChoices.hidden[at].post.rename(all) }
+        for at in readerChoices.hidden.indices {
+            readerChoices.hidden[at].post.rename(all)
+            readerChoices.hidden[at].keptOut = readerChoices.hidden[at].keptOut
+                .map { $0.flatMap { all[$0] ?? [$0] } }
+        }
         for at in readerChoices.loved.indices { readerChoices.loved[at].post.rename(names) }
-        for at in queue.indices { queue[at].rename(names) }
+        for at in queue.indices { queue[at].rename(inFeed ?? names) }
         func name(_ id: String) -> String { names[id]?[0] ?? id }
         lastShownPositions = Dictionary(lastShownPositions.map { (name($0), $1) }, uniquingKeysWith: max)
         vouchedAssetIDs = vouchedAssetIDs.map { Set($0.map(name)) }
@@ -110,6 +195,13 @@ extension FeedState {
 }
 
 extension PostSpec {
+    /// This post with another file in the place of its first picture.
+    public func opening(on id: String) -> PostSpec {
+        var post = self
+        if let first = orderedAssetIDs.first { post.rename([first: [id]]) }
+        return post
+    }
+
     fileprivate mutating func rename(_ names: [String: [String]]) {
         // No photograph twice in one post.
         var there = Set(orderedAssetIDs.filter { names[$0] == nil })

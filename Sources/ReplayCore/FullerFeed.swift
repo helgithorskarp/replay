@@ -1153,7 +1153,7 @@ extension FeedRanker {
 
         // What the reader hid counts as told: it does not come back in another post, and
         // neither does what looks like it.
-        let hidden = Set(choices.hidden.flatMap(\.assetIDs))
+        let hidden = Set(choices.hidden.flatMap(\.all))
         var shown = Set(posts.joined()).union(hidden)
         var told: [String: [String]] = [:]
         for id in shown {
@@ -1279,7 +1279,7 @@ extension FeedRanker {
         func tellsADay(_ spec: PostSpec) -> Bool {
             isOfOneOccasion(spec) && !choices.mostlyRepeatsAHiddenStory(spec.orderedAssetIDs)
         }
-        let never = Set(choices.hidden.filter { !$0.isStory }.flatMap(\.assetIDs))
+        let never = Set(choices.hidden.filter { !$0.isStory }.flatMap(\.all))
         /// What they loved comes back, and not with it what they hid: no such picture, no other
         /// take of one, and nothing that looks like one they never want to see.
         func isPutAway(_ id: String, _ left: Leftovers) -> Bool {
@@ -1815,7 +1815,7 @@ extension FeedRanker {
             // away a year of flowers.
             let away = Set(choices.hidden.filter {
                 !isCollection($0.post) && !$0.post.provenance.clusterID.hasPrefix("gathered:")
-            }.flatMap(\.assetIDs))
+            }.flatMap(\.all))
             let collectedAway = hidden.subtracting(away)
             shut = occasions(of: away, left: left)
             let collected = Set((context.feedState.queue + selected.map { prepared[$0].spec })
@@ -2659,8 +2659,8 @@ extension FeedRanker {
             posts: own.map(\.orderedAssetIDs), everythingIsKnown: true, repeats: []
         )
         let desk = left.desk
-        let put = context.feedState.readerChoices.hidden, hidden = Set(put.flatMap(\.assetIDs))
-        let never = Set(put.filter { !$0.isStory }.flatMap(\.assetIDs))
+        let put = context.feedState.readerChoices.hidden, hidden = Set(put.flatMap(\.all))
+        let never = Set(put.filter { !$0.isStory }.flatMap(\.all))
         let judge = PostVerdict.Context(
             signals: context.signals, assets: context.assets,
             faceAreaBar: context.faceAreaBar, worthByID: context.worthByID

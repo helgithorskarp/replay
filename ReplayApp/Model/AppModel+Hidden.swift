@@ -124,10 +124,12 @@ extension AppModel {
     /// asked for they have it no longer.
     private func takeOutOfHiddenStories(_ post: PostSpec) {
         let choices = persisted.feedState.readerChoices.hidden, back = Set(post.orderedAssetIDs)
-        guard back.isSubset(of: choices.filter(\.isStory).flatMap(\.assetIDs)) else { return }
+        guard back.isSubset(of: choices.filter(\.isStory).flatMap(\.all)) else { return }
         persisted.feedState.readerChoices.hidden = choices.compactMap { choice in
-            guard choice.isStory, !back.isDisjoint(with: choice.assetIDs) else { return choice }
+            guard choice.isStory, !back.isDisjoint(with: choice.all) else { return choice }
             var choice = choice
+            choice.keptOut?.removeAll(where: back.contains)
+            guard !back.isDisjoint(with: choice.assetIDs) else { return choice }
             guard let left = choice.post.telling(
                 only: { !back.contains($0) }, assets: assetsByStableID, deviceTimeZone: .current
             ) else { return nil }
@@ -187,7 +189,11 @@ extension AppModel {
         _ = persistedStateRevision
         let choices = persisted.feedState.readerChoices.hidden
         var items = choices.compactMap { choice -> HiddenItem? in
-            let ids = choice.assetIDs.filter { assetsByStableID[$0] != nil }
+            var ids = choice.assetIDs.filter { assetsByStableID[$0] != nil }
+            if ids.isEmpty {
+                // Deleted, and another take of it stays out all the same.
+                ids = Array((choice.keptOut ?? []).filter { assetsByStableID[$0] != nil }.prefix(1))
+            }
             guard !ids.isEmpty else { return nil }
             let caption = choice.post.caption()
             return HiddenItem(
@@ -203,7 +209,7 @@ extension AppModel {
             )
         }
         // Photographs hidden by a version that wrote down only their ids.
-        let known = Set(choices.filter { !$0.isStory }.flatMap(\.assetIDs))
+        let known = Set(choices.filter { !$0.isStory }.flatMap(\.all))
         let earlier = persisted.feedState.hiddenAssetIDs.subtracting(known)
             .compactMap { assetsByStableID[$0] }
             .sorted { $0.creationDate > $1.creationDate }
@@ -248,18 +254,19 @@ extension AppModel {
             if var rest = choice, let left = rest.post.keepingOnly({ isMissing($0, in: item) }) {
                 rest.post = left
                 rest.post.id += "#rest"
+                rest.keptOut = nil
                 persisted.feedState.readerChoices.hidden.append(rest)
             }
             // A photograph can have been hidden with two different stories.
-            let stillHidden = Set(
-                persisted.feedState.readerChoices.hidden
-                    .filter { !$0.isStory }.flatMap(\.assetIDs)
-            )
+            let stillHidden = persisted.feedState.readerChoices.hidden.filter { !$0.isStory }
             persisted.feedState.hiddenAssetIDs.subtract(
-                Set(choice?.assetIDs ?? item.assetIDs).subtracting(stillHidden)
+                (choice?.all ?? Set(item.assetIDs)).subtracting(stillHidden.flatMap(\.all))
             )
         }
-        return choice?.post
+        guard let post = choice?.post, let shown = item.assetIDs.first,
+              !post.orderedAssetIDs.contains(where: { assetsByStableID[$0] != nil })
+        else { return choice?.post }
+        return post.opening(on: shown)
     }
 
     /// Not one of these, nor the name one of them had on an earlier iPhone.

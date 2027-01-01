@@ -100,7 +100,7 @@ extension AppModel {
         let state = persisted.feedState
         // The photographs of this post are in front of the reader.
         let hidden = state.hiddenAssetIDs
-            .union(state.readerChoices.hidden.flatMap(\.assetIDs))
+            .union(state.readerChoices.hidden.flatMap(\.all))
             .subtracting(post.orderedAssetIDs)
         // The heading of a journey names two, and the light is that of one of them. What a
         // page says of its own is always a town.

@@ -46,6 +46,23 @@ struct M2PipelineTests {
         }
     }
 
+    /// Somebody puts a picture away and deletes it in Photos. What it kept out stays out.
+    @Test func whoeverDeletesAHiddenPictureDoesNotAskForTheOthers() {
+        var roll = Roll()
+        roll.add("gone", at: 1_000, print: 1, faces: 1, camera: true)
+        roll.add("next", at: 1_003, print: 1, off: 0.3, faces: 1, camera: true)
+        roll.add("shown", at: 1_040, print: 1, off: 0.3, faces: 1, camera: true)
+        roll.add("another", at: 1_030, print: 5, faces: 1, camera: true)
+        let input = ReplayPipelineInput(
+            assets: roll.assets, signals: roll.signals, referenceDate: m2PRDate(2026, 1, 1),
+            deviceTimeZone: .gmt, namedPlaces: [:], musicTracks: [],
+            feedState: FeedState(queue: [.sample(id: "post", assetIDs: ["shown"])]), seed: 7
+        )
+        #expect(ReplayPipeline.keptOut(with: ["gone", "another"], in: input)
+            == ["gone": ["next"], "another": []])
+        #expect(ReplayPipeline.keptOut(with: [], in: input).isEmpty)
+    }
+
     /// What was put away takes its own other takes along and not the takes of those. A minute
     /// and a half later it is another picture, and nobody said that they never want to see it.
     @Test func whatIsPutAwayTakesOnlyItsOwnTakesAlong() {

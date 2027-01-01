@@ -3674,6 +3674,32 @@ final class PassTests: XCTestCase {
         }
     }
 
+    /// Two files of one picture, and the one the feed shows is merged away or deleted. Asked
+    /// before the first frame, and while the library is read for the first time. Where both went
+    /// the post goes.
+    func testThePostGoesOnInTheFileThatIsStillThere() async throws {
+        for isFinished in [true, false] {
+            for bothWent in [false, true] {
+                let (model, phone, ids) = try await libraryModel(4) {
+                    $0[1].creationDate = $0[0].creationDate
+                }
+                for id in ids.prefix(2) {
+                    model.persisted.signals[id]?.featureVector = (0..<64).map { $0 == 0 ? 1 : 0 }
+                }
+                model.persisted.feedState.queue.remove(at: 1)
+                if !isFinished { model.persisted.checkpoint.lastCompletedAt = nil }
+                phone.inLibrary.subtract(ids.prefix(bothWent ? 2 : 1))
+                phone.writeLibrary()
+                if isFinished {
+                    await model.forgetPhotographsGoneFromTheFeed()
+                } else {
+                    await model.takeOutWhatWentWhileReading()
+                }
+                XCTAssertEqual(queue(model), (bothWent ? [] : [[ids[1]]]) + [[ids[2]], [ids[3]]])
+            }
+        }
+    }
+
     /// A new photograph is reason for a pass that asks iCloud for nothing. It has learned nothing
     /// about it either.
     func testAPassThatAsksNobodyLeavesWhatWasSaidOfICloud() async throws {

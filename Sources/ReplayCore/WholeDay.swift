@@ -420,7 +420,7 @@ extension FeedRanker {
         guard !context.isLeftInPieces, let left = fuller.left,
               !RuleSwitches.isDisabled("full.tellsItsDay") else { return (0, 0) }
         let book = DayBook(assetsByID: assetsByID, context: context)
-        let hidden = Set(context.feedState.readerChoices.hidden.flatMap(\.assetIDs))
+        let hidden = Set(context.feedState.readerChoices.hidden.flatMap(\.all))
         // What stands in the feed was asked when it was made. Until somebody has been to it, it
         // takes in what came since.
         let since = fuller.standing.isEmpty ? [] : context.isStoryByStory ? context.offered

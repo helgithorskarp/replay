@@ -2290,11 +2290,13 @@ final class AppModel {
             check(looked)
             return (records, index, news, gone)
         }.value
+        let heirs = await heirs(of: gone, among: records), keptOut = await keptOut(with: gone)
         // Start over must not be handed back what it has just cleared.
         guard wipes == timesWiped else { return }
         if told != timesFilesWereHeard {
             (records, index, news) = Self.keeping(assetsByStableID, in: assets)
         }
+        handOn(heirs, putAway: keptOut)
         let before = (persisted.assets, assetsByStableID)
         persisted.assets = records
         assetsByStableID = index
@@ -2315,7 +2317,7 @@ final class AppModel {
             var marked = news.marked
             marked.subtract(persisted.feedState.queue.lazy.flatMap(\.orderedAssetIDs))
             marked.subtract(persisted.feedState.hiddenAssetIDs)
-            marked.subtract(persisted.feedState.readerChoices.hidden.flatMap(\.assetIDs))
+            marked.subtract(persisted.feedState.readerChoices.hidden.flatMap(\.all))
             if !marked.isEmpty {
                 owe(marked)
                 persisted.feedState.tellingHistory = VisitOrder.wantedBack(
@@ -3017,7 +3019,7 @@ final class AppModel {
         // can be thousands of posts and hundreds of hidden ones.
         let choices = persisted.feedState.readerChoices
         let hiddenStories = choices.hidden.filter(\.isStory)
-        let hiddenPhotographs = Set(hiddenStories.flatMap(\.assetIDs))
+        let hiddenPhotographs = Set(hiddenStories.flatMap(\.all))
         func isHidden(_ post: PostSpec) -> Bool {
             if hiddenPosts.contains(post.id) { return true }
             guard !hiddenPhotographs.isEmpty,
