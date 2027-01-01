@@ -627,6 +627,7 @@ extension AppModel {
         let newAssetIDs = Set(pending.map(\.stableID))
             .union(persisted.checkpoint.unrankedAssetIDs ?? [])
             .union(inFull ? persisted.checkpoint.arrangedInPartAssetIDs ?? [] : [])
+            .union(untoldToday)
         persisted.checkpoint.unrankedAssetIDs = newAssetIDs
         waitEstimate = WaitEstimate()
         waitIsFinishing = false
@@ -665,6 +666,15 @@ extension AppModel {
             newAssetIDs, startingIDs: startingIDs,
             libraryIsRead: true, inFull: inFull, passGen: passGen
         )
+    }
+
+    /// What was taken within a day and no post tells. One good picture may have been too little
+    /// for a post when it came, and with what comes now it is not.
+    private var untoldToday: [String] {
+        let told = Set(persisted.feedState.queue.flatMap(\.orderedAssetIDs))
+        let since = Date.now.addingTimeInterval(-VisitOrder.looksBack)
+        return persisted.assets.lazy.filter { $0.creationDate > since }
+            .map(\.stableID).filter { !told.contains($0) }
     }
 
     // MARK: Putting their posts in

@@ -528,6 +528,20 @@ final class NextVisitTests: XCTestCase {
         XCTAssertLessThan(place, try XCTUnwrap(queue.firstIndex { $0.orderedAssetIDs.count == 6 }))
     }
 
+    /// One good picture was too little for a post when it came, and the post of the day has a heart
+    /// and stays as it is. With what comes next it counts as new once more, and nothing does that
+    /// is older or told.
+    func testWhatWasTooLittleForAPostCountsWithWhatComesNext() async throws {
+        let model = try await makeModel()
+        for id in ["new-0", "new-1"] { addNew(id, to: &model.persisted) }
+        model.rebuildAssetIndex()
+        model.owe(["new-1"])
+        var new: Set<String>?
+        await catchUp(model) { new = model.persisted.checkpoint.unrankedAssetIDs }
+        XCTAssertEqual(new, ["new-0", "new-1"])
+        XCTAssertNil(model.persisted.checkpoint.unrankedAssetIDs, "and nothing is owed")
+    }
+
     /// The photograph is taken while the days come out of iCloud. They stop for it, and are owed.
     func testAPhotographThatIsTakenMeanwhileComesFirst() async throws {
         let model = try await makeModel(met: 4)
