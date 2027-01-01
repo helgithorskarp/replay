@@ -210,13 +210,7 @@ extension FeedRanker {
             let ids = prepared[index].spec.orderedAssetIDs
             guard !ids.contains(where: { assetsByID[$0]?.isFavorite == true })
             else { continue }
-            let alone = ids.count == 1
-            if !RuleSwitches.isDisabled("rank.ownLifePosts"),
-               ((alone || worth(ids) < middle)
-                && ids.allSatisfy { isUnwitnessed($0, shapes: shapes, desk: desk) })
-                || !alone && ids.allSatisfy({
-                    cameInWithClutter($0, shapes: shapes, desk: desk)
-                }) {
+            if isNobodysLife(ids, isWeak: worth(ids) < middle, shapes: shapes, desk: desk) {
                 outcome.unwitnessedPosts += 1
                 gone.insert(index)
                 continue
@@ -253,6 +247,52 @@ extension FeedRanker {
         outcome.withdrawn = selected.filter(gone.contains)
         selected.removeAll(where: gone.contains)
         return outcome
+    }
+
+    /// Whether nothing says that a post of these is the reader's own life.
+    private static func isNobodysLife(
+        _ ids: [String], isWeak: Bool, shapes: CaptureShapes, desk: EditorDesk
+    ) -> Bool {
+        guard !RuleSwitches.isDisabled("rank.ownLifePosts") else { return false }
+        let alone = ids.count == 1
+        return (alone || isWeak) && ids.allSatisfy { isUnwitnessed($0, shapes: shapes, desk: desk) }
+            || !alone && ids.allSatisfy { cameInWithClutter($0, shapes: shapes, desk: desk) }
+    }
+
+    /// The same of posts that stand, when something was heard about where their pictures came
+    /// from, with what else the last passes ask of that: what was made out of another picture
+    /// of the feed leaves for it, and one that is left alone has to be a page (`PostVerdict`).
+    ///
+    /// - Parameter feed: all there is, which says how good a post is here.
+    static func leavingForTheirOrigin(
+        _ posts: [[String]], of feed: [[String]], loved: Set<String>, context: RankingContext
+    ) -> Set<String> {
+        let assetsByID = Dictionary(
+            context.assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
+        )
+        let made = SameShot.madeOut(of: Set(feed.joined()), in: context.sameShot).subtracting(loved)
+        let shapes = CaptureShapes(assets: context.assets)
+        let desk = EditorDesk(context: context, assetsByID: assetsByID)
+        let cameras = SavedContentProvenance.CameraShapes(assets: context.assets)
+        func worth(_ ids: [String]) -> Double { ids.map { desk.worth[$0] ?? 1 }.max() ?? 1 }
+        let bests = feed.filter { !$0.isEmpty }.map(worth).sorted()
+        let middle = bests.isEmpty ? 0 : bests[bests.count / 2]
+        return posts.reduce(into: []) { gone, post in
+            var stays = post.filter { !made.contains($0) }
+            if loved.isDisjoint(with: stays) {
+                if !desk.worth.isEmpty, isNobodysLife(
+                    stays, isWeak: worth(stays) < middle, shapes: shapes, desk: desk
+                ) { stays = [] }
+                if !desk.worth.isEmpty, !RuleSwitches.isDisabled("rank.ownLifeFrames") {
+                    stays.removeAll { isMadeOnAScreen($0, shapes: shapes, desk: desk) }
+                }
+                if stays.count == 1, PostVerdict.isNoPageAlone(
+                    stays[0], signals: context.signals, asset: assetsByID[stays[0]],
+                    shapes: cameras, configuration: context.configuration
+                ) { stays = [] }
+            }
+            gone.formUnion(Set(post).subtracting(stays))
+        }
     }
 
     /// No camera, no Live Photo and no place vouches for this frame, somebody

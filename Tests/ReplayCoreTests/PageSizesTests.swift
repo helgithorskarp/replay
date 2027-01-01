@@ -378,6 +378,17 @@ struct PageSizesTests {
         without unavailable: Set<String> = [], copies: [String: String] = [:],
         new: Set<String> = [], up: Set<String> = [], anew choices: ReaderChoices? = nil, own: Double = 0.7
     ) -> FeedState {
+        ReplayPipeline.run(input(
+            assets, after: state, face: face, without: unavailable, copies: copies, new: new, up: up,
+            anew: choices, own: own
+        )).state
+    }
+
+    private func input(
+        _ assets: [AssetRecord], after state: FeedState? = nil, face: Double = 0.3,
+        without unavailable: Set<String> = [], copies: [String: String] = [:],
+        new: Set<String> = [], up: Set<String> = [], anew choices: ReaderChoices? = nil, own: Double = 0.7
+    ) -> ReplayPipelineInput {
         // More than any of these libraries has pictures, or two of them would be the same.
         let size = 400
         var configuration = TuningConfiguration.default
@@ -415,7 +426,7 @@ struct PageSizesTests {
         )
         input.newAssetIDs = new
         input.standingAssetIDs = up
-        return ReplayPipeline.run(input).state
+        return input
     }
 
     private func ids(_ assets: [AssetRecord]) -> Set<String> { Set(assets.map(\.stableID)) }
@@ -614,6 +625,33 @@ struct PageSizesTests {
         state.hiddenPostIDs = [post.id]
         state.readerChoices.hide(HiddenChoice(post: post, hiddenAt: Self.start, isStory: true))
         #expect(!isShown())
+    }
+
+    /// Nobody signed these, so their files say nothing new of them. What somebody sent is told by
+    /// itself, and the reader's own posts take none of it in.
+    @Test("What a nursery sent stays in posts of its own, and leaves one of the reader's")
+    func whatIsGivenIsNotRefused() throws {
+        let assets = deliveries(20, of: 3) + ownCamera, input = input(assets)
+        let feed = ReplayPipeline.run(input).state.queue, given = feed.filter(isGiven)
+        #expect(given.count > 1)
+        let all = Set(feed.flatMap(\.orderedAssetIDs))
+        #expect(ReplayPipeline.refused(in: input, about: all, of: feed).isEmpty)
+        // One that holds such a picture beside an outing was made before anybody knew.
+        let child = try #require(given[0].orderedAssetIDs.first)
+        var mixed = try #require(feed.first { !isGiven($0) })
+        mixed.orderedAssetIDs.append(child)
+        let old = feed.filter { $0.id != given[0].id && $0.id != mixed.id } + [mixed]
+        #expect(ReplayPipeline.refused(in: input, about: [child], of: old) == [child])
+        // Nor is it their own because the feed that is up has told it so.
+        var standing = input
+        standing.feedState = ReplayPipeline.run(input).state
+        standing.feedState.queue = old
+        #expect(ReplayPipeline.refused(in: standing, about: [child], of: old) == [child])
+        // A page of writing between the children is none of theirs either.
+        var read = input
+        let note = try #require(given[1].orderedAssetIDs.first)
+        read.signals[note]?.faceRects = []
+        #expect(ReplayPipeline.refused(in: read, about: [note], of: feed) == [note])
     }
 
     /// Outings of the parent, and later a delivery of children on each of so many days, all

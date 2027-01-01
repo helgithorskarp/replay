@@ -100,9 +100,21 @@ struct OwnLifeTests {
             candidateAssetSets: &sets, candidateRecipes: &recipes,
             assetsByID: byID, context: context
         )
-        return posts.indices.map {
+        let kept = posts.indices.map {
             selected.contains($0) ? prepared[$0].spec.orderedAssetIDs : nil
         }
+        // Of a feed that stands the same is asked without making one. Nobody looks there
+        // whether two pictures that are left are two looks at one moment.
+        let feed = posts.map { $0.frames.map(\.id) } + (0..<12).map { ["own-\($0 * 2)", "own-\($0 * 2 + 1)"] }
+        let gone = FeedRanker.leavingForTheirOrigin(
+            feed, of: feed, loved: Set(assets.filter(\.isFavorite).map(\.stableID)), context: context
+        )
+        for (ids, left) in zip(feed, kept) {
+            let stays = Set(ids).subtracting(gone)
+            #expect(stays.isEmpty == (left == nil) && stays.isSuperset(of: left ?? []), "\(ids)")
+            if let left, left.count > 1 { #expect(stays == Set(left)) }
+        }
+        return kept
     }
 
     private func post(

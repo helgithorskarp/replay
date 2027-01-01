@@ -653,6 +653,9 @@ final class AppModel {
         picturesNobodyGot = PicturesNobodyGot(
             askedAt: state.checkpoint.nobodyGotAt, putOffAt: state.checkpoint.didNotComeAt
         )
+        picturesInDoubt = PicturesInDoubt(open: state.checkpoint.inDoubt?.intersection(
+            state.feedState.queue.flatMap(\.orderedAssetIDs)
+        ) ?? [])
         indexNeedsSaving = false
         feedLength = persisted.feedState.queue.count
         // Tens of megabytes that only grouping reads. The feed does not wait
@@ -1192,6 +1195,8 @@ final class AppModel {
         await backfillCameraHeaders(into: &headers)
         stagedCameraHeaders = headers
         applyCameraMetadataUpdates(&stagedCameraHeaders)
+        // The feed that is up was arranged before anybody knew.
+        await askTheWalls(about: strangersInTheFeed, passGen: passGen)
 
         if await passShouldLeave(passGen: passGen, at: "finalRebuild") { return }
         // The whole feed is read before any of it takes the old one's place. Until
@@ -2472,6 +2477,67 @@ final class AppModel {
         return output
     }
 
+    /// Settles what is in doubt. That no camera took a picture is not enough to leave it out:
+    /// most of them are welcome, such as one that a friend took on the same evening. What a
+    /// feed made now would leave out for what it is waits for the next arrangement, and no post
+    /// shows it.
+    ///
+    /// - Parameters:
+    ///   - news: these as well, which nobody has doubted yet. They leave the posts that nobody
+    ///     was promised at once, or their words would be read first, for nothing.
+    ///   - new: the posts of an arrangement that is not up yet, if it is about those.
+    func askTheWalls(
+        about news: Set<String> = [], in new: [PostSpec] = [], passGen: Int
+    ) async {
+        let isNew = !new.isEmpty
+        guard !picturesInDoubt.open(inLatest: isNew).union(news).isEmpty, !Task.isCancelled,
+              passGen == passGeneration else { return }
+        rebuildsRunning += 1
+        defer { rebuildsRunning -= 1 }
+        await loadPrints()
+        await prepareForPipeline()
+        // What comes to light from here on is asked about the next time. So is what none of the
+        // posts holds, because one can get a picture back.
+        let open = picturesInDoubt.open(inLatest: isNew)
+        let input = await makePipelineInputAside()
+        notePassHeartbeat()
+        let feed = isNew ? new : persisted.feedState.queue
+        let asked = open.union(news).intersection(feed.flatMap(\.orderedAssetIDs))
+        let refused = await Task.detached(priority: phase == .ready ? .utility : .userInitiated) {
+            ReplayPipeline.refused(in: input, about: asked, of: feed)
+        }.value
+        guard passGen == passGeneration else { return }
+        picturesInDoubt.settle(asked, refused: refused, inLatest: isNew)
+        // Of a new feed it is written down when that is up.
+        guard !isNew else { return }
+        for id in asked.intersection(open).subtracting(refused) { await writeDown(id) }
+        let promised = promisedPostIDs
+        guard !news.isEmpty, !refused.isEmpty else { return }
+        cut(Set(persisted.feedState.queue.map(\.id)).subtracting(promised), refused.contains)
+        publishPersistedState()
+    }
+
+    /// What is in doubt in these posts is settled before it would be left out of them.
+    ///
+    /// - Parameter isNew: they are of the latest arrangement. What it was made with it has
+    ///   judged, and it knows more than is asked here.
+    func settleDoubts(in posts: [PostSpec], isNew: Bool = false, passGen: Int) async {
+        guard posts.contains(where: {
+            $0.orderedAssetIDs.contains { picturesInDoubt.isOpen($0, inLatest: isNew) }
+        }) else { return }
+        await askTheWalls(in: isNew ? posts : [], passGen: passGen)
+    }
+
+    /// Those of which a file said that no camera took them, in posts nobody was promised.
+    var strangersInTheFeed: Set<String> {
+        let promised = promisedPostIDs
+        return Set(persisted.feedState.queue.lazy.filter { !promised.contains($0.id) }
+            .flatMap(\.orderedAssetIDs).filter { id in
+                guard let origin = self.assetsByStableID[id]?.provenance else { return false }
+                return origin.headerProvenAbsent || origin.statesAcquisition
+            })
+    }
+
     /// What every rebuild asks for once per launch, worked out off the main thread
     /// so that a very large library does not stall the reader.
     private func prepareForPipeline() async {
@@ -3117,6 +3183,9 @@ final class AppModel {
         picturesNobodyGot = PicturesNobodyGot(
             askedAt: state.checkpoint.nobodyGotAt, putOffAt: state.checkpoint.didNotComeAt
         )
+        picturesInDoubt = PicturesInDoubt(open: state.checkpoint.inDoubt?.intersection(
+            state.feedState.queue.flatMap(\.orderedAssetIDs)
+        ) ?? [])
         clearedAssetIDs = []
         rebuildAssetIndex()
         keepShowingWhatWasNeverMeasured()

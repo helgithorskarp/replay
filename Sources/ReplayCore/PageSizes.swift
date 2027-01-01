@@ -100,12 +100,15 @@ enum PageSizes {
         )
     }
 
+    /// How the name of a delivery begins, and that of its post.
+    static let delivery = "given:"
+
     /// The guests as they came: of one size, and no pause longer than the longest one.
     static func deliveries(of guests: [AssetRecord]) -> [CaptureEvent] {
         let batches = batches(of: guests, finished: false)
         return (batches.albums + batches.others).map {
             CaptureEvent(
-                id: "given:\($0[0].stableID)", assetIDs: $0.map(\.stableID),
+                id: "\(delivery)\($0[0].stableID)", assetIDs: $0.map(\.stableID),
                 startDate: $0[0].creationDate, endDate: $0[$0.count - 1].creationDate, localDayKey: ""
             )
         }

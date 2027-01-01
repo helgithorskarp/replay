@@ -70,6 +70,10 @@ extension AppModel {
         guard !holdsTestState else { return true }
         #endif
         guard indexNeedsSaving else { return await saveReader() }
+        let inDoubt = picturesInDoubt.unsettled
+        if inDoubt != persisted.checkpoint.inDoubt ?? [] {
+            persisted.checkpoint.inDoubt = inDoubt.isEmpty ? nil : inDoubt
+        }
         // Cleared first: a change made while this is being written needs the
         // next save, not this one.
         indexNeedsSaving = false

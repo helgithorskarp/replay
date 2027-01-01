@@ -259,22 +259,9 @@ public struct PostGenerationContext: Sendable {
         )
         self.savingSessions = savingSessions ?? SavingSession.all(in: withRepeats ?? assets)
         prints = SavingSession.prints(of: self.savingSessions, among: assets)
-        if let head = configuration.worthinessProbe {
-            let looks = RuleSwitches.isDisabled("interest.scenery")
-                ? [] : assets.compactMap { signals[$0.stableID]?.aestheticScore }.sorted()
-            var scores: [String: Double] = [:]
-            scores.reserveCapacity(assets.count)
-            for asset in assets {
-                scores[asset.stableID] = signals[asset.stableID].flatMap {
-                    Self.worth(of: asset, signal: $0, head: head, looks: looks)
-                }
-            }
-            self.worthinessByID = scores
-            self.looks = looks
-        } else {
-            self.worthinessByID = [:]
-            self.looks = []
-        }
+        (worthinessByID, looks) = Self.worths(
+            of: assets, signals: signals, configuration: configuration
+        )
         // One pass at context build: the interest floor is asked inside per-variant
         // loops and its junk arm is a 779-d dot product.
         var eligible: Set<String> = []
@@ -301,6 +288,25 @@ public struct PostGenerationContext: Sendable {
         self.copyBars = RuleSwitches.isDisabled("dedupe.fileCopies")
             ? AssetCopies.Bars(window: 0, look: 0)
             : AssetCopies.measure(assets: anchorAssets, signals: anchorSignals)
+    }
+
+    /// What the head thinks of each picture, and how good those look, sorted. Nothing without
+    /// a head.
+    static func worths(
+        of assets: [AssetRecord], signals: [String: VisionSignals],
+        configuration: TuningConfiguration
+    ) -> (scores: [String: Double], looks: [Double]) {
+        guard let head = configuration.worthinessProbe else { return ([:], []) }
+        let looks = RuleSwitches.isDisabled("interest.scenery")
+            ? [] : assets.compactMap { signals[$0.stableID]?.aestheticScore }.sorted()
+        var scores: [String: Double] = [:]
+        scores.reserveCapacity(assets.count)
+        for asset in assets {
+            scores[asset.stableID] = signals[asset.stableID].flatMap {
+                worth(of: asset, signal: $0, head: head, looks: looks)
+            }
+        }
+        return (scores, looks)
     }
 
     /// What the head thinks of one picture, nil when it cannot say.

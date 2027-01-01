@@ -611,6 +611,18 @@ public enum PostVerdict {
     /// gets a whole page alone, with no company to vouch for it, and this gate is
     /// the only one that knows a post is a solo.
 
+    /// Whether a picture is no page by itself for where it came from or what is written on
+    /// it, whatever it looks like.
+    static func isNoPageAlone(
+        _ frame: String, signals: [String: VisionSignals], asset: AssetRecord?,
+        shapes: SavedContentProvenance.CameraShapes, configuration: TuningConfiguration
+    ) -> Bool {
+        !RuleSwitches.isDisabled("verdict") && (
+            declinesAsAcquiredSolo(frame: frame, signals: signals, asset: asset, shapes: shapes)
+                || declinesAsUtilitySolo(frame: frame, signals: signals, configuration: configuration)
+        )
+    }
+
     /// A whole page given to a file this library's cameras did not write.
     ///
     /// `SavedContentProvenance` answers from provenance: a stated screenshot,

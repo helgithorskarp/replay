@@ -230,6 +230,16 @@ extension AppModel {
             )
             if isOutdated() { return nil }
             tried.formUnion(unread)
+            /// No camera took these, say their files now, and no arrangement has heard it yet.
+            func doubt(but known: Set<String> = []) {
+                unjudged.filter {
+                    !known.contains($0) && assetsByStableID[$0]?.provenance.headerProvenAbsent == true
+                }.forEach { picturesInDoubt.doubt($0) }
+            }
+            if isHurried {
+                doubt(but: promisedPictures)
+                await settleDoubts(in: output.state.queue, isNew: true, passGen: passGen)
+            }
             if mayStop, isEnough() {
                 depth = min(depth, depthInHand(of: output.state.queue.prefix(depth)))
                 isShortened = true
@@ -248,11 +258,7 @@ extension AppModel {
                 let hasLostTheNetwork = persisted.checkpoint.lastCompletedAt != nil
                     && couldFetch && !mayFetchToRead
                 guard rebuildSeconds <= patience, !hasLostTheNetwork else {
-                    // No camera took these, say their files now, and no arrangement has
-                    // heard it yet.
-                    unjudged.filter {
-                        assetsByStableID[$0]?.provenance.headerProvenAbsent == true
-                    }.forEach { picturesInDoubt.doubt($0) }
+                    doubt()
                     owe(happier)
                     break
                 }
@@ -267,6 +273,7 @@ extension AppModel {
                 clearedAssetIDs.remove(id)
             }
         }
+        await settleDoubts(in: output.state.queue, isNew: true, passGen: passGen)
         guard !Task.isCancelled, passGen == passGeneration else { return nil }
         // The next arrangement hears what speaks against these, and brings back the others.
         if persisted.checkpoint.lastCompletedAt != nil {
@@ -370,10 +377,10 @@ extension AppModel {
             unread(among: next.flatMap(\.orderedAssetIDs)),
             width: width, isUrgent: isUrgent, isOutdated: isOutdated, passGen: passGen
         )
+        await settleDoubts(in: next, passGen: passGen)
         // What was not read any more was not refused.
         guard !Task.isCancelled, passGen == passGeneration, !isOutdated() else { return false }
-        // Those that no camera took are left out until the feed has been arranged with
-        // that. It brings back the ones nothing else speaks against.
+        // Those that are in doubt now are left out until the feed has been arranged with that.
         if persisted.checkpoint.lastCompletedAt != nil {
             owe(Set(next.flatMap(\.orderedAssetIDs).filter { picturesInDoubt.holdsBack($0) }))
         }
@@ -408,8 +415,10 @@ extension AppModel {
         let ready = clearedDepth
         if hurry != nil, ready < reveal.seenDepth + 2, ready >= reveal.revealedPostIDs.count {
             // As in `readOn`, what was read and cannot be shown is left out.
-            let read = persisted.feedState.queue.dropFirst(ready).prefix(8)
-                .filter { !isCleared($0) && left(of: $0).isEmpty }.map(\.id)
+            let read = persisted.feedState.queue.dropFirst(ready).prefix(8).filter {
+                !isCleared($0) && left(of: $0).isEmpty
+                    && !$0.orderedAssetIDs.contains { picturesInDoubt.isOpen($0) }
+            }.map(\.id)
             if !read.isEmpty { cut(Set(read)) { !isCleared($0, isNew: false) } }
             let queue = persisted.feedState.queue, order = StreamingRevealPolicy.passing(
                 queue, at: ready, window: Self.pipelineConfiguration.occasionSpacingPositions
@@ -454,8 +463,15 @@ extension AppModel {
             .filter { !begun.contains($0) && persisted.ioFailureReasons[$0] == nil }
     }
 
-    private var promisedPostIDs: Set<String> {
+    var promisedPostIDs: Set<String> {
         Set(persisted.feedState.streamingReveal?.revealedPostIDs ?? [])
+    }
+
+    /// Those on pages that somebody knows, or is about to turn to.
+    private var promisedPictures: Set<String> {
+        let promised = promisedPostIDs
+        return Set(persisted.feedState.queue.lazy.filter { promised.contains($0.id) }
+            .flatMap(\.orderedAssetIDs))
     }
 
     /// Puts back the posts somebody turned to while `output` was being made, and leaves
@@ -869,16 +885,24 @@ extension AppModel {
         }
         if result.fetch == .came { await writeDownWhatIsOwed() }
         notePassHeartbeat()
+        await writeDown(id, hasCameraMake: headers[id])
+        return lesson
+    }
+
+    /// What is known of a picture, in the journal.
+    ///
+    /// - Parameter hasCameraMake: nil when its file has said nothing new.
+    func writeDown(_ id: String, hasCameraMake: Bool? = nil) async {
         try? await persistence.appendVisionCheckpoint(
             assetID: id,
             signal: persisted.signals[id],
             cropHint: persisted.cropHints[id],
             failureReason: persisted.ioFailureReasons[id],
-            hasCameraMake: headers[id],
+            hasCameraMake: hasCameraMake,
             origin: stagedOrigins[id],
-            clock: stagedClocks[id]
+            clock: stagedClocks[id],
+            isInDoubt: picturesInDoubt.holdsBack(id)
         )
-        return lesson
     }
 
     /// What has been sent for before it is a photograph's turn. Nil is not on its way.

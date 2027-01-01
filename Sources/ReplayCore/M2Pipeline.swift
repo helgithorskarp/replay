@@ -541,6 +541,22 @@ public enum ReplayPipeline {
             return (own, guests)
         }
 
+        /// The walls, asked of these alone, where nobody misses a camera's name.
+        func walls(
+            beside state: FeedState, without unavailable: Set<String>, loved: Set<String>
+        ) -> (prefilter: MetadataPrefilterResult, pictures: [AssetRecord], dedupe: DedupeResult) {
+            let prefilter = MetadataPrefilter.run(
+                assets: input.assets, exclusions: MetadataExclusions(feedState: state),
+                configuration: input.configuration
+            )
+            let pictures = prefilter.includedAssets.filter { !unavailable.contains($0.stableID) }
+            return (prefilter, pictures, CoreDedupePolicy.run(
+                assets: pictures, sessions: SessionClusterer.cluster(pictures),
+                signals: input.signals, configuration: input.configuration,
+                plates: input.plates, given: given, loved: loved
+            ))
+        }
+
         /// The posts of these that stay where they are. A feed made anew has none, and
         /// like any other post one leaves when it was hidden or cannot be loaded.
         var standing: [PostSpec] {
@@ -617,6 +633,161 @@ public enum ReplayPipeline {
         }
     }
 
+    /// What may be told of a library at all.
+    private struct Walls {
+        let prefilter: MetadataPrefilterResult
+        let calibration: CalibrationPopulation?
+        let sessions: [Session]
+        let dedupe: DedupeResult
+        let loved: Set<String>
+
+        /// - Parameter marked: the library with every heart. `input` holds it without those of
+        ///   papers.
+        init(
+            of input: ReplayPipelineInput, asMarked marked: [AssetRecord], isFinished: Bool = false,
+            given: Set<String>? = nil, finishStage: (String, TimeInterval) -> Void = { _, _ in }
+        ) {
+            let prefilterStart = ProcessInfo.processInfo.systemUptime
+            // This one still sees every heart. What it keeps out is not even counted, and one
+            // picture more or less in the library is another feed. The walls refuse it then.
+            var prefilter = MetadataPrefilter.run(
+                assets: marked,
+                exclusions: MetadataExclusions(feedState: input.feedState),
+                configuration: input.configuration,
+                shown: isFinished
+                    ? Set(input.feedState.queue.flatMap(\.orderedAssetIDs)) : []
+            )
+            prefilter.includedAssets = PersonalDocument.withoutTheirHearts(
+                prefilter.includedAssets, signals: input.signals
+            )
+            finishStage("metadataPrefilter", prefilterStart)
+            // A pinned calibration estimates each stage's statistic, so it must
+            // mirror each stage's population: the dedupe floor is computed over
+            // prefiltered assets, so the sample is cut to the prefiltered slice
+            // here (raw-library samples skew every percentile downward with junk
+            // the real populations never contain). The generation/hero slice is
+            // cut again after dedupe (`arrange`).
+            let included = Set(prefilter.includedAssets.map(\.stableID))
+            calibration = input.calibration.map { population in
+                CalibrationPopulation(
+                    assets: population.assets.filter { included.contains($0.stableID) },
+                    signals: population.signals
+                )
+            }
+
+            let sessionStart = ProcessInfo.processInfo.systemUptime
+            if let supplied = input.sessions {
+                sessions = filteredSessions(
+                    supplied,
+                    includedAssets: prefilter.includedAssets,
+                    configuration: input.configuration,
+                    deviceTimeZone: input.deviceTimeZone
+                )
+            } else {
+                sessions = SessionClusterer.cluster(
+                    prefilter.includedAssets,
+                    configuration: input.configuration,
+                    deviceTimeZone: input.deviceTimeZone
+                )
+            }
+            finishStage("sessionClustering", sessionStart)
+
+            // Dedupe runs before segmentation so events can exclude what the walls
+            // rejected, and a junked frame cannot ride into a trip recap. Unscored assets
+            // stay in (pendingVision is not a verdict): streaming bootstrap still needs
+            // them clustered and planned.
+            let dedupeStart = ProcessInfo.processInfo.systemUptime
+            // A feed that stands shows what they loved already.
+            loved = isFinished ? []
+                : Set(input.feedState.readerChoices.loved.flatMap(\.post.orderedAssetIDs))
+            dedupe = CoreDedupePolicy.run(
+                assets: prefilter.includedAssets.map(\.asFound),
+                sessions: sessions,
+                signals: input.signals,
+                configuration: input.configuration,
+                calibration: calibration,
+                plates: input.plates, given: given, loved: loved
+            )
+            self.prefilter = prefilter
+            finishStage("dedupe", dedupeStart)
+        }
+    }
+
+    /// Of the posts of a feed that hold one of these pictures, all that would leave them for
+    /// what it is if the feed were made now: what the walls refuse, what a nursery sent beside
+    /// pictures of their own, what was made out of another picture that is shown, and what
+    /// nobody here took where nothing else speaks for the post. A twin is none of it.
+    ///
+    /// Asked without making one, of a feed that was arranged before this was known.
+    public static func refused(
+        in rawInput: ReplayPipelineInput, about asked: Set<String>, of feed: [PostSpec]
+    ) -> Set<String> {
+        let posts = feed.filter { !asked.isDisjoint(with: $0.orderedAssetIDs) }
+        guard !posts.isEmpty else { return [] }
+        defer {
+            PlateDesk.shared.clearBench()
+            PlateParts.clearBench()
+        }
+        func judged(
+            _ rawInput: ReplayPipelineInput, given: Set<String>? = nil
+        ) -> (ReplayPipelineInput, Walls) {
+            var input = rawInput.normalized()
+            let marked = input.assets
+            input.assets = PersonalDocument.withoutTheirHearts(
+                input.assets, signals: input.signals
+            )
+            putAwayOtherTakes(in: &input)
+            return (input, Walls(of: input, asMarked: marked, given: given))
+        }
+        // A post made before this was known makes nobody's picture the reader's own.
+        var others = rawInput
+        others.feedState.queue.removeAll { !asked.isDisjoint(with: $0.orderedAssetIDs) }
+        let apart = Guests.apart(from: others)
+        var (input, walls) = judged(apart?.0 ?? rawInput, given: apart?.1.given)
+        // Whoever has nothing else to show has a feed of these.
+        let guests = walls.dedupe.welcome.isEmpty ? nil : apart?.1
+        if guests == nil, apart != nil { (input, walls) = judged(rawInput) }
+        let own = walls.dedupe.welcome
+        let sent = guests?.walls(
+            beside: input.feedState, without: [], loved: walls.loved
+        ).dedupe.welcome ?? []
+
+        // A delivery is told by itself, and its pictures are no company for the reader's own.
+        func isDelivery(_ post: PostSpec) -> Bool {
+            guests != nil && post.provenance.clusterID.hasPrefix(PageSizes.delivery)
+        }
+        func left(of post: PostSpec) -> [String] {
+            post.orderedAssetIDs.filter {
+                own.contains($0) || isDelivery(post) && sent.contains($0)
+            }
+        }
+        let refused = Set(posts.flatMap(\.orderedAssetIDs)).subtracting(posts.flatMap(left))
+
+        let assets = walls.prefilter.includedAssets, stands = feed.map(left)
+        let shown = Set(stands.joined())
+        let context = RankingContext(
+            assets: assets, signals: input.signals, clusters: [], feedState: input.feedState,
+            deviceTimeZone: input.deviceTimeZone, configuration: input.configuration,
+            worthByID: PostGenerationContext.worths(
+                of: assets, signals: input.signals, configuration: input.configuration
+            ).scores,
+            sameShot: SameShot.Context(
+                assets: Dictionary(
+                    assets.map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first }
+                ),
+                signals: input.signals, configuration: input.configuration,
+                plates: input.plates.filter { shown.contains($0.key) }
+            ),
+            prints: []
+        )
+        return refused.union(FeedRanker.leavingForTheirOrigin(
+            posts.filter { !isDelivery($0) }.map(left), of: stands,
+            loved: walls.loved.union(walls.dedupe.lovedAssetIDs)
+                .union(assets.lazy.filter(\.isFavorite).map(\.stableID)),
+            context: context
+        ))
+    }
+
     private static func arrange(
         _ rawInput: ReplayPipelineInput, guests: Guests? = nil,
         onStage: (@Sendable (String) -> Void)? = nil
@@ -660,35 +831,13 @@ public enum ReplayPipeline {
             workingFeedState.rulesEpoch = PipelineRules.epoch
         }
 
-        let prefilterStart = ProcessInfo.processInfo.systemUptime
-        // This one still sees every heart. What it keeps out is not even counted, and one
-        // picture more or less in the library is another feed. The walls refuse it then.
-        var prefilter = MetadataPrefilter.run(
-            assets: assetsAsMarked,
-            exclusions: MetadataExclusions(feedState: input.feedState),
-            configuration: input.configuration,
-            shown: feedIsFinished
-                ? Set(workingFeedState.queue.flatMap(\.orderedAssetIDs)) : []
+        let walls = Walls(
+            of: input, asMarked: assetsAsMarked, isFinished: feedIsFinished, given: guests?.given,
+            finishStage: finishStage
         )
-        prefilter.includedAssets = PersonalDocument.withoutTheirHearts(
-            prefilter.includedAssets, signals: input.signals
-        )
-        finishStage("metadataPrefilter", since: prefilterStart)
+        var prefilter = walls.prefilter
+        let sessions = walls.sessions, dedupe = walls.dedupe
         let includedAssetIDs = Set(prefilter.includedAssets.map(\.stableID))
-        // A pinned calibration estimates each stage's statistic, so it must
-        // mirror each stage's population: the dedupe floor is computed over
-        // prefiltered assets, so the sample is cut to the prefiltered slice
-        // here (raw-library samples skew every percentile downward with junk
-        // the real populations never contain). The generation/hero slice is
-        // cut again after dedupe below.
-        let prefilterCalibration = input.calibration.map { population in
-            CalibrationPopulation(
-                assets: population.assets.filter {
-                    includedAssetIDs.contains($0.stableID)
-                },
-                signals: population.signals
-            )
-        }
         let includedAssetsByID = Dictionary(
             uniqueKeysWithValues: prefilter.includedAssets.map { ($0.stableID, $0) }
         )
@@ -758,57 +907,12 @@ public enum ReplayPipeline {
             }
         }
 
-        let sessionStart = ProcessInfo.processInfo.systemUptime
-        let sessions: [Session]
-        if let supplied = input.sessions {
-            sessions = filteredSessions(
-                supplied,
-                includedAssets: prefilter.includedAssets,
-                configuration: input.configuration,
-                deviceTimeZone: input.deviceTimeZone
-            )
-        } else {
-            sessions = SessionClusterer.cluster(
-                prefilter.includedAssets,
-                configuration: input.configuration,
-                deviceTimeZone: input.deviceTimeZone
-            )
-        }
-        finishStage("sessionClustering", since: sessionStart)
-
-        // Dedupe runs before segmentation so events can exclude what the walls
-        // rejected, and a junked frame cannot ride into a trip recap. Unscored assets
-        // stay in (pendingVision is not a verdict): streaming bootstrap still needs
-        // them clustered and planned.
-        let dedupeStart = ProcessInfo.processInfo.systemUptime
-        // A feed that stands shows what they loved already.
-        let lovedHere = feedIsFinished ? []
-            : Set(input.feedState.readerChoices.loved.flatMap(\.post.orderedAssetIDs))
-        let dedupe = CoreDedupePolicy.run(
-            assets: prefilter.includedAssets.map(\.asFound),
-            sessions: sessions,
-            signals: input.signals,
-            configuration: input.configuration,
-            calibration: prefilterCalibration,
-            plates: input.plates, given: guests?.given, loved: lovedHere
+        let guestsStart = ProcessInfo.processInfo.systemUptime
+        let asked = guests?.walls(
+            beside: input.feedState, without: unavailableAssetIDs, loved: walls.loved
         )
-        // The walls, asked of the guests alone, where nobody misses a camera's name.
-        let arrived = guests.map {
-            MetadataPrefilter.run(
-                assets: $0.input.assets, exclusions: MetadataExclusions(feedState: input.feedState),
-                configuration: input.configuration
-            )
-        }
-        let pictures = (arrived?.includedAssets ?? [])
-            .filter { !unavailableAssetIDs.contains($0.stableID) }
-        let sent = guests.map {
-            CoreDedupePolicy.run(
-                assets: pictures, sessions: SessionClusterer.cluster(pictures),
-                signals: $0.input.signals, configuration: input.configuration,
-                plates: input.plates, given: $0.given, loved: lovedHere
-            )
-        }
-        finishStage("dedupe", since: dedupeStart)
+        let arrived = asked?.prefilter, pictures = asked?.pictures ?? [], sent = asked?.dedupe
+        finishStage("guests", since: guestsStart)
         let rejectedAssetIDs = Set(
             dedupe.decisions.compactMap { decision -> String? in
                 switch decision.disposition {
@@ -862,7 +966,7 @@ public enum ReplayPipeline {
         // survivors, so the calibration slice follows the same cut. Sample
         // members are scored before the feed opens, so their junk verdicts
         // are final from the first streamed pass — the slice is stable.
-        let survivorCalibration = prefilterCalibration.map { population in
+        let survivorCalibration = walls.calibration.map { population in
             CalibrationPopulation(
                 assets: population.assets.filter {
                     !rejectedAssetIDs.contains($0.stableID)
@@ -1300,7 +1404,7 @@ public enum ReplayPipeline {
         // What was marked since the feed was finished is the take that is kept now, and the
         // feed shows the other. Only the last pass can put it there.
         // A heart given in the app is never on a note.
-        func counts(_ id: String) -> Bool { !heartsAreNotes || lovedHere.contains(id) }
+        func counts(_ id: String) -> Bool { !heartsAreNotes || walls.loved.contains(id) }
         let isLoved = Set((dedupe.lovedAssetIDs + alreadyShownShotIDs.sorted()
             .filter { includedAssetsByID[$0]?.isFavorite == true }).filter(counts))
             .subtracting(unavailableAssetIDs).subtracting(workingFeedState.hiddenAssetIDs)

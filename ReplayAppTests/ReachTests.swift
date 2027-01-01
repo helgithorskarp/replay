@@ -423,12 +423,12 @@ final class ReachTests: XCTestCase {
             XCTAssertEqual(model.clearedDepth(of: ids.map(Self.post), isNew: true), 3)
             XCTAssertNil(model.persisted.ioFailureReasons["d"])
 
-            // Behind the feed it is asked again, and answers.
+            // Behind the feed it is asked again, and answers. The walls welcome it.
             model.waitIsFinishing = false
             model.picturesToRead = Self.pictures(whoseFilesTake: .zero, areHere: isHere)
             await model.readTheRestOfTheFeed(passGen: model.passGeneration)
             XCTAssertEqual(camera(of: "d", in: model), false)
-            XCTAssertEqual(model.posts.map(\.id), ["post-a", "post-b", "post-c"])
+            XCTAssertEqual(model.posts.map(\.id), ids.map { "post-\($0)" })
         }
     }
 
@@ -887,18 +887,37 @@ final class ReachTests: XCTestCase {
         }
     }
 
-    /// The feed was arranged before that was known. It is arranged again, and until then
-    /// nobody sees the picture.
+    /// The feed was arranged before that was known. The walls are asked, and a picture that
+    /// they welcome is shown. One that they refuse is seen by nobody until the feed has been
+    /// arranged again, as where a camera took nearly everything else.
     @MainActor
     func testAPictureNoCameraTookIsJudgedBeforeItIsShown() async {
         DeferredFetchGate.shared.pretended = Self.home
         let ids = ["a", "b", "sent", "c", "d"]
-        let model = makePost(
-            of: ids, unread: ["sent"], cloud: Cloud(cameras: ["sent": false]), sent: ["sent"]
-        )
-        let post = model.persisted.feedState.queue[0]
-        await model.readTheRestOfTheFeed(passGen: model.passGeneration)
-        XCTAssertEqual(camera(of: "sent", in: model), false)
+        func read(among others: Int) async -> (model: AppModel, post: PostSpec) {
+            let model = makePost(
+                of: ids, unread: ["sent"], cloud: Cloud(cameras: ["sent": false]), sent: ["sent"]
+            )
+            for id in (0..<others).map({ "own-\($0)" }) {
+                model.persisted.assets.append(AssetRecord(
+                    stableID: id, creationDate: .now, mediaType: .photo,
+                    pixelWidth: 3_000, pixelHeight: 4_000, hasCameraMetadata: true
+                ))
+                model.persisted.signals[id] = VisionSignals(
+                    assetID: id, aestheticScore: 0.5, featureVector: [1]
+                )
+            }
+            let post = model.persisted.feedState.queue[0]
+            await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+            XCTAssertEqual(camera(of: "sent", in: model), false)
+            return (model, post)
+        }
+        let few = await read(among: 0).model
+        XCTAssertEqual(few.posts.map(\.orderedAssetIDs), [ids])
+        XCTAssertTrue(few.picturesInDoubt.isEmpty)
+        XCTAssertNil(few.persisted.checkpoint.unrankedAssetIDs)
+
+        let (model, post) = await read(among: 30)
         XCTAssertEqual(model.posts.map(\.orderedAssetIDs), [["a", "b", "c", "d"]])
         XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, ["sent"])
         // The next arrangement knows, and may well think nothing of it.
@@ -907,6 +926,44 @@ final class ReachTests: XCTestCase {
         XCTAssertTrue(model.isCleared(post, isNew: true))
         model.picturesInDoubt.arrangementIsUp()
         XCTAssertTrue(model.isCleared(post))
+    }
+
+    /// Somebody saved four views in one go, in a library whose cameras are known. In a post with
+    /// their own pictures one of them stays. It is no page by itself, and a finished feed lets
+    /// it go and owes it to the next arrangement.
+    @MainActor
+    func testASavedViewIsNoPageOfAFinishedFeed() async {
+        DeferredFetchGate.shared.pretended = Self.home
+        for company in [[], ["a", "b"]] {
+            let model = makePost(
+                of: company + ["sent"], unread: ["sent"], cloud: Cloud(cameras: ["sent": false]),
+                sent: ["sent"]
+            )
+            func add(_ id: String, _ ago: Double, _ width: Int, _ height: Int, signed: Bool) {
+                model.persisted.assets.append(AssetRecord(
+                    stableID: id, creationDate: .now - ago, mediaType: .photo,
+                    pixelWidth: width, pixelHeight: height, hasCameraMetadata: signed
+                ))
+                model.persisted.signals[id] = VisionSignals(
+                    assetID: id, aestheticScore: 0.5, featureVector: [1]
+                )
+            }
+            for day in 2..<242 { add("own-\(day)", Double(day) * 86_400, 3_000, 4_000, signed: true) }
+            for (number, id) in ["lake", "hill", "beach"].enumerated() {
+                add(id, Double(number + 1) * 60, 1_200, 1_600, signed: false)
+            }
+            model.rebuildAssetIndex()
+            model.persisted.signals["sent"]?.aestheticScore = 0.9
+            await model.readTheRestOfTheFeed(passGen: model.passGeneration)
+            XCTAssertEqual(camera(of: "sent", in: model), false)
+            XCTAssertEqual(
+                model.posts.map(\.orderedAssetIDs), company.isEmpty ? [] : [company + ["sent"]]
+            )
+            XCTAssertTrue(model.feedIsWhole)
+            XCTAssertEqual(
+                model.persisted.checkpoint.unrankedAssetIDs, company.isEmpty ? ["sent"] : nil
+            )
+        }
     }
 
     /// It was read when nobody asked for files. A new feed is not shown before somebody
@@ -930,12 +987,17 @@ final class ReachTests: XCTestCase {
 
     /// With thousands of photographs the feed takes long enough to arrange once. Somebody who
     /// waits for it gets it without the picture that turned out to be nobody's, and the next
-    /// arrangement decides about that one.
+    /// arrangement decides about that one. One with friends in it is welcome, and stays.
     @MainActor
     func testNobodyWaitsForASecondLongArrangement() async throws {
         DeferredFetchGate.shared.pretended = Self.home
-        func made(patience: Double) async throws -> (model: AppModel, feed: [PostSpec]) {
+        func made(
+            patience: Double, faces: Int = 0
+        ) async throws -> (model: AppModel, feed: [PostSpec]) {
             let model = try makeSixteenDays()
+            model.persisted.signals["sent"]?.faceRects = (0..<faces).map {
+                NormalizedRect(x: 0.1 + 0.2 * Double($0), y: 0.3, width: 0.12, height: 0.16)
+            }
             let output = await model.rebuiltFeed(
                 readingThrough: 8, passGen: model.passGeneration,
                 // It would be the first thing they see.
@@ -955,6 +1017,40 @@ final class ReachTests: XCTestCase {
         XCTAssertFalse(slow.feed.contains(where: Self.isSent))
         XCTAssertTrue(slow.model.picturesInDoubt.holdsBack("sent", inLatest: true))
         XCTAssertEqual(slow.model.persisted.checkpoint.unrankedAssetIDs, ["sent"])
+
+        let friends = try await made(patience: -1, faces: 4)
+        XCTAssertTrue(friends.feed.first.map(Self.isSent) == true, "they see it first")
+        XCTAssertFalse(friends.model.picturesInDoubt.isEmpty, "the feed that is up has not heard it")
+        friends.model.picturesInDoubt.arrangementIsUp()
+        XCTAssertTrue(friends.model.picturesInDoubt.isEmpty)
+        XCTAssertNil(friends.model.persisted.checkpoint.unrankedAssetIDs)
+    }
+
+    /// An arrangement that knew who took a picture has judged it, and may have let it in for a
+    /// reason of its own. It is not judged again because another one is heard of meanwhile.
+    @MainActor
+    func testWhatAnArrangementHasHeardIsNotAskedAgain() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        for wasHeard in [true, false] {
+            let model = try makeSixteenDays()
+            let at = try XCTUnwrap(model.persisted.assets.firstIndex { $0.stableID == "own-5" })
+            model.persisted.assets[at].pixelWidth = 1_200
+            model.persisted.assets[at].pixelHeight = 1_600
+            model.persisted.assets[at].hasCameraMetadata = false
+            model.rebuildAssetIndex()
+            if wasHeard { model.picturesInDoubt.doubt("own-5") }
+            let output = await model.rebuiltFeed(
+                readingThrough: 20, passGen: model.passGeneration,
+                placing: {
+                    if !wasHeard { model.picturesInDoubt.doubt("own-5") }
+                    return $0.filter { !$0.orderedAssetIDs.contains("own-5") } + [Self.post(of: "own-5")]
+                },
+                patience: -1
+            )
+            let told = Set(try XCTUnwrap(output).state.queue.flatMap(\.orderedAssetIDs))
+            XCTAssertEqual(told.contains("own-5"), wasHeard)
+            XCTAssertFalse(told.contains("sent"))
+        }
     }
 
     private static func isSent(_ post: PostSpec) -> Bool {

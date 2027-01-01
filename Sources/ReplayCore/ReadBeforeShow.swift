@@ -85,15 +85,41 @@ public enum ReadBeforeShow {
 /// them: a clip that turned out different from the one moment it was chosen by, or a
 /// photograph whose file names no camera.
 ///
-/// None of them is shown until the feed has been arranged with what is known now.
-/// An arrangement that is thrown away has settled nothing: the feed that is up was
-/// made before it, and still holds the picture.
+/// None of them is shown until the walls were asked, and what they refuse not until the
+/// feed has been arranged with what is known now. An answer holds for the posts that were
+/// asked about, and the next arrangement tells others, so it has a record of its own. One
+/// that is thrown away has settled nothing.
 public struct PicturesInDoubt: Sendable {
-    private var doubted: Set<String> = []
-    /// Those the latest arrangement was made with.
-    private var heard: Set<String> = []
+    private struct Doubts {
+        /// Nobody has asked the walls about these.
+        var open: Set<String> = []
+        /// These wait for an arrangement: the walls refuse them, or a clip is another than
+        /// it seemed, and there may be a better one.
+        var held: Set<String> = []
+    }
 
-    public init() {}
+    /// Of the feed that is up.
+    private var up: Doubts
+    /// Of the latest arrangement: what has come to light since it began.
+    private var latest = Doubts()
+
+    private subscript(inLatest: Bool) -> Doubts {
+        get { inLatest ? latest : up }
+        set { if inLatest { latest = newValue } else { up = newValue } }
+    }
+
+    /// - Parameter open: those that were in doubt when the app was ended.
+    public init(open: Set<String> = []) { up = Doubts(open: open) }
+
+    /// Nobody has asked the walls about these.
+    public var open: Set<String> { up.open }
+
+    /// - Parameter inLatest: here and below, whether the question is about the latest
+    ///   arrangement, and not about the feed that is up.
+    public func open(inLatest: Bool) -> Set<String> { self[inLatest].open }
+
+    /// Those that wait for the walls or for an arrangement, for whoever writes them down.
+    public var unsettled: Set<String> { up.open.union(up.held) }
 
     /// A clip was looked at again. True when that says something its glance did not.
     @discardableResult
@@ -103,28 +129,40 @@ public struct PicturesInDoubt: Sendable {
         guard let glance, glance.isGlance == true, whole.isGlance != true,
               ReadBeforeShow.castsDoubt(whole, after: glance)
         else { return false }
-        doubt(whole.assetID)
+        up.held.insert(whole.assetID)
+        latest.held.insert(whole.assetID)
         return true
     }
 
     /// Something was heard about it that a rule could hold against it.
-    public mutating func doubt(_ id: String) { doubted.insert(id) }
-
-    /// Whether some of them have not been heard by the feed that is up.
-    public var isEmpty: Bool { doubted.isEmpty }
-
-    /// An arrangement is being made of everything that is known.
-    public mutating func arrangementBegins() { heard = doubted }
-
-    /// It took the place of the feed that was up.
-    public mutating func arrangementIsUp() {
-        doubted.subtract(heard)
-        heard = []
+    public mutating func doubt(_ id: String) {
+        up.open.insert(id)
+        latest.open.insert(id)
     }
 
-    /// - Parameter inLatest: whether the question is about the latest arrangement,
-    ///   and not about the feed that is up.
+    public func isOpen(_ id: String, inLatest: Bool = false) -> Bool {
+        self[inLatest].open.contains(id)
+    }
+
+    /// The walls were `asked` about these. What they refuse can be more than that: a picture
+    /// that made a post with one of them may be none without it.
+    public mutating func settle(
+        _ asked: Set<String>, refused: Set<String>, inLatest: Bool = false
+    ) {
+        self[inLatest].open.subtract(asked)
+        self[inLatest].held.formUnion(refused)
+    }
+
+    /// Whether some of them have not been heard by the feed that is up.
+    public var isEmpty: Bool { up.open.isEmpty && up.held.isEmpty }
+
+    /// An arrangement is being made of everything that is known.
+    public mutating func arrangementBegins() { latest = Doubts() }
+
+    /// It took the place of the feed that was up.
+    public mutating func arrangementIsUp() { up = latest }
+
     public func holdsBack(_ id: String, inLatest: Bool = false) -> Bool {
-        !doubted.isEmpty && doubted.contains(id) && !(inLatest && heard.contains(id))
+        self[inLatest].open.contains(id) || self[inLatest].held.contains(id)
     }
 }

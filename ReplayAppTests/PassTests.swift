@@ -792,10 +792,33 @@ final class PassTests: XCTestCase {
     }
 
     /// Reading takes a post out, and somebody is through with nearly all they have. What may not
-    /// be shown is left out, and the feed is not arranged once more before they get it.
+    /// be shown is left out, and the feed is not arranged once more before they get it. Of two
+    /// that no camera took the one with their friends in it stays.
     func testAFeedSomebodyIsShortOfIsArrangedOnce() async throws {
+        for wasRead in [false, true] { try await arrangeOnce(where: wasRead) }
+    }
+
+    /// - Parameter wasRead: the two were read before, and only their files are heard now.
+    private func arrangeOnce(where wasRead: Bool) async throws {
         let old = (0..<24).map { "old\($0)" }, new = (0..<5).map { "new\($0)" }
         let (model, _) = try growingFeed(old, besides: new, gone: ["new1"])
+        DeferredFetchGate.shared.pretended = Self.home
+        for at in model.persisted.assets.indices
+        where ["new2", "new3"].contains(model.persisted.assets[at].stableID) {
+            model.persisted.assets[at].pixelWidth = 1_200
+            model.persisted.assets[at].pixelHeight = 1_600
+            model.persisted.assets[at].hasCameraMetadata = nil
+        }
+        model.rebuildAssetIndex()
+        for id in ["new2", "new3"] where wasRead {
+            model.persisted.signals[id]?.textReadLongestSide = 1_024
+            model.persisted.signals[id]?.framing = PhotoFraming()
+        }
+        XCTAssertEqual(model.unjudged(among: new).count, wasRead ? 2 : 0)
+        model.persisted.signals["new3"]?.faceRects = (0..<4).map {
+            NormalizedRect(x: 0.1 + 0.2 * Double($0), y: 0.3, width: 0.12, height: 0.16)
+        }
+        model.picturesToRead.file = { _, _ in (false, nil, nil) }
         let plan = StoryPlan(assets: model.persisted.assets, trips: [], deviceTimeZone: .current)
         let thumb = Thumb(on: model, every: 0.3)
         let hasBegun = await until { seen(model) == 6 }
@@ -811,7 +834,7 @@ final class PassTests: XCTestCase {
         thumb.stop()
         XCTAssertEqual(times, 1)
         let queue = try XCTUnwrap(made).state.queue.flatMap(\.orderedAssetIDs)
-        XCTAssertEqual(queue.filter(new.contains), ["new0", "new2", "new3", "new4"])
+        XCTAssertEqual(queue.filter(new.contains), ["new0", "new3", "new4"])
         XCTAssertGreaterThanOrEqual(
             model.clearedDepth(of: try XCTUnwrap(made).state.queue, isNew: true), model.posts.count
         )
@@ -1832,6 +1855,100 @@ final class PassTests: XCTestCase {
         }
     }
 
+    /// The first feed is arranged before anybody has asked who took its pictures. One out of a
+    /// chat leaves it before anybody can turn to it, and does not stand in the finished one. So
+    /// does one that had been read when the app was ended. One that a friend took among theirs
+    /// stays where it is, also while the rest of the library is looked at, and so do all where no
+    /// file names a camera.
+    func testWhatNoCameraTookLeavesTheFirstFeedUnseen() async throws {
+        enum Library: CaseIterable {
+            case withAChat, smallWithAChat, askedBefore, readBefore, withAFriends, withoutCameras
+        }
+        let library = PhotoLibraryAdapter()
+        PretendPhone.removeLibraryFile()
+        let photographs = await library.fetchMetadata().filter {
+            $0.mediaType == .photo && !$0.isScreenshot
+        }
+        var own = photographs.filter {
+            $0.coordinate != nil && max($0.pixelWidth, $0.pixelHeight) >= 2_400
+        }.sorted { $0.creationDate < $1.creationDate }
+        for at in own.indices { own[at].hasCameraMetadata = true }
+        let days = own.reduce(into: [[AssetRecord]]()) { days, next in
+            if let last = days.last?.last, next.creationDate < last.creationDate + 1_800 {
+                days[days.count - 1].append(next)
+            } else { days.append([next]) }
+        }
+        var fromAChat: AssetRecord?
+        for photograph in photographs.reversed()
+        where fromAChat == nil && AppModel.wantsItsCamera(photograph) {
+            let says = await library.provenanceProbe(assetID: photograph.stableID)
+            if says.hasMake == false, says.origin == nil { fromAChat = photograph }
+        }
+        guard var other = fromAChat, let longest = days.max(by: { $0.count < $1.count }),
+              longest.count >= 12, own.count >= 80
+        else { throw XCTSkip("there is no library here") }
+
+        for kind in Library.allCases {
+            let isAChats = ![.withAFriends, .withoutCameras].contains(kind)
+            // The app was ended after it had heard of it, and had taken it out of no post.
+            other.hasCameraMetadata = [.askedBefore, .readBefore].contains(kind) ? false : nil
+            var records = isAChats ? Array(own.suffix(11)) : Array(longest.prefix(12))
+            if isAChats { records.insert(other, at: 7) }
+            // Of the eight the feed opened with, the first four have been read. The others are
+            // read while the rest is looked at, and this is the last of them. In a small
+            // library its file is asked before.
+            let ids = records.map(\.stableID), last = ids[7], phone = try PretendPhone()
+            let rest = own.filter { !ids.contains($0.stableID) }
+                .prefix(kind == .smallWithAChat ? 0 : 60)
+            phone.inLibrary = Set(ids).union(rest.map(\.stableID))
+            switch kind {
+            case .withAFriends: phone.sent = [last]
+            case .withoutCameras: phone.sent = phone.inLibrary
+            default: break
+            }
+            records += rest
+            for at in records.indices where phone.sent.contains(records[at].stableID) {
+                records[at].hasCameraMetadata = nil
+            }
+            phone.writeLibrary()
+            let model = makeModel(
+                records, posts: ids.map { [$0] },
+                read: Set(ids.prefix(4) + (kind == .readBefore ? [last] : []))
+            )
+            model.persistence = AppPersistence(root: phone.folder)
+            model.photoAuthorization = .authorized
+            for id in ids { model.persisted.signals[id]?.featureVector = [] }
+            if kind == .withAFriends {
+                model.persisted.signals[last]?.faceRects = [.init(x: 0.3, y: 0.3, width: 0.3, height: 0.3)]
+            }
+            model.picturesToRead.file = { id, _ in
+                (kind != .withoutCameras && id != last, nil, nil)
+            }
+            var reveal = StreamingRevealState()
+            (reveal.isOpen, reveal.seenDepth) = (true, 1)
+            reveal.revealedPostIDs = ids.prefix(4).map { "post-\($0)" }
+            reveal.comingPostIDs = ids.dropFirst(4).prefix(4).map { "post-\($0)" }
+            model.persisted.feedState.streamingReveal = reveal
+            model.persisted.checkpoint.lastCompletedAt = nil
+            var met: Set<String> = []
+            let eyes = Task {
+                while !Task.isCancelled {
+                    met.formUnion(model.posts.flatMap(\.orderedAssetIDs))
+                    try? await Task.sleep(for: .milliseconds(2))
+                }
+            }
+            await model.indexLibrary(reason: .initial)
+            eyes.cancel()
+            XCTAssertNotNil(model.persisted.checkpoint.lastCompletedAt)
+            XCTAssertEqual(model.assetsByStableID[last]?.hasCameraMetadata, false)
+            XCTAssertTrue(met.isSuperset(of: ids.prefix(8).filter { $0 != last }), "\(kind): the others can be read")
+            XCTAssertEqual(met.contains(last), !isAChats, "\(kind)")
+            XCTAssertEqual(
+                model.posts.contains { $0.orderedAssetIDs.contains(last) }, !isAChats, "\(kind)"
+            )
+        }
+    }
+
     // MARK: Nothing learned
 
     /// A finished feed over the first photographs of the simulator's library.
@@ -2101,6 +2218,64 @@ final class PassTests: XCTestCase {
         try await next.loadPersistedStateIfNeeded()
         XCTAssertEqual(next.persisted.checkpoint.unrankedAssetIDs, new)
         XCTAssertTrue(next.isBehind)
+    }
+
+    /// The file of a picture said that no camera took it, and the app was ended before anybody
+    /// was asked what that means. Of two that were read the one with friends in it is shown by
+    /// the next launch, and the other is owed to the next arrangement. So it is when the app was
+    /// left and its state saved, and when it was killed.
+    func testADoubtOutlivesTheApp() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let own = (0..<30).map { Self.photograph("own\($0)", minute: -$0 * 3_000) }
+        let sent = ["chat", "friends"].enumerated().map { number, id in
+            var picture = Self.photograph(id, minute: -100_000 - number * 3_000)
+            (picture.pixelWidth, picture.pixelHeight) = (1_200, 1_600)
+            picture.hasCameraMetadata = nil
+            return picture
+        }
+        for (wasSaved, wasAsked) in [(true, false), (false, false), (false, true)] {
+            let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+            let model = makeModel(
+                own + sent, posts: (own + sent).map { [$0.stableID] },
+                read: Set(own.dropLast(2).map(\.stableID))
+            )
+            model.persisted.signals["friends"]?.faceRects = (0..<4).map {
+                NormalizedRect(x: 0.1 + 0.2 * Double($0), y: 0.3, width: 0.12, height: 0.16)
+            }
+            model.persistence = AppPersistence(root: root)
+            (model.holdsTestState, model.stateLoaded) = (false, true)
+            let isSaved = await model.savePersisted()
+            XCTAssertTrue(isSaved)
+            model.picturesToRead.file = { _, _ in (false, nil, nil) }
+            // Four at a time are written to the journal.
+            _ = await model.read(
+                ["chat", "friends", "own28", "own29"], width: { 1 }, passGen: model.passGeneration
+            )
+            XCTAssertEqual(model.picturesInDoubt.open, ["chat", "friends"])
+            XCTAssertEqual(model.posts.count, own.count, "nobody sees them before they are settled")
+            if wasSaved {
+                let isSaved = await model.savePersisted()
+                XCTAssertTrue(isSaved)
+            }
+            if wasAsked {
+                await model.askTheWalls(passGen: model.passGeneration)
+                for id in ["own0", "own1", "own2"] { await model.writeDown(id) }
+            }
+
+            let next = AppModel(photoLibrary: PhotoLibraryAdapter())
+            next.persistence = AppPersistence(root: root)
+            next.picturesToRead = Self.pictures()
+            try await next.loadPersistedStateIfNeeded()
+            XCTAssertEqual(next.picturesInDoubt.open, wasAsked ? ["chat"] : ["chat", "friends"])
+            XCTAssertTrue(next.isBehind)
+            next.photoAuthorization = .authorized
+            next.beginPassForTesting()
+            await next.readTheRestOfTheFeed(passGen: next.passGeneration)
+            XCTAssertEqual(Set(next.posts.flatMap(\.orderedAssetIDs)), Set(own.map(\.stableID) + ["friends"]))
+            XCTAssertEqual(next.persisted.checkpoint.unrankedAssetIDs, ["chat"])
+            XCTAssertTrue(next.feedIsWhole)
+        }
     }
 
     /// The same for those that had waited in iCloud and came.

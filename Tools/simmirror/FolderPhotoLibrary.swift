@@ -239,7 +239,8 @@ final class PhotoLibraryAdapter: NSObject {
     /// iCloud answers: `fails`, or `slow` for two seconds a photograph. `network` is
     /// `wifi` or `none`, in place of the network of the Mac, and `battery` is `low` or
     /// `charging`. A large library takes a moment to be listed, and a folder none: `listing`
-    /// is how many seconds, and `naming` how many it takes to say only which there are.
+    /// is how many seconds, and `naming` how many it takes to say only which there are. What
+    /// somebody `sent` them is small, and its file knows no place and no camera.
     private struct Script: Decodable {
         var access: String?
         var fetch: String?
@@ -250,6 +251,7 @@ final class PhotoLibraryAdapter: NSObject {
         var hidden: Set<String>?
         var only: Set<String>?
         var today: Set<String>?
+        var sent: Set<String>?
     }
 
     nonisolated private static let scriptFile =
@@ -269,9 +271,12 @@ final class PhotoLibraryAdapter: NSObject {
         return allRecords.compactMap { record in
             if script.hidden?.contains(record.stableID) == true { return nil }
             if let only = script.only, !only.contains(record.stableID) { return nil }
-            guard script.today?.contains(record.stableID) == true else { return record }
             var record = record
-            record.creationDate += later
+            if script.sent?.contains(record.stableID) == true {
+                record.coordinate = nil
+                (record.pixelWidth, record.pixelHeight) = (1_600, 1_200)
+            }
+            if script.today?.contains(record.stableID) == true { record.creationDate += later }
             return record
         }
     }
@@ -652,7 +657,9 @@ final class PhotoLibraryAdapter: NSObject {
         assetID: String, readingHeader: Bool = true, mayFetch: Bool = false,
         isNeeded: Bool = false
     ) async -> FileOrigin {
-        guard readingHeader, let hasMake = Self.cameras[assetID] else { return (nil, nil, nil) }
+        let wasSent = Self.script?.sent?.contains(assetID) == true
+        guard readingHeader, let hasMake = wasSent ? false : Self.cameras[assetID]
+        else { return (nil, nil, nil) }
         if Self.inICloud.contains(assetID) {
             guard mayFetch, await Self.iCloudAnswers() else { return (nil, nil, nil) }
         }

@@ -408,6 +408,14 @@ public struct DedupeResult: Codable, Hashable, Sendable {
     /// finished feed asks for them (`FeedRanker.tellMore`), so that they move nothing.
     public var lovedAssetIDs: [String] = []
 
+    /// Those that a feed may hold for what they are. A heart is asked in the last pass, and
+    /// brings its picture back.
+    var welcome: Set<String> {
+        Set(lovedAssetIDs).union(decisions.lazy.filter {
+            if case .junk = $0.disposition { false } else { true }
+        }.map(\.assetID))
+    }
+
     public init(
         availableAssetIDs: [String],
         decisions: [AssetDecision],

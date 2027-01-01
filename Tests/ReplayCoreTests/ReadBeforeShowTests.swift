@@ -149,6 +149,30 @@ struct ReadBeforeShowTests {
         #expect(doubts.holdsBack("c") && doubts.holdsBack("c", inLatest: true))
         doubts.arrangementBegins()
         #expect(doubts.holdsBack("c") && !doubts.holdsBack("c", inLatest: true))
+
+        // The walls are asked about a photograph. One they welcome is shown, and one they
+        // refuse waits for an arrangement, as a clip does, with whatever makes no post without it.
+        doubts.doubt("d")
+        #expect(doubts.isOpen("c") && !doubts.isOpen("c", inLatest: true))
+        #expect(doubts.isOpen("d") && doubts.isOpen("d", inLatest: true))
+        doubts.settle(["c", "d"], refused: ["d", "e"])
+        #expect(doubts.open.isEmpty && !doubts.holdsBack("c") && doubts.holdsBack("e"))
+        #expect(doubts.holdsBack("d") && doubts.holdsBack("d", inLatest: true))
+        // That was said of the posts of the feed that is up. The one that is being made has others,
+        // and what came to light meanwhile is asked about those again.
+        #expect(doubts.open(inLatest: true) == ["d"] && !doubts.holdsBack("e", inLatest: true))
+        var made = doubts
+        made.settle(["d"], refused: ["g"], inLatest: true)
+        #expect(made.holdsBack("d") && !made.holdsBack("d", inLatest: true))
+        made.arrangementIsUp()
+        #expect(made.unsettled == ["g"])
+        // The app can be ended before the next one. Then the walls are asked again.
+        doubts.doubt("f")
+        #expect(doubts.unsettled == ["d", "e", "f"])
+        #expect(PicturesInDoubt(open: doubts.unsettled).isOpen("d"))
+        doubts.arrangementBegins()
+        doubts.arrangementIsUp()
+        #expect(doubts.isEmpty)
     }
 
     @Test("the reader reaches no further than the first unread photograph")

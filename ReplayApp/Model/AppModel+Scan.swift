@@ -305,7 +305,8 @@ extension AppModel {
                 failureReason: persisted.ioFailureReasons[assetID],
                 hasCameraMake: cameraMetadataUpdates[assetID],
                 origin: stagedOrigins[assetID],
-                clock: stagedClocks[assetID]
+                clock: stagedClocks[assetID],
+                isInDoubt: picturesInDoubt.holdsBack(assetID)
             )
         } catch {
             // Said now and not at the end: this is the progress being lost.
@@ -422,6 +423,8 @@ extension AppModel {
     /// Reads the posts ahead of the reader, nearest first, and rebuilds the feed
     /// when there is something to add or they are getting to the end of it.
     private func stayAhead(_ scan: BehindTheReader, passGen: Int) async {
+        // What was heard of them when the app was ended is known, and the doubt is not.
+        await askTheWalls(about: strangersInTheFeed, passGen: passGen)
         var nextRerunAt = PassRerunSchedule.first
         var opened: Int? = posts.count
         while !scan.isDone, !Task.isCancelled, passGen == passGeneration {

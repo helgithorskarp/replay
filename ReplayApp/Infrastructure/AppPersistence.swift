@@ -79,6 +79,9 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
     var toldWithTheirSong: [PostSpec]?
     /// When the library was first found empty. Nil while there is something in it.
     var emptySince: Date?
+    /// Something speaks against these pictures of the feed, and nobody has settled it
+    /// (`PicturesInDoubt`).
+    var inDoubt: Set<String>?
 
     init() {}
 
@@ -144,6 +147,7 @@ struct IndexCheckpoint: Codable, Hashable, Sendable {
             [PostSpec].self, forKey: .toldWithTheirSong
         )) ?? nil
         emptySince = try container.decodeIfPresent(Date.self, forKey: .emptySince)
+        inDoubt = try container.decodeIfPresent(Set<String>.self, forKey: .inDoubt)
     }
 }
 
@@ -257,6 +261,8 @@ private struct VisionCheckpointDelta: Codable, Sendable {
     var savedFromWeb: Bool? = nil
     var origin: SourceHint? = nil
     var clock: Int? = nil
+    /// See `IndexCheckpoint.inDoubt`. Nil is no.
+    var isInDoubt: Bool? = nil
 }
 
 enum PersistenceError: Error {
@@ -585,7 +591,8 @@ actor AppPersistence {
         failureReason: String?,
         hasCameraMake: Bool? = nil,
         origin: SourceHint? = nil,
-        clock: Int? = nil
+        clock: Int? = nil,
+        isInDoubt: Bool = false
     ) throws {
         visionJournalBuffer.append(
             VisionCheckpointDelta(
@@ -595,7 +602,8 @@ actor AppPersistence {
                 failureReason: failureReason,
                 hasCameraMake: hasCameraMake,
                 origin: origin,
-                clock: clock
+                clock: clock,
+                isInDoubt: isInDoubt ? true : nil
             )
         )
         guard visionJournalBatch.isDue(visionJournalBuffer.count) else { return }
@@ -730,7 +738,9 @@ actor AppPersistence {
         // Behind a finished feed whatever the index has never seen anything of is owed its
         // post: the pass that looked at it was ended before it told anybody.
         var owed: Set<String> = []
+        var inDoubt = state.checkpoint.inDoubt ?? []
         defer {
+            state.checkpoint.inDoubt = inDoubt.isEmpty ? nil : inDoubt
             if state.checkpoint.lastCompletedAt != nil, !owed.isEmpty {
                 state.checkpoint.unrankedAssetIDs =
                     owed.union(state.checkpoint.unrankedAssetIDs ?? [])
@@ -753,6 +763,12 @@ actor AppPersistence {
             }
             if let cropHint = delta.cropHint {
                 state.cropHints[delta.assetID] = cropHint
+            }
+            // The last line of a picture is the one that holds.
+            if delta.isInDoubt == true {
+                inDoubt.insert(delta.assetID)
+            } else {
+                inDoubt.remove(delta.assetID)
             }
             if let index = recordIndexByID[delta.assetID] {
                 if let hasMake = delta.hasCameraMake {
