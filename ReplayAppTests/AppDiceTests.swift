@@ -288,8 +288,9 @@ final class DiceLife {
     private var loved: [PostSpec] = []
     private var hiddenStories: [PostSpec] = []
     private var neverShown: [PostSpec] = []
-    /// The photographs of every post that was read.
-    private var read: [Set<String>] = []
+    /// The photographs of every post that was read, and when.
+    private var pagesRead: [(at: Date, photographs: Set<String>)] = []
+    private var read: [Set<String>] { pagesRead.map(\.photographs) }
     /// Since when it counts: whoever had read most of a feed gets a new one from its
     /// beginning (`FeedState.startsAgain`).
     private var readCountsSince: Date?
@@ -610,7 +611,7 @@ final class DiceLife {
         loved = []
         hiddenStories = []
         neverShown = []
-        read = []
+        pagesRead = []
         broughtBack = []
         orderBefore = []
     }
@@ -781,7 +782,8 @@ final class DiceLife {
             orderBefore = []
             if model.persisted.feedState.readThroughAt != readCountsSince {
                 readCountsSince = model.persisted.feedState.readThroughAt
-                read = []
+                let since = readCountsSince ?? .distantPast
+                pagesRead.removeAll { $0.at <= since }
             }
             let above = began.firstIndex { $0.id == phone.openedOn } ?? 0
             checkReadComesLast(
@@ -789,7 +791,8 @@ final class DiceLife {
             )
             for post in began.prefix(above)
             where read.allSatisfy({ $0.isDisjoint(with: post.orderedAssetIDs) }) {
-                fail("nobody has read what stands above the first page of a visit: \(post.id)")
+                fail("nobody has read what stands above the first page of a visit: \(post.id),"
+                    + " and the app thinks \(theAppHasRead(post.id))")
             }
         }
         guard model.phase == .ready, model.firstPassComplete else { return }
@@ -904,7 +907,7 @@ final class DiceLife {
     }
 
     private func noteWhatIsRead() {
-        read += phone.takePagesRead().map { Set($0.orderedAssetIDs) }
+        pagesRead += phone.takePagesRead().map { ($0.at, Set($0.post.orderedAssetIDs)) }
     }
 
     /// What holds when nothing is left to do.

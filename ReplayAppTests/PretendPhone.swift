@@ -64,7 +64,7 @@ final class PretendPhone {
     /// The app goes on while nobody looks, so this is written down when the visit begins.
     private var begun: (visit: Int, queue: [PostSpec])?
     /// What was on the glass and counts as read, since somebody last asked.
-    private var pagesRead: [PostSpec] = []
+    private var pagesRead: [(at: Date, post: PostSpec)] = []
     /// The app's own last write of what the reader did.
     private var lastWrite: Task<Void, Never>?
 
@@ -305,7 +305,7 @@ final class PretendPhone {
         return orderOfTheVisit
     }
 
-    func takePagesRead() -> [PostSpec] {
+    func takePagesRead() -> [(at: Date, post: PostSpec)] {
         defer { pagesRead = [] }
         return pagesRead
     }
@@ -316,7 +316,7 @@ final class PretendPhone {
         // A page that put itself there while the feed is being made is not read before
         // somebody turns away from it.
         if byHand || !model.feedIsProvisional {
-            pagesRead += posts.filter { $0.id == id || $0.id == previous }
+            pagesRead += posts.filter { $0.id == id || $0.id == previous }.map { (.now, $0) }
         }
         model.didShowPost(
             id: id, previousID: previous, activation: byHand ? .readerTurn : .automatic
