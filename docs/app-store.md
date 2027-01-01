@@ -236,7 +236,7 @@ Answers that are true of the code, ready to send.
 
 **Where does the privacy policy say so?**
 
-> Under What Manstu keeps on your iPhone, in the paragraphs that begin "About faces" and "To know the same picture again". The policy is in the app, under Settings, and at the address given in App Store Connect.
+> Under What Manstu keeps on your iPhone, from the paragraph that begins "About faces" to the one that begins "If you delete every photo and video". The policy is in the app, under Settings, and at the address given in App Store Connect.
 
 **Does it send personal data to a third-party AI service?**
 
