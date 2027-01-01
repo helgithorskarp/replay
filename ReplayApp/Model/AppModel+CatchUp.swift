@@ -255,15 +255,25 @@ extension AppModel {
     /// meanwhile is only kept out of the feed; the next list is without it.
     func takeOutWhatWentWhileReading() async {
         let shown = Set(persisted.feedState.queue.flatMap(\.orderedAssetIDs))
-        guard !shown.isEmpty else { return }
-        let present = await photoLibrary.present(among: shown)
+        let asked = shown.union(goneWhileReading)
+        guard !asked.isEmpty else { return }
+        let present = await photoLibrary.present(among: asked)
         // None of them at all is a library that could not be read.
         guard !present.isEmpty else { return }
+        // Recovered meanwhile. The next arrangement may tell them.
+        let back = goneWhileReading.intersection(present)
+        goneWhileReading.subtract(back)
+        backWhileReading.formUnion(back)
         takeOut(shown.subtracting(present))
     }
 
-    /// Photographs that had been taken out of the library and are there again. What was on the
-    /// screen before is no news.
+    /// Photographs that had been taken out of the library and are there again. The next
+    /// arrangement brings their posts, and what was on the screen before is no news.
+    func oweAgain(_ back: Set<String>) {
+        owe(back)
+        noteReturned(back)
+    }
+
     func noteReturned(_ back: Set<String>) {
         let seen = back.isEmpty ? back
             : back.intersection(VisitOrder.shown(in: persisted.feedState.tellingHistory))

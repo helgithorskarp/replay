@@ -1341,6 +1341,55 @@ final class PassTests: XCTestCase {
         XCTAssertNil(model.owedWhole)
     }
 
+    /// Somebody deletes the photographs of a post by mistake while their library is looked at for
+    /// the first time, and recovers them before that is over. The next arrangement may tell
+    /// them, and where none follows they are owed to the next pass.
+    func testWhatWasRecoveredDuringTheFirstPassIsNotForgotten() async throws {
+        for isOver in [false, true] {
+            let (model, phone, ids) = try await libraryModel(6)
+            let queue = model.persisted.feedState.queue
+            model.didShowPost(id: queue[1].id, previousID: queue[0].id)
+            model.didShowPost(id: queue[2].id, previousID: queue[1].id)
+            model.persisted.checkpoint.lastCompletedAt = nil
+            phone.inLibrary.remove(ids[1])
+            phone.writeLibrary()
+            await model.takeOutWhatWentWhileReading()
+            XCTAssertEqual(model.unavailableAssetIDs, [ids[1]])
+            XCTAssertFalse(model.persisted.feedState.queue.contains { $0.id == queue[1].id })
+            phone.inLibrary.insert(ids[1])
+            phone.writeLibrary()
+            await model.takeOutWhatWentWhileReading()
+            XCTAssertTrue(model.unavailableAssetIDs.isEmpty)
+            guard isOver else {
+                await model.indexLibrary(reason: .initial)
+                XCTAssertNotNil(model.persisted.checkpoint.lastCompletedAt)
+                XCTAssertNil(model.persisted.checkpoint.unrankedAssetIDs, "it was told or not by now")
+                continue
+            }
+            model.completePassForTesting()
+            XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, [ids[1]])
+            await model.reconcile(with: model.persisted.assets)
+            // They have read that post, and it comes in behind the rest.
+            let left = model.persisted.feedState.queue
+            model.feedLength = left.count
+            XCTAssertEqual(
+                model.slippingIn(startingIDs: Set(left.map(\.id)), newAssetIDs: [ids[1]])(
+                    left + [queue[1]], left
+                ).map(\.id),
+                left.map(\.id) + [queue[1].id]
+            )
+        }
+    }
+
+    /// The same, and the app hears of it only with the list of the next pass.
+    func testWhatIsThereAgainInTheNextListIsOwed() async throws {
+        let (model, _, ids) = try await libraryModel(4)
+        model.takeOut([ids[1]])
+        await model.reconcile(with: model.persisted.assets)
+        XCTAssertTrue(model.unavailableAssetIDs.isEmpty)
+        XCTAssertEqual(model.persisted.checkpoint.unrankedAssetIDs, [ids[1]])
+    }
+
     private static let film = AssetRecord(
         stableID: "film", creationDate: .now.addingTimeInterval(-90_000), mediaType: .video,
         duration: 3_600

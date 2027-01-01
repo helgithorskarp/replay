@@ -271,6 +271,8 @@ final class AppModel {
     @ObservationIgnored var libraryChangeTask: Task<Void, Never>?
     /// See `takeOutWhatWentWhileReading`.
     @ObservationIgnored var goneWhileReading: Set<String> = []
+    /// Those of them that were recovered since the last arrangement of this pass began.
+    @ObservationIgnored var backWhileReading: Set<String> = []
     #if DEBUG
     @ObservationIgnored var inspectorTapCount = 0
     #endif
@@ -1161,6 +1163,8 @@ final class AppModel {
         _ = await readOn(
             posts: 8, width: { scoringWidth }, isUrgent: true, passGen: passGen
         )
+        // This one knows of them.
+        backWhileReading.removeAll()
         guard let output = await rebuiltFeed(readingThrough: .max, passGen: passGen)
         else {
             _ = await passShouldLeave(passGen: passGen, at: "finalRebuild")
@@ -1211,6 +1215,8 @@ final class AppModel {
     /// `await` in here nothing can be put between them and the feed.
     func completePass() {
         persisted.checkpoint.lastCompletedAt = .now
+        oweAgain(backWhileReading)
+        backWhileReading.removeAll()
         persisted.checkpoint.walls = PipelineRules.walls
         persisted.checkpoint.neverLookedAt =
             persisted.assets.count - persisted.checkpoint.scoredAssetIDs.count
@@ -1639,6 +1645,7 @@ final class AppModel {
         plates.removeAll()
         printsInMemory.forget()
         goneWhileReading.removeAll()
+        backWhileReading.removeAll()
         askedICloudAtChange = nil
         hasStableFirstFeed = false
         visionPassAttemptedAll = false
@@ -2184,6 +2191,7 @@ final class AppModel {
     }
 
     func reconcile(with assets: [AssetRecord]) async {
+        let away = goneWhileReading
         goneWhileReading.removeAll()
         // Beside the thread that also scrolls: with a hundred thousand photographs a
         // finger felt it at every return to the app.
@@ -2242,7 +2250,10 @@ final class AppModel {
             persisted.checkpoint.changedAssetIDs =
                 news.cropped.union(persisted.checkpoint.changedAssetIDs ?? [])
         }
-        if persisted.checkpoint.lastCompletedAt != nil { noteReturned(news.arrived) }
+        if persisted.checkpoint.lastCompletedAt != nil {
+            noteReturned(news.arrived)
+            oweAgain(away.filter { index[$0] != nil && !news.arrived.contains($0) })
+        }
         // Before anything is arranged with them, or something hidden would be shown.
         persisted.feedState.recognise(in: records, by: index, before: before.1)
         // Never-show choices outlive limited-library visibility. If access is
