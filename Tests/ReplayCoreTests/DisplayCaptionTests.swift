@@ -189,7 +189,7 @@ struct DisplayCaptionTests {
         for case let file as URL in files where file.pathExtension == "swift" {
             read += 1
             let text = try String(contentsOf: file, encoding: .utf8)
-            #expect(!text.contains("Calendar.current") && !text.contains(".dateTime"),
+            #expect(!["Calendar.current", "calendar: .current", ".dateTime"].contains(where: text.contains),
                     "\(file.lastPathComponent) asks the phone for a year")
         }
         #expect(read > 100, "the folder is where it was")

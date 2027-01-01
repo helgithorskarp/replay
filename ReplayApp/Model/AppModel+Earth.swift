@@ -15,7 +15,7 @@ extension AppModel {
         ) { folder, _ in
             let survey = await LibrarySurvey.of(posts, in: records)
             let since = await Task.detached(priority: .userInitiated) {
-                LibrarySurvey.noun(for: library, calendar: .current)
+                LibrarySurvey.noun(for: library, calendar: SpokenDate.calendar())
             }.value
             let words = EarthPicture.Words(
                 posts: told,
