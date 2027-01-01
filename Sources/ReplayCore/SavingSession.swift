@@ -62,17 +62,22 @@ public struct SavingSession: Codable, Hashable, Sendable {
 
     /// What it holds of these, which stand in the order they were taken.
     private func pictures(among stills: [AssetRecord]) -> [AssetRecord] {
-        func first(from date: Date) -> Int {
-            var low = 0, high = stills.count
-            while low < high {
-                let middle = (low + high) / 2
-                if stills[middle].creationDate < date { low = middle + 1 } else { high = middle }
-            }
-            return low
-        }
         // A second more than it asks for on either side: `holds` decides.
-        let from = first(from: start.addingTimeInterval(-2)), to = first(from: end.addingTimeInterval(2))
+        let from = Self.first(from: start.addingTimeInterval(-2), in: stills, \.creationDate)
+        let to = Self.first(from: end.addingTimeInterval(2), in: stills, \.creationDate)
         return from < to ? stills[from..<to].filter(holds) : []
+    }
+
+    /// Where among these, which stand in the order of their dates, this date has its place.
+    private static func first<Element>(
+        from date: Date, in all: [Element], _ its: (Element) -> Date
+    ) -> Int {
+        var low = 0, high = all.count
+        while low < high {
+            let middle = (low + high) / 2
+            if its(all[middle]) < date { low = middle + 1 } else { high = middle }
+        }
+        return low
     }
 
     /// What stands behind the day of old prints wherever days are told apart. The scanning
@@ -106,13 +111,18 @@ public struct SavingSession: Codable, Hashable, Sendable {
         return found.map { $0.reaching(over: dates[$0.longSide] ?? []) }
     }
 
-    /// The sitting from its first print to its last, opened or not.
+    /// The sitting from its first print to its last, opened or not. Only the hours around it are
+    /// looked at: in a life without headers every evening looks like one.
     private func reaching(over dates: [Date]) -> SavingSession {
         var whole = self
-        for date in dates where date > whole.end
-            && date.timeIntervalSince(whole.end) <= Self.longestPause { whole.end = date }
-        for date in dates.reversed() where date < whole.start
-            && whole.start.timeIntervalSince(date) <= Self.longestPause { whole.start = date }
+        for date in dates[Self.first(from: end, in: dates, \.self)...] {
+            guard date.timeIntervalSince(whole.end) <= Self.longestPause else { break }
+            whole.end = date
+        }
+        for date in dates[..<Self.first(from: start, in: dates, \.self)].reversed() {
+            guard whole.start.timeIntervalSince(date) <= Self.longestPause else { break }
+            whole.start = date
+        }
         return whole
     }
 

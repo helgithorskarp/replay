@@ -240,10 +240,10 @@ struct SavingSessionTests {
     }
 
     /// Where the headers of a whole life are lost every evening looks like a sitting. Each of
-    /// hundreds once went through the whole library, and the feed waited seconds for it.
-    @Test("Four times the photographs do not take ten times as long")
+    /// thousands once went through the whole library, and the feed waited seconds for it.
+    @Test("Eight times the photographs do not take sixteen times as long")
     func aWholeLifeWithoutHeaders() {
-        var shortest = [60: UInt64.max, 240: .max]
+        var shortest = [120: UInt64.max, 960: .max]
         let lives = shortest.keys.sorted().map { ($0, evenings($0)) }
         // In turns, and by the work of this thread alone: other tests run beside it.
         for _ in 0..<5 {
@@ -255,7 +255,7 @@ struct SavingSessionTests {
                 #expect(found.isEmpty)
             }
         }
-        #expect(shortest[240]! < shortest[60]! * 10)
+        #expect(shortest[960]! < shortest[120]! * 16)
     }
 
     @Test("The camera somebody carried about for years scanned nothing on its long days")
