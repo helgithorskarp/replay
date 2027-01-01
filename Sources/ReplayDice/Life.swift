@@ -229,6 +229,16 @@ struct Life {
         }
     }
 
+    /// Taken on this date in another year. A day more or less, for the clocks of other places.
+    func isOfThisDay(_ post: PostSpec) -> Bool {
+        let calendar = SpokenDate.calendar(library.deviceTimeZone), now = library.now
+        return post.orderedAssetIDs.compactMap { known[$0]?.creationDate }.contains { date in
+            let years = calendar.component(.year, from: now) - calendar.component(.year, from: date)
+            guard years > 0, let day = calendar.date(byAdding: .year, value: years, to: date) else { return false }
+            return abs(day.timeIntervalSince(now)) < 2 * 86_400
+        }
+    }
+
     /// A visit on some day: the order it is read in, and the post it opens on.
     mutating func arrange() {
         let before = state.queue
@@ -243,9 +253,12 @@ struct Life {
         let opening = after.firstIndex { $0.id == visit.opensOn } ?? 0
         if let post = after.prefix(opening).first(where: isNew) { fail("unread post above the opening", post.id) }
         if opening * 2 > after.count { fail("most of the feed stands above the opening", "\(opening) of \(after.count)") }
-        // Only this day in another year may stand in front although it was read.
+        // Only this day in another year may stand in front although it was read. A lone picture
+        // of it lets a post with a face go first and comes right behind that.
+        let behind = after.dropFirst(opening + 1)
+        let isReminded = behind.first.map { $0.orderedAssetIDs.count == 1 && isOfThisDay($0) } == true
         var sawRead = false
-        for post in after.dropFirst(opening + 1) {
+        for post in behind.dropFirst(isReminded ? 1 : 0) {
             if wasRead(post), !hasGrown(post) { sawRead = true } else if sawRead, isNew(post) {
                 fail("read post before an unread one", post.id)
                 break
