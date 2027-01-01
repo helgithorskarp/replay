@@ -499,6 +499,47 @@ struct SubSceneChapterTests {
         #expect(near >= 0.60, "the bar tightened below the configured radius")
     }
 
+    /// A song in one year and a meal in the other can be the closest pair of their date, and
+    /// have nothing to do with each other. Only a pair from one place may be less alike than
+    /// the bar: there the place is what it is about.
+    @Test(arguments: [(0.0, true), (0.01, false)])
+    func onlyAPairFromOnePlaceMayBeLessAlike(degreesApart: Double, isTold: Bool) throws {
+        let days = try ["2019-03-05T20:00:00Z", "2024-03-05T20:00:00Z"].map {
+            try #require(ISO8601DateFormatter().date(from: $0))
+        }
+        // The closest two of different years are .89 apart.
+        let looks: [(year: Int, look: [Double])] = [
+            (0, [1, 0, 0]), (0, [0, 1, 0]), (1, [0.6, 0, 0.8]), (1, [0, 0.6, 0.8]),
+        ]
+        let shots = looks.indices.map { at in
+            AssetRecord(
+                stableID: "shot-\(at)", creationDate: days[looks[at].year] + Double(at) * 60,
+                coordinate: Coordinate(
+                    latitude: -30 + Double(looks[at].year) * degreesApart, longitude: -20
+                )
+            )
+        }
+        let told = PostCandidateGenerator.generate(
+            clusters: [ClusterCandidate(
+                id: "anniversary", assetIDs: shots.map(\.stableID), lens: .anniversary,
+                confidence: 0.9, features: ClusterFeatures(season: .spring, seasonYear: 2024),
+                cohesionScore: 0.9
+            )],
+            context: PostGenerationContext(
+                assets: shots,
+                signals: Dictionary(uniqueKeysWithValues: shots.indices.map { at in
+                    (shots[at].stableID, VisionSignals(
+                        assetID: shots[at].stableID, aestheticScore: 0.8,
+                        sceneLabels: [SceneLabel("utensil", confidence: 0.9)],
+                        featureVector: looks[at].look
+                    ))
+                }),
+                referenceDate: days[1] + 86_400 * 300, baseSeed: 41
+            )
+        )
+        #expect(told.contains { $0.archetype == .thenAndNow } == isTold)
+    }
+
     /// Recaps that summarise one occasion get a proportional frame floor like montage's,
     /// so an absolute 8 to 12 frames does not shut them out.
     @Test

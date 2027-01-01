@@ -5758,7 +5758,9 @@ public enum PostCandidateGenerator {
     /// embedding space no pair may clear it. So the bar becomes the lowest decile of
     /// the anniversary's own candidate pairs, and it may only relax the configured
     /// radius. The semantic gates (a recurring subject: people on both sides, or
-    /// agreeing scene vocabulary) decide whether the closest pair is a real pair.
+    /// agreeing scene vocabulary) cannot tell a real pair from the closest one: a song and
+    /// a meal both have glasses on the table. So only a pair from one place may use it,
+    /// where the place is what recurs.
     static func thenAndNowPairBar(
         distances: [Double],
         configured: Double
@@ -6092,7 +6094,7 @@ public enum PostCandidateGenerator {
         }
         // What this anniversary can offer, measured before any pair is judged against
         // it. See `thenAndNowPairBar`.
-        let pairBar = RuleSwitches.isDisabled("gen.recapProportional")
+        let barAtOnePlace = RuleSwitches.isDisabled("gen.recapProportional")
             ? context.configuration.thenAndNowMaximumPairDistance
             : thenAndNowPairBar(
                 distances: oldCandidates.flatMap { old in
@@ -6100,6 +6102,10 @@ public enum PostCandidateGenerator {
                 },
                 configured: context.configuration.thenAndNowMaximumPairDistance
             )
+        func areAtOnePlace(_ old: AssetRecord, _ new: AssetRecord) -> Bool {
+            guard let here = old.coordinate, let there = new.coordinate else { return false }
+            return ReplayGeography.distanceKilometers(from: here, to: there) <= 0.3
+        }
         var best: (pair: [AssetRecord], score: Double)?
         for old in oldCandidates {
             for new in newCandidates {
@@ -6108,7 +6114,9 @@ public enum PostCandidateGenerator {
                 let distance: Double? = pairDistance(old, new)
                 // An unverifiable pair gets no benefit of the doubt: without vectors there is no
                 // diptych.
-                guard let distance, distance <= pairBar else { continue }
+                let bar = areAtOnePlace(old, new)
+                    ? barAtOnePlace : context.configuration.thenAndNowMaximumPairDistance
+                guard let distance, distance <= bar else { continue }
                 let oldLabels = Set(
                     (oldSignal?.sceneLabels.prefix(4)).map { $0.map(\.label) } ?? []
                 )
