@@ -177,42 +177,26 @@ final class PictureWays: Sendable {
     }
 }
 
-/// Photographs and films on this phone that do not open. Of one that is in iCloud Photos says
-/// so. If it says anything else, no Wi-Fi brings it. If it never answers, nobody knows.
+/// Photographs and films on this phone that Photos says it cannot open. Of one that is in iCloud
+/// it says that. If it says anything else, no Wi-Fi brings it. If it says nothing, nobody knows,
+/// and the photograph waits like one in iCloud.
 final class UnopenedFiles: Sendable {
     static let shared = UnopenedFiles()
 
-    private let state = OSAllocatedUnfairLock(
-        initialState: (damaged: Set<String>(), silent: Set<String>())
-    )
+    private let damaged = OSAllocatedUnfairLock(initialState: Set<String>())
 
-    func contains(_ id: String) -> Bool { state.withLock { $0.damaged.contains(id) } }
+    func contains(_ id: String) -> Bool { damaged.withLock { $0.contains(id) } }
 
-    /// Whether Photos had nothing to say about it the last time.
-    func isSilent(_ id: String) -> Bool { state.withLock { $0.silent.contains(id) } }
-
-    /// What came of asking for the original without the network. With neither an error nor
-    /// a picture nobody knows, and it waits as before.
+    /// What came of asking for the original without the network, or that iCloud had it.
     ///
     /// - Parameter reason: nil when there was no error.
     func note(_ id: String, came: Bool, reason: ShareError?) {
-        state.withLock { state in
-            state.silent.remove(id)
+        damaged.withLock { damaged in
             if came || reason != .failed {
-                state.damaged.remove(id)
+                damaged.remove(id)
             } else {
-                state.damaged.insert(id)
+                damaged.insert(id)
             }
-        }
-    }
-
-    /// What its answers do not say: that none came in time, or that iCloud had the photograph
-    /// the phone did not hand over.
-    func note(_ id: String, asked way: PictureWay, heard: LibraryRequest<CGImage>.Outcome) {
-        if way == .network, heard.value != nil {
-            note(id, came: true, reason: nil)
-        } else if way == .local, heard.gaveUp, heard.value == nil {
-            state.withLock { _ = $0.silent.insert(id) }
         }
     }
 }

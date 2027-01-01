@@ -334,10 +334,7 @@ extension AppModel {
                 && self.assetsByStableID[$0.key].map(Self.isTooLongToFetch) != true
         }.count {
             persisted.signals[$0.key] == nil
-                ? ![
-                    Self.failedLookReason, Self.failedReadingReason, Self.unopenedReason,
-                    Self.silentReason,
-                ].contains($0.value)
+                ? ![Self.failedLookReason, Self.failedReadingReason, Self.unopenedReason].contains($0.value)
                 : $0.value == Self.deferredFetchReason || $0.value == Self.failedFetchReason
         }
         if unread > 0 { return .inICloud(most: unread * 2 >= librarySize) }

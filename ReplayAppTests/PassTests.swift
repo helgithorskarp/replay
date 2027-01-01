@@ -1736,6 +1736,58 @@ final class PassTests: XCTestCase {
         XCTAssertNotNil(model.persisted.signals[ids[5]])
     }
 
+    /// Photos says nothing about four of them, neither that they are in iCloud nor that they are
+    /// damaged. They wait, and the next visit with Wi-Fi asks again, though the library is as it
+    /// was.
+    func testWhatPhotosSaysNothingAboutIsAskedForAtTheNextVisit() async throws {
+        DeferredFetchGate.shared.pretended = Self.underground
+        let (model, _, ids) = try await libraryModel(10)
+        model.isSceneActive = true
+        let four = Array(ids.suffix(4))
+        try damage([], away: four)
+        forgetTheLook(at: four, in: model)
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertEqual(four.count { model.persisted.signals[$0] == nil }, 4)
+
+        try damage([])
+        DeferredFetchGate.shared.pretended = Self.home
+        model.checkLibrary()
+        await model.libraryCheck?.value
+        await ended(model)
+        XCTAssertEqual(four.count { model.persisted.signals[$0] == nil }, 0)
+    }
+
+    /// Photos could not open four of them, and for three that was the moment. Nothing new is in the
+    /// library, so the next start of the app asks by itself, and not again each time somebody comes
+    /// back.
+    func testWhatPhotosCouldNotOpenIsAskedForOnceAtEveryStart() async throws {
+        DeferredFetchGate.shared.pretended = Self.home
+        let (model, _, ids) = try await libraryModel(10)
+        model.isSceneActive = true
+        let four = Array(ids.suffix(4))
+        try damage(four)
+        forgetTheLook(at: four, in: model)
+        await model.indexLibrary(reason: .libraryChange)
+        await ended(model)
+        XCTAssertEqual(
+            four.map { model.persisted.ioFailureReasons[$0] },
+            Array(repeating: AppModel.unopenedReason, count: 4)
+        )
+        XCTAssertFalse(model.isBehind, "they were asked for since the app was started")
+
+        // It is started again.
+        for id in four { UnopenedFiles.shared.note(id, came: true, reason: nil) }
+        try damage([four[0]])
+        XCTAssertTrue(model.isBehind)
+        model.checkLibrary()
+        await model.libraryCheck?.value
+        await ended(model)
+        XCTAssertEqual(four.filter { model.persisted.signals[$0] == nil }, [four[0]])
+        XCTAssertEqual(model.persisted.ioFailureReasons[four[0]], AppModel.unopenedReason)
+        XCTAssertFalse(model.isBehind)
+    }
+
     // MARK: Everything deleted
 
     /// An empty library may only be out of reach, so nothing goes at once. A day later the
@@ -1810,97 +1862,6 @@ final class PassTests: XCTestCase {
         await ended(model)
         XCTAssertEqual(model.persisted.signals.count, 6)
         XCTAssertEqual(model.posts.count, 6)
-    }
-
-    /// Photos was asked and said nothing, neither that they are in iCloud nor that they are
-    /// damaged. Nobody is told that they are in iCloud, and the next pass asks for all of them
-    /// again, not for some drawn among all that ever went wrong.
-    func testWhatPhotosWasSilentAboutIsAskedForInTheNextPass() async throws {
-        DeferredFetchGate.shared.pretended = Self.underground
-        let (model, _, ids) = try await libraryModel(40)
-        model.isSceneActive = true
-        let silent = Array(ids.suffix(34))
-        try damage([], away: silent)
-        addTeardownBlock { for id in silent { UnopenedFiles.shared.note(id, came: true, reason: nil) } }
-        forgetTheLook(at: silent, in: model)
-        for id in silent {
-            UnopenedFiles.shared.note(id, asked: .local, heard: .init(value: nil, gaveUp: true))
-        }
-        await model.indexLibrary(reason: .libraryChange)
-        await ended(model)
-        XCTAssertEqual(silent.count { model.persisted.ioFailureReasons[$0] != nil }, 34)
-        XCTAssertEqual(model.deferredAssetCount, 0)
-
-        try damage([])
-        await model.indexLibrary(reason: .libraryChange)
-        await ended(model)
-        XCTAssertEqual(silent.count { model.persisted.signals[$0] == nil }, 0)
-        XCTAssertEqual(silent.count { model.persisted.ioFailureReasons[$0] != nil }, 0)
-    }
-
-    /// The same of one that is in iCloud after all: as soon as Photos says so, it waits for the
-    /// Wi-Fi like any other.
-    func testOneThatWasSilentAndIsInICloudWaitsForTheWiFi() async throws {
-        DeferredFetchGate.shared.pretended = Self.underground
-        let (model, _, ids) = try await libraryModel(6)
-        model.isSceneActive = true
-        try damage([], away: [ids[5]])
-        addTeardownBlock { UnopenedFiles.shared.note(ids[5], came: true, reason: nil) }
-        forgetTheLook(at: [ids[5]], in: model)
-        UnopenedFiles.shared.note(ids[5], asked: .local, heard: .init(value: nil, gaveUp: true))
-        await model.indexLibrary(reason: .libraryChange)
-        await ended(model)
-        XCTAssertFalse(model.isAwaited(ids[5]))
-        // Photos answers now.
-        UnopenedFiles.shared.note(ids[5], came: false, reason: .inCloud)
-        await model.indexLibrary(reason: .libraryChange)
-        await ended(model)
-        XCTAssertTrue(model.isAwaited(ids[5]))
-        XCTAssertTrue(model.isOnlyInICloud(ids[5]))
-    }
-
-    /// Known by its small copy, and the original was not handed over in time. Whether that is in
-    /// iCloud nobody knows, so the next pass does not take it for a copy, and asks the phone.
-    func testTheNextPassAsksThePhoneForAnOriginalThatWasSilent() async throws {
-        DeferredFetchGate.shared.pretended = Self.underground
-        let (model, _, ids) = try await libraryModel(6)
-        model.isSceneActive = true
-        let id = ids[5]
-        addTeardownBlock { UnopenedFiles.shared.note(id, came: true, reason: nil) }
-        model.persisted.signals[id]?.textReadLongestSide = nil
-        UnopenedFiles.shared.note(id, asked: .local, heard: .init(value: nil, gaveUp: true))
-        model.noteLooked(at: id, isCopy: true)
-        XCTAssertFalse(model.isOnlyInICloud(id))
-        XCTAssertTrue(model.outOfReachAssetIDs.contains(id), "nobody has read it")
-        UnopenedFiles.shared.note(id, came: true, reason: nil)
-        await model.indexLibrary(reason: .libraryChange)
-        await ended(model)
-        XCTAssertNil(model.persisted.ioFailureReasons[id])
-        XCTAssertFalse(model.isCopy(id))
-        XCTAssertFalse(model.outOfReachAssetIDs.contains(id))
-    }
-
-    /// And then it is read, without any Wi-Fi, and stands in a post.
-    func testAnOriginalThatWasSilentIsToldWhenItIsHandedOver() async throws {
-        DeferredFetchGate.shared.pretended = Self.underground
-        let (model, all) = try days(6, of: 4)
-        let id = all[0][3].stableID
-        addTeardownBlock { UnopenedFiles.shared.note(id, came: true, reason: nil) }
-        model.persisted.signals[id]?.textReadLongestSide = nil
-        UnopenedFiles.shared.note(id, asked: .local, heard: .init(value: nil, gaveUp: true))
-        model.noteLooked(at: id, isCopy: true)
-        model.owe(Set(all.joined().map(\.stableID)))
-        await catchUp(model)
-        XCTAssertFalse(queue(model).isEmpty)
-        XCTAssertFalse(queue(model).joined().contains(id))
-        XCTAssertFalse(model.isOnlyInICloud(id))
-
-        UnopenedFiles.shared.note(id, came: true, reason: nil)
-        model.forgetFailure(id)
-        model.owe([id])
-        await catchUp(model)
-        XCTAssertFalse(model.needsWords(id))
-        XCTAssertTrue(queue(model).joined().contains(id))
     }
 
     /// The app was ended while the library was away. That it was is forgotten at the next look,

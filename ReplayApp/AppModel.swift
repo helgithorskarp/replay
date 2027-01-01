@@ -177,9 +177,6 @@ final class AppModel {
     nonisolated static let failedFetchReason = "local-bytes-unavailable-offline"
     /// It is on the phone and does not open (`UnopenedFiles`). No Wi-Fi helps with that.
     nonisolated static let unopenedReason = "could-not-be-opened"
-    /// Photos was asked for it and never answered, so nobody knows where it is. The next pass
-    /// asks again.
-    nonisolated static let silentReason = "photos-did-not-answer"
     /// The photograph is on the phone and looking at it went wrong.
     nonisolated static let failedLookReason = "could-not-be-looked-at"
     /// It is on the phone, and nobody could read the words in it.
@@ -1073,7 +1070,9 @@ final class AppModel {
             let retried = persisted.checkpoint.scoredAssetIDs
                 .intersection(retryableFailureIDs).count
             persisted.checkpoint.scoredAssetIDs.subtract(Set(retryableFailureIDs))
-            retryableFailureIDs.forEach(forgetFailure)
+            for assetID in retryableFailureIDs {
+                persisted.ioFailureReasons.removeValue(forKey: assetID)
+            }
             noteMigrationRescore(.ioRetryManual, count: retried)
         } else if !retryableFailureIDs.isEmpty {
             // Offline failures are retried a bounded batch per pass: a download that
@@ -1083,15 +1082,15 @@ final class AppModel {
             var retried = 0
             // One that is on the phone asks nothing of the network, and what went
             // wrong with it may have been the moment. So may one that no reader
-            // answered about, and one that Photos was silent about.
+            // answered about, and one that Photos could not open.
             let onThePhone = retryableFailureIDs.filter {
-                [Self.failedLookReason, Self.silentReason].contains(persisted.ioFailureReasons[$0])
+                [Self.failedLookReason, Self.unopenedReason].contains(persisted.ioFailureReasons[$0])
                     || persisted.ioFailureReasons[$0] == Self.failedReadingReason
                     && persisted.signals[$0] != nil
             }
             for assetID in retryableFailureIDs.shuffled().prefix(24)
                 + onThePhone.shuffled().prefix(240) {
-                forgetFailure(assetID)
+                persisted.ioFailureReasons.removeValue(forKey: assetID)
                 if persisted.signals[assetID] != nil {
                     if isCatchUp, needsWords(assetID) { owe([assetID]) }
                 } else if persisted.checkpoint.scoredAssetIDs.remove(assetID) != nil {
@@ -2114,7 +2113,7 @@ final class AppModel {
             )
         } catch LocalMediaError.notAvailable {
             let reason = allowNetworkFetch || isTooLongToFetch(record)
-                ? failedFetchReason : reasonToWait(assetID)
+                ? failedFetchReason : deferredFetchReason
             return outcome(
                 failureReason: UnopenedFiles.shared.contains(assetID) ? unopenedReason : reason,
                 visionDuration: visionStart.duration(to: .now)

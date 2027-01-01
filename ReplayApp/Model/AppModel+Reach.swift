@@ -74,20 +74,7 @@ extension AppModel {
         if needsWords(id), UnopenedFiles.shared.contains(id) {
             persisted.ioFailureReasons[id] = Self.unopenedReason
         } else if needsWords(id), !mayFetchToRead {
-            persisted.ioFailureReasons[id] = Self.reasonToWait(id)
-        }
-    }
-
-    /// Why one waits that iCloud was not asked for.
-    nonisolated static func reasonToWait(_ id: String) -> String {
-        UnopenedFiles.shared.isSilent(id) ? silentReason : deferredFetchReason
-    }
-
-    /// It is asked for again. Of one that Photos was silent about nobody knows whether the phone
-    /// has only a copy, so the phone is asked as well.
-    func forgetFailure(_ id: String) {
-        if persisted.ioFailureReasons.removeValue(forKey: id) == Self.silentReason {
-            persisted.checkpoint.copies?.remove(id)
+            persisted.ioFailureReasons[id] = Self.deferredFetchReason
         }
     }
 
@@ -121,9 +108,9 @@ extension AppModel {
         persisted.signals[id] != nil && needsWords(id)
     }
 
-    /// Nobody can read one that is somewhere else, does not open or is not handed over.
+    /// Nobody can read one that is somewhere else or does not open.
     nonisolated static let reasonsOfThoseAway: Set<String> = [
-        deferredFetchReason, failedFetchReason, unopenedReason, silentReason,
+        deferredFetchReason, failedFetchReason, unopenedReason,
     ]
 
     /// Photographs no post is made of, because nobody could read them before it is
@@ -267,7 +254,7 @@ extension AppModel {
             // Nobody will ever fetch a film of an hour, so nobody waits for it.
             let isHopeless = assetsByStableID[id].map(Self.isTooLongToFetch) == true
             persisted.ioFailureReasons[id] =
-                isHopeless ? Self.failedFetchReason : Self.reasonToWait(id)
+                isHopeless ? Self.failedFetchReason : Self.deferredFetchReason
             return
         }
         persisted.ioFailureReasons[id] = Self.failedFetchReason

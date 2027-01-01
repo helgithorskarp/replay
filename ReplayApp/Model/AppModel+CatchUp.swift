@@ -58,6 +58,11 @@ extension AppModel {
             || persisted.checkpoint.unrankedAssetIDs?.isEmpty == false
             // Nobody answered about it. It is on the phone, and that can be made good now.
             || lostToTheirPosts.contains { !isCopy($0) }
+            // Photos could not open it. That may have been the moment, so each start of the app
+            // asks once more.
+            || persisted.ioFailureReasons.contains {
+                $0.value == Self.unopenedReason && !UnopenedFiles.shared.contains($0.key)
+            }
     }
 
     /// Whether photographs, or hearts in Photos, have come or gone since the index was written,

@@ -174,7 +174,7 @@ extension AppModel {
                 if result.failureReason == Self.failedFetchReason,
                    assetsByStableID[result.assetID].map(Self.isTooLongToFetch) != true {
                     if wasJustAsleep || !mayStillFetch() {
-                        result.failureReason = Self.reasonToWait(result.assetID)
+                        result.failureReason = Self.deferredFetchReason
                     } else {
                         noteFetch(of: result.assetID, came: false)
                     }
